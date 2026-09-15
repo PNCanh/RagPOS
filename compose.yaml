@@ -1,0 +1,153 @@
+services:
+    neo4j-init:
+        image: neo4j:2026.08.1
+        volumes:
+            - ./infra/neo4j:/var/lib/neo4j/import:ro
+        environment:
+            NEO4J_URI: ${NEO4J_URI:?Set NEO4J_URI}
+            NEO4J_USERNAME: ${NEO4J_USERNAME:?Set NEO4J_USERNAME}
+            NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD}
+        entrypoint: ["/bin/sh", "-c"]
+        command: >-
+            "cypher-shell -a $${NEO4J_URI} -u $${NEO4J_USERNAME}
+            -p $${NEO4J_PASSWORD} --file
+            /var/lib/neo4j/import/init.cypher"
+        restart: "no"
+
+    web:
+        build:
+            context: web
+            dockerfile: Dockerfile
+        environment:
+            NODE_ENV: production
+            APP_ENV: ${APP_ENV:-local}
+            NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+            API_BASE_URL: http://api-gateway:8080
+            API_GATEWAY_URL: http://api-gateway:8080
+            AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+            INVENTORY_SERVICE_URL: http://inventory-service:8082
+            ORDER_SERVICE_URL: http://order-service:8083
+            RAG_SERVICE_URL: http://rag-service:8084
+            REPORT_SERVICE_URL: http://report-service:8085
+        ports:
+            - "3000:3000"
+        depends_on:
+            api-gateway:
+                condition: service_healthy
+            authentication-service:
+                condition: service_healthy
+            inventory-service:
+                condition: service_healthy
+            order-service:
+                condition: service_healthy
+            rag-service:
+                condition: service_healthy
+            report-service:
+                condition: service_healthy
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3000 || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 10
+
+    api-gateway:
+        build:
+            context: services/api-gateway
+            dockerfile: Dockerfile
+        ports:
+            - "8080:8080"
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    authentication-service:
+        build:
+            context: services/authentication-service
+            dockerfile: Dockerfile
+        environment: &backend-environment
+            SPRING_DATASOURCE_URL: jdbc:postgresql://${DATABASE_HOST:?Set DATABASE_HOST}/neondb?sslmode=require&channelBinding=require
+            SPRING_DATASOURCE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME}
+            SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+            SPRING_NEO4J_URI: ${NEO4J_URI:?Set NEO4J_URI}
+            SPRING_NEO4J_AUTHENTICATION_USERNAME: ${NEO4J_USERNAME:?Set NEO4J_USERNAME}
+            SPRING_NEO4J_AUTHENTICATION_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD}
+            SPRING_NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
+            JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+            SERVER_PORT: 8081
+        ports:
+            - "8081:8081"
+        depends_on:
+            neo4j-init:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8081/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    inventory-service:
+        build:
+            context: services/inventory-service
+            dockerfile: Dockerfile
+        environment:
+            <<: *backend-environment
+            SERVER_PORT: 8082
+        ports:
+            - "8082:8082"
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8082/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    order-service:
+        build:
+            context: services/order-service
+            dockerfile: Dockerfile
+        environment:
+            <<: *backend-environment
+            SERVER_PORT: 8083
+        ports:
+            - "8083:8083"
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8083/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    rag-service:
+        build:
+            context: services/rag-service
+            dockerfile: Dockerfile
+        environment:
+            <<: *backend-environment
+            SERVER_PORT: 8084
+        ports:
+            - "8084:8084"
+        depends_on:
+            neo4j-init:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8084/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    report-service:
+        build:
+            context: services/report-service
+            dockerfile: Dockerfile
+        environment:
+            <<: *backend-environment
+            SERVER_PORT: 8085
+        ports:
+            - "8085:8085"
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O - http://localhost:8085/actuator/health/readiness || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+volumes: {}

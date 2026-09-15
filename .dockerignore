@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+web/node_modules
+web/.next
+services/**/target
+**/.idea
+**/.vscode
+**/*.iml
+**/*.log

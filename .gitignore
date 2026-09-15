@@ -1,0 +1,39 @@
+# Local environment and secret files
+.env
+.env.*
+!.env.example
+*.secret
+*.secrets
+*.credentials
+*.credentials.*
+*.token
+*.tokens
+*.pem
+*.key
+*.p12
+*.jks
+
+# Local agent/session metadata
+.agents/
+skills-lock.json
+
+# Next.js
+web/node_modules/
+web/.next/
+web/out/
+
+# Java / Maven
+services/**/target/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
