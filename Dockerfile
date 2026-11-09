@@ -41,6 +41,7 @@ WORKDIR /ragpos
 
 COPY --from=web-build /workspace/web/.next/standalone ./web
 COPY --from=web-build /workspace/web/.next/static ./web/.next/static
+COPY --from=web-build /workspace/web/public ./web/public
 COPY --from=backend-build /workspace/services/api-gateway/target/*.jar ./services/api-gateway/
 COPY --from=backend-build /workspace/services/authentication-service/target/*.jar ./services/authentication-service/
 COPY --from=backend-build /workspace/services/inventory-service/target/*.jar ./services/inventory-service/
