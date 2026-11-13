@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ==================================================
 # DEPENDENCIES
 # ==================================================
@@ -8,7 +9,11 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 
-RUN npm ci
+RUN --mount=type=cache,id=ragpos-npm,target=/root/.npm \
+    --mount=type=secret,id=proxy_ca \
+    set -eu; \
+    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \
+    npm ci --no-audit --no-fund
 
 # ==================================================
 # BUILD
@@ -23,7 +28,10 @@ COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN npm run build
+RUN --mount=type=secret,id=proxy_ca \
+    set -eu; \
+    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \
+    npm run build
 
 # ==================================================
 # RUNTIME

@@ -1,0 +1,302 @@
+[
+  {
+    "path": ".env.example",
+    "change": "added",
+    "sha256": "5c8afc54c3e44b902ec8e7daa546aec33cb9ad58cdbb672001bbbcbcb0789a5e"
+  },
+  {
+    "path": ".gitattributes",
+    "change": "added",
+    "sha256": "dacf37641bf8f622094fc2554207e4ae07c2aeb59011b2b22ca596a3f40cc2e8"
+  },
+  {
+    "path": ".github/workflows/verify.yml",
+    "change": "added",
+    "sha256": "c468ed161dee07754f848dd064bbd13fb552f8a241a77b34962c3976c4fd3a12"
+  },
+  {
+    "path": ".gitignore",
+    "change": "modified",
+    "sha256": "4bbeb576b4d98fc79ebcfadda5d8b3c4a7056c4c33faa2d3895c4fc6029b8c10"
+  },
+  {
+    "path": "Dockerfile",
+    "change": "modified",
+    "sha256": "509e49e67a27a8a1853a81b9865b5f4c5f83ff7c665c8c6062717519008ece3b"
+  },
+  {
+    "path": "README.md",
+    "change": "modified",
+    "sha256": "de2b9e1a64de410fcc3e2887aa68e9bc1fd711bf34064a60cd488eaa5a78dca5"
+  },
+  {
+    "path": "cloud.env.example",
+    "change": "added",
+    "sha256": "c04e6ba1c9b995a665d7f75c41e8b2528a350b06f97f76f654dc460da6f1dd91"
+  },
+  {
+    "path": "compose.local.yaml",
+    "change": "added",
+    "sha256": "50148e7625c49836ba303cb3f1b224113963b0c7ae8342f69ec4cbda191c10b2"
+  },
+  {
+    "path": "compose.yaml",
+    "change": "modified",
+    "sha256": "a8c5fb81e2a8c79da4e8c4722945d0312098485bdcc9f364724e18995886f835"
+  },
+  {
+    "path": "docs/BAO_CAO_KIEM_THU.md",
+    "change": "added",
+    "sha256": "855437b9a1c7fcb49f8fbf14e323c6c47d8a08bb6be09402ee29fd27d8c1aeca"
+  },
+  {
+    "path": "docs/HUONG_DAN_PUSH_GITHUB.md",
+    "change": "added",
+    "sha256": "31709e73b4d19e19e7a7da1e46f3d5a646d18b475f7aca217ad75c5601e5979f"
+  },
+  {
+    "path": "docs/HUONG_DAN_TICH_HOP_CSDL.md",
+    "change": "added",
+    "sha256": "b8025d0c917970a1ee90d17592bad6069c20bbbf2a760a6e5613e3c13c4d1172"
+  },
+  {
+    "path": "docs/database.md",
+    "change": "added",
+    "sha256": "129dc1faba728dafb8edd0c4356addd639fdce9f79108d78c3e1afb25e992b62"
+  },
+  {
+    "path": "docs/environment.md",
+    "change": "modified",
+    "sha256": "30ba3054229548bc9ac29107214a056c16fad0b9a2fbae64a1dcebf4bfae5aaf"
+  },
+  {
+    "path": "infra/postgres/README.md",
+    "change": "added",
+    "sha256": "422d5e74c9cf852a120a9293dd321ba7d3fb0774638dc3afcf48378f18ec1c4b"
+  },
+  {
+    "path": "infra/postgres/bootstrap.psql",
+    "change": "added",
+    "sha256": "624445155d1e3c7feffd3d94a5763b8a0724b958230dcd37eaf7bcaac93a510a"
+  },
+  {
+    "path": "infra/postgres/checks/smoke.psql",
+    "change": "added",
+    "sha256": "a5c8aff84ad9ebe204baaa90e5aac5020d326a94668909cafb080e75370a3cfd"
+  },
+  {
+    "path": "infra/postgres/checks/smoke_auth_catalog.psql",
+    "change": "added",
+    "sha256": "465f4f434ffaa8a2eca3639d8558e070b4a2bc747cff0a8833024ad4e50bdec4"
+  },
+  {
+    "path": "infra/postgres/checks/smoke_inventory.psql",
+    "change": "added",
+    "sha256": "a92a1e120d122df01bb8492620c40ee427f84053a4637bfd2f8609b1ecef8a0b"
+  },
+  {
+    "path": "infra/postgres/checks/smoke_report.psql",
+    "change": "added",
+    "sha256": "2d424ea4ab88b06a21500014ea234e2be903dd50ba489a2d823cc29d2eb1e998"
+  },
+  {
+    "path": "infra/postgres/checks/smoke_sales_payment.psql",
+    "change": "added",
+    "sha256": "abc64303b94ed27f48024a16a0d5bf9d3d5f477ae5c2d981a972565f7277f925"
+  },
+  {
+    "path": "infra/postgres/checks/verify.psql",
+    "change": "added",
+    "sha256": "e3fcf36db370d97a92b8bb147a15fdeea7a1dedc6ceb5fd551fe62b017157c22"
+  },
+  {
+    "path": "infra/postgres/configure-roles.psql",
+    "change": "added",
+    "sha256": "defa241ede654ea1c6c5153423804d96be68d0434007042db323fc4c16757a0c"
+  },
+  {
+    "path": "infra/postgres/initdb/10-ragpos.sh",
+    "change": "added",
+    "sha256": "b2c2ed741f79cc9c53bb63b4a72a328aad353fcc3c594cb80573d3fa8f4e6710"
+  },
+  {
+    "path": "infra/postgres/migrations/README.md",
+    "change": "added",
+    "sha256": "5a746852f11f6ee330b03c2055dd610fcc0ca3a702f23259a03b43852fc2d8e3"
+  },
+  {
+    "path": "infra/postgres/schema-catalogue.json",
+    "change": "added",
+    "sha256": "11bb0ec0242ea915334230265a4a670ad19a485cd03d800a9abdcd91079161c1"
+  },
+  {
+    "path": "infra/postgres/sql/01_auth.sql",
+    "change": "added",
+    "sha256": "0357f937129914c301be67123812f55f4bb48459e71827e85d1228d0ede5cd97"
+  },
+  {
+    "path": "infra/postgres/sql/02_product.sql",
+    "change": "added",
+    "sha256": "b7c957ea13e2a36e2b1d192d61bcae85513a21a2926da25e3b2fc249f5a7fd8b"
+  },
+  {
+    "path": "infra/postgres/sql/03_customer.sql",
+    "change": "added",
+    "sha256": "73bc147b28ae5cb613e8ca3821ef92cecea61c1063d100915d3a1553a6d7d8b7"
+  },
+  {
+    "path": "infra/postgres/sql/04_inventory.sql",
+    "change": "added",
+    "sha256": "53b8f74d2f3392d3d543dac0ca61fde48aed7dee55c0081ffb09f3d7df8c23ce"
+  },
+  {
+    "path": "infra/postgres/sql/05_sales.sql",
+    "change": "added",
+    "sha256": "cb50a7432e583dd4c4ef12bd04b605e797e5ff6f1977cc1c2bf6c8601f9842c8"
+  },
+  {
+    "path": "infra/postgres/sql/06_payment.sql",
+    "change": "added",
+    "sha256": "783a9ca46912384fb09d0bb5aa806adf8ab911ca8ae8b9e76cdd55783df184c5"
+  },
+  {
+    "path": "infra/postgres/sql/07_report.sql",
+    "change": "added",
+    "sha256": "3ef4f6472d664c3def559dcd002e30966babb221ffb125f67b2f8de81364340b"
+  },
+  {
+    "path": "infra/postgres/sql/08_knowledge.sql",
+    "change": "added",
+    "sha256": "a9bedd682a7b96e581f318a6d47eeef2517ee19d613891b602ab7712337a0a92"
+  },
+  {
+    "path": "infra/postgres/sql/common/inbox_events.sql",
+    "change": "added",
+    "sha256": "1202a05f63e336c3b4fa1e4d1c8c69868440f04947ba24da03774127797a1a8c"
+  },
+  {
+    "path": "infra/postgres/sql/common/operation_requests.sql",
+    "change": "added",
+    "sha256": "9d868cbffac8e640f541600f3c818ac9e0dd621278d73fb100631858ca16f236"
+  },
+  {
+    "path": "infra/postgres/sql/common/outbox_events.sql",
+    "change": "added",
+    "sha256": "25ec025301e2fc7463cadc72414404ca9b692aa018fac4cd35650540a8657779"
+  },
+  {
+    "path": "scripts/check-database.ps1",
+    "change": "added",
+    "sha256": "e82e53d806fd0b9442fd127875f44c523daf7eb9c83f620d9ccda512ac6e9520"
+  },
+  {
+    "path": "scripts/check-database.sh",
+    "change": "added",
+    "sha256": "01a8a456463f2f9607b5b834686a1709be0455c7afd524d1e5c58c1e9f9c7dc1"
+  },
+  {
+    "path": "scripts/start-local.ps1",
+    "change": "added",
+    "sha256": "e69ccf89241ea8e98209fbbaf763b34750ef81a69da192ef7d32b4565558c633"
+  },
+  {
+    "path": "scripts/start-local.sh",
+    "change": "added",
+    "sha256": "89451ad0737b51194f1bb1d26f1bc9552697cf9d0738c1f63ebdd413b130c562"
+  },
+  {
+    "path": "services/Dockerfile",
+    "change": "modified",
+    "sha256": "e3698eff9bc2154e3183989e49f7b9d1a858fef57fdf5b181fd74ecbc88821ea"
+  },
+  {
+    "path": "services/api-gateway/Dockerfile",
+    "change": "modified",
+    "sha256": "dd9827729139d8b1053bd21812fcbacf0e19ed038cc218966bbcde605f1d5d95"
+  },
+  {
+    "path": "services/authentication-service/Dockerfile",
+    "change": "modified",
+    "sha256": "106637056c098d4da624fbd28ebeed54cef788763f9bbf395567c315b1743f85"
+  },
+  {
+    "path": "services/authentication-service/src/main/resources/application.yaml",
+    "change": "modified",
+    "sha256": "d1f423083c1d16efa047698b464f1347d38f5efb87390d054031d65f28ea2864"
+  },
+  {
+    "path": "services/authentication-service/src/test/java/com/ragpos/authentication_service/AuthenticationServiceApplicationTests.java",
+    "change": "modified",
+    "sha256": "b194f7a4e69f38df3b6fef3a798d11d0f8f66a3607c8535b72c0e8155866ff71"
+  },
+  {
+    "path": "services/inventory-service/Dockerfile",
+    "change": "modified",
+    "sha256": "73d022e760e950b088957f2c86c42663ff7e8745ba29b4376655730e7d15ba6f"
+  },
+  {
+    "path": "services/inventory-service/src/main/resources/application.yaml",
+    "change": "modified",
+    "sha256": "c71f5b6c156d33c00925d8c2f6f42a5d3f5699e75d1ecc39e7e85287b04b22b1"
+  },
+  {
+    "path": "services/order-service/Dockerfile",
+    "change": "modified",
+    "sha256": "4720e0b11e5d23e89cde28342d3a90ba9f34d2ba608ed0a8f20ed9046351efe5"
+  },
+  {
+    "path": "services/order-service/src/main/resources/application.yaml",
+    "change": "modified",
+    "sha256": "b8de782fd09aa80451b9fef0e79ee1f2491dbb3fd5ca7b5d4f4878e7c248577b"
+  },
+  {
+    "path": "services/order-service/src/test/java/com/ragpos/order_service/OrderServiceApplicationTests.java",
+    "change": "modified",
+    "sha256": "32d6cf430746e112207ab222677ee68c6cb96b953da799ad5ddf2097506dac5d"
+  },
+  {
+    "path": "services/rag-service/Dockerfile",
+    "change": "modified",
+    "sha256": "5677bf095861d9fa6a3b035af69ffc5c6aa49d223c560f891070bdb968259551"
+  },
+  {
+    "path": "services/rag-service/pom.xml",
+    "change": "modified",
+    "sha256": "d1b97926592bdbc3809a304f1840c947e1cd241b40820c6b0a5e0868df63a759"
+  },
+  {
+    "path": "services/rag-service/src/main/resources/application.yaml",
+    "change": "modified",
+    "sha256": "9169223cb570a124b675c8e2d0a67cacecbe54dc0334d91d728139d76fb8e78e"
+  },
+  {
+    "path": "services/rag-service/src/test/java/com/ragpos/rag_service/RagServiceApplicationTests.java",
+    "change": "modified",
+    "sha256": "782d5a8f67fde76ec1f61219a738a1b4b4ca050553a396db9f50492250d77c93"
+  },
+  {
+    "path": "services/report-service/Dockerfile",
+    "change": "modified",
+    "sha256": "a72bb2cdb0de68d0802a8dee37f1b5ea1a01dbcd702163bfb1d7fc055b1be6ac"
+  },
+  {
+    "path": "services/report-service/pom.xml",
+    "change": "modified",
+    "sha256": "a4bb3bc02f8e323a99a280a2a4bb5618a8465144dee503ce3f5b6b43976b6eb0"
+  },
+  {
+    "path": "services/report-service/src/main/resources/application.yaml",
+    "change": "modified",
+    "sha256": "ab77b06bdec8735e1429e502001e1a362ec73f259f0ba40e6e4863e159089ac7"
+  },
+  {
+    "path": "services/report-service/src/test/java/com/ragpos/report_service/ReportServiceApplicationTests.java",
+    "change": "modified",
+    "sha256": "9fec668947bf0f711a9bd8698c48fa4a96bd6066ee1577e626567e8266bf4ec3"
+  },
+  {
+    "path": "web/Dockerfile",
+    "change": "modified",
+    "sha256": "daa4334af12edcdfea222829862be0a686d99b7a1b71aefcd729186879d2e346"
+  }
+]

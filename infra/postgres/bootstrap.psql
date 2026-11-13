@@ -1,0 +1,163 @@
+\set ON_ERROR_STOP on
+-- Fresh baseline matching Word 5.1/5.2. No cross-database transactions.
+SELECT pg_advisory_lock(784715829);
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', role_name)
+FROM (VALUES ('ragpos_auth_app'),('ragpos_product_app'),('ragpos_customer_app'),('ragpos_inventory_app'),('ragpos_sales_app'),('ragpos_payment_app'),('ragpos_report_app'),('ragpos_knowledge_app')) AS roles(role_name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name)
+\gexec
+SELECT format('CREATE DATABASE %I OWNER %I', db_name, role_name)
+FROM (VALUES ('auth_db','ragpos_auth_app'),('product_db','ragpos_product_app'),('customer_db','ragpos_customer_app'),('inventory_db','ragpos_inventory_app'),('sales_db','ragpos_sales_app'),('payment_db','ragpos_payment_app'),('reporting_db','ragpos_report_app'),('knowledge_db','ragpos_knowledge_app')) AS dbs(db_name,role_name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname=db_name)
+\gexec
+SELECT pg_advisory_unlock(784715829);
+\connect auth_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_auth_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE auth_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_auth_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_auth_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/01_auth.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'auth_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect product_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_product_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE product_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_product_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_product_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/02_product.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'product_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect customer_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_customer_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE customer_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_customer_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_customer_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/03_customer.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'customer_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect inventory_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_inventory_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE inventory_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_inventory_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_inventory_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/common/operation_requests.sql
+\ir sql/common/outbox_events.sql
+\ir sql/04_inventory.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'inventory_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect sales_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_sales_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE sales_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_sales_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_sales_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/common/operation_requests.sql
+\ir sql/common/outbox_events.sql
+\ir sql/05_sales.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'sales_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect payment_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_payment_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE payment_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_payment_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_payment_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/common/operation_requests.sql
+\ir sql/common/outbox_events.sql
+\ir sql/06_payment.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'payment_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect reporting_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_report_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE reporting_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_report_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_report_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/common/inbox_events.sql
+\ir sql/07_report.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'reporting_db: baseline already applied; skipped.'
+\endif
+COMMIT;
+\connect knowledge_db
+BEGIN;
+SELECT pg_advisory_xact_lock(784715829);
+DO $$ BEGIN IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()) <> 'ragpos_knowledge_app' THEN RAISE EXCEPTION 'Database owner mismatch; inspect existing database before initialization'; END IF; END $$;
+REVOKE ALL ON DATABASE knowledge_db FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SET LOCAL ROLE ragpos_knowledge_app;
+CREATE SCHEMA IF NOT EXISTS ragpos_meta AUTHORIZATION ragpos_knowledge_app;
+CREATE TABLE IF NOT EXISTS ragpos_meta.schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
+SELECT NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') AS apply_baseline \gset
+\if :apply_baseline
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')) THEN RAISE EXCEPTION 'Nonempty public schema without matching baseline: stop; back up and migrate explicitly'; END IF; END $$;
+\ir sql/08_knowledge.sql
+INSERT INTO ragpos_meta.schema_migrations(version) VALUES ('001_word_5_1_5_2');
+\else
+\echo 'knowledge_db: baseline already applied; skipped.'
+\endif
+COMMIT;

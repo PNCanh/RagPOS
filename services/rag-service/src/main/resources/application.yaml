@@ -1,6 +1,10 @@
 spring:
   application:
     name: rag-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
   autoconfigure:
     exclude:
       - org.springframework.ai.vectorstore.neo4j.autoconfigure.Neo4jVectorStoreAutoConfiguration
@@ -9,8 +13,20 @@ spring:
     authentication:
       username: ${SPRING_NEO4J_AUTHENTICATION_USERNAME}
       password: ${SPRING_NEO4J_AUTHENTICATION_PASSWORD}
-    database: ${SPRING_NEO4J_DATABASE:neo4j}
-server.port: ${SERVER_PORT:8084}
+  data:
+    neo4j:
+      database: ${SPRING_NEO4J_DATABASE:neo4j}
+server:
+  port: ${SERVER_PORT:8084}
 management:
-  endpoints.web.exposure.include: health,info
-  endpoint.health.probes.enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,neo4j

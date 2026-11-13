@@ -1,0 +1,3 @@
+# Thay đổi sau baseline
+
+Không sửa schema đã khởi tạo rồi mong Docker tự chạy lại. Tạo file mới trong thư mục con theo database, ví dụ `migrations/product_db/002_add_description.sql`, có `BEGIN; ... COMMIT;` và ghi phiên bản vào `ragpos_meta.schema_migrations` trong cùng giao dịch. Kiểm tra phiên bản trước khi áp dụng. Chạy `docker compose exec -T db psql -U postgres -d product_db -v ON_ERROR_STOP=1 -f /db/migrations/product_db/002_add_description.sql`. Thử trên database khôi phục từ backup trước, commit migration và hướng dẫn vào Git. Không tự động chạy cả thư mục; chưa có trình quản lý migration.

@@ -37,3 +37,10 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local database files and exports
+backups/
+*.dump
+*.backup
+*.sql.gz
+pgdata/

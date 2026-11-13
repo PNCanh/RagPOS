@@ -1,72 +1,110 @@
-# Environment file guide
+# Biến môi trường: local và cloud
 
-The root `.env` file contains local configuration used by Docker Compose. It
-must remain private and must never be committed. Use `.env.example` for a
-shareable template if a template is needed.
+Hai cấu hình chạy độc lập:
 
-## Application
+| Cách chạy | Compose | File môi trường |
+| --- | --- | --- |
+| Local có PostgreSQL/Neo4j trong Docker | `compose.local.yaml` | `.env.local-db` |
+| Kết nối PostgreSQL/Neo4j bên ngoài | `compose.yaml` | `.env` |
 
-| Variable | Purpose |
+Script `scripts/start-local.ps1` hoặc `scripts/start-local.sh` tạo mật khẩu local khi `.env.local-db` chưa có. Giữ cấu hình cloud trong `.env` riêng. Cả hai file chứa bí mật và được Git bỏ qua. `.env.example` là mẫu local; `cloud.env.example` là mẫu cloud, đều không chứa bí mật thật.
+
+Dùng đầy đủ cờ để chọn cấu hình mong muốn:
+
+```powershell
+docker compose --env-file .env.local-db -f compose.local.yaml config --quiet
+docker compose --env-file .env -f compose.yaml config --quiet
+```
+
+Chỉ chạy lệnh thứ hai sau khi đã cấu hình cloud. `config --quiet` kiểm tra mà không in toàn bộ giá trị mật khẩu.
+
+## Local: mật khẩu và dữ liệu
+
+| Biến | Công dụng |
 | --- | --- |
-| `APP_ENV` | Application environment name, such as `local` or `production`. |
-| `NEXT_PUBLIC_API_BASE_URL` | API Gateway URL visible to browser-side frontend code. |
-| `API_BASE_URL` | Internal API URL used by the frontend container. Compose sets this to the gateway container. |
+| `POSTGRES_PASSWORD` | Mật khẩu quản trị PostgreSQL local, user `postgres` |
+| `AUTH_DB_PASSWORD` | Role `ragpos_auth_app`, database `auth_db` |
+| `PRODUCT_DB_PASSWORD` | Role `ragpos_product_app`, database `product_db` |
+| `CUSTOMER_DB_PASSWORD` | Role `ragpos_customer_app`, database `customer_db` |
+| `INVENTORY_DB_PASSWORD` | Role `ragpos_inventory_app`, database `inventory_db` |
+| `SALES_DB_PASSWORD` | Role `ragpos_sales_app`, database `sales_db` |
+| `PAYMENT_DB_PASSWORD` | Role `ragpos_payment_app`, database `payment_db` |
+| `REPORT_DB_PASSWORD` | Role `ragpos_report_app`, database `reporting_db` |
+| `KNOWLEDGE_DB_PASSWORD` | Role `ragpos_knowledge_app`, database `knowledge_db` |
+| `NEO4J_PASSWORD` | Mật khẩu Neo4j local, username `neo4j` |
+| `JWT_SECRET` | Bí mật JWT dành cho phần Auth sẽ triển khai; không đồng nghĩa đã có API đăng nhập |
 
-The frontend supports two UI modes:
+Các mật khẩu role PostgreSQL nhập thủ công phải có ít nhất 20 ký tự; script tự sinh 64 ký tự hex. Dùng mật khẩu Neo4j riêng dài ít nhất 8 ký tự.
 
-- `APP_ENV=test`: renders a service-status dashboard and checks readiness for
-  the gateway, authentication, inventory, order, RAG, and report services.
-- `APP_ENV=local`: renders the real application UI. Feature pages and business
-  workflows must be added here; test-only status dashboards must not be used as
-  the local application.
+Khởi tạo PostgreSQL local dùng các giá trị này để đặt mật khẩu role. Thay file sau khi volume đã có dữ liệu không tự đổi mật khẩu trong PostgreSQL hoặc Neo4j; cần đổi trong hệ quản trị tương ứng và cập nhật cấu hình cùng lúc.
 
-`APP_ENV` is read by the server-rendered frontend at runtime. Keep test-only
-diagnostics in the test branch and keep real application features in the local
-branch or in shared components used by both modes.
+## Cổng host local
 
-## Neon PostgreSQL
+| Biến | Mặc định |
+| --- | ---: |
+| `WEB_PORT` | 3000 |
+| `GATEWAY_PORT` | 8080 |
+| `AUTH_PORT` | 8081 |
+| `INVENTORY_PORT` | 8082 |
+| `ORDER_PORT` | 8083 |
+| `RAG_PORT` | 8084 |
+| `REPORT_PORT` | 8085 |
+| `POSTGRES_PORT` | 5433 |
+| `NEO4J_HTTP_PORT` | 7474 |
+| `NEO4J_BOLT_PORT` | 7687 |
 
-| Variable | Purpose |
+Đây là cổng trên máy cá nhân. Service trong Docker vẫn gọi nhau bằng tên service và cổng container. Nếu đổi Gateway host, đổi `NEXT_PUBLIC_API_BASE_URL` theo địa chỉ browser mới. Không cần đổi URL nội bộ web → Gateway.
+
+## Cloud: datasource theo service
+
+Các JDBC URL cần chỉ rõ database của service; giữ password ở biến riêng, không đưa vào URL.
+
+| Backend | URL bắt buộc | Username, mặc định | Password bắt buộc |
+| --- | --- | --- | --- |
+| Auth | `AUTH_DATABASE_URL` | `AUTH_DATABASE_USERNAME`, `ragpos_auth_app` | `AUTH_DATABASE_PASSWORD` |
+| Inventory | `INVENTORY_DATABASE_URL` | `INVENTORY_DATABASE_USERNAME`, `ragpos_inventory_app` | `INVENTORY_DATABASE_PASSWORD` |
+| Order/Sales | `SALES_DATABASE_URL` | `SALES_DATABASE_USERNAME`, `ragpos_sales_app` | `SALES_DATABASE_PASSWORD` |
+| Report | `REPORT_DATABASE_URL` | `REPORT_DATABASE_USERNAME`, `ragpos_report_app` | `REPORT_DATABASE_PASSWORD` |
+| RAG SQL | `KNOWLEDGE_DATABASE_URL` | `KNOWLEDGE_DATABASE_USERNAME`, `ragpos_knowledge_app` | `KNOWLEDGE_DATABASE_PASSWORD` |
+
+Ví dụ hình thức URL, thay host và database bằng thông tin đã được chuẩn bị:
+
+```dotenv
+AUTH_DATABASE_URL=jdbc:postgresql://YOUR_UNPOOLED_HOST/auth_db?sslmode=require
+AUTH_DATABASE_USERNAME=ragpos_auth_app
+AUTH_DATABASE_PASSWORD=DIEN_MAT_KHAU_RIENG
+```
+
+Một biến cũ `DATABASE_HOST` không tự tạo tám database hoặc tách tài khoản. Không trỏ tất cả URL về `neondb` dùng chung để bỏ qua lỗi. Xem [database.md](database.md) trước khi khởi tạo cloud hoặc chuyển dữ liệu từ mô hình cũ.
+
+## Neo4j cloud
+
+| Biến | Công dụng |
 | --- | --- |
-| `DATABASE_HOST` | Neon hostname only. Do not include credentials. |
-| `DATABASE_USERNAME` | Neon database username. |
-| `DATABASE_PASSWORD` | Neon database password. |
+| `NEO4J_URI` | URI Bolt của nhà cung cấp, ví dụ `neo4j+s://...` |
+| `NEO4J_USERNAME` | Username Neo4j |
+| `NEO4J_PASSWORD` | Password Neo4j |
+| `NEO4J_DATABASE` | Database Neo4j, mặc định `neo4j` |
 
-Compose builds the JDBC URL from `DATABASE_HOST` and passes it to Spring
-services. Keeping the username and password separate avoids malformed JDBC
-URLs and makes secret rotation easier.
+Job `neo4j-init` dùng những giá trị này để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
 
-## Neo4j
+## Frontend và các chế độ giao diện
 
-| Variable | Purpose |
+| Biến | Công dụng |
 | --- | --- |
-| `NEO4J_URI` | Neo4j Bolt URI, for example an Aura `neo4j+s://...` URI. |
-| `NEO4J_USERNAME` | Neo4j username. |
-| `NEO4J_PASSWORD` | Neo4j password. |
-| `NEO4J_DATABASE` | Neo4j database name, normally `neo4j` or the database supplied by the provider. |
+| `APP_ENV=test` | Dashboard kiểm tra readiness sáu backend; mặc định bộ local |
+| `APP_ENV=local` | Giao diện demo hiện có; mặc định bộ cloud được giữ từ dự án gốc |
+| `NEXT_PUBLIC_API_BASE_URL` | Địa chỉ Gateway nhìn từ browser, mặc định `http://localhost:8080` |
+| `API_BASE_URL`, `API_GATEWAY_URL` và các `*_SERVICE_URL` | URL nội bộ cho Next.js chạy trong container; Compose đặt theo tên service |
 
-The `neo4j-init` Compose job uses these values to apply
-`infra/neo4j/init.cypher`.
+`APP_ENV=local` chưa làm UI dùng PostgreSQL: UI vẫn lưu dữ liệu demo trong bộ nhớ. Khi đổi biến của container, chạy `up -d --force-recreate web` với đúng file môi trường và Compose; `restart` không nạp lại file môi trường.
 
-## Authentication and payments
+Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.local`, không tự đọc `.env` hoặc `.env.local-db` ở root. Nếu backend port khác mặc định, đặt URL tương ứng để dashboard dev kiểm tra đúng nơi.
 
-| Variable | Purpose |
-| --- | --- |
-| `JWT_SECRET` | Long random signing secret for authentication tokens. |
-| `VNPAY_TMN_CODE` | VNPay merchant code. |
-| `VNPAY_HASH_SECRET` | VNPay signing secret. |
-| `VNPAY_URL` | VNPay payment endpoint. |
-| `VNPAY_RETURN_URL` | Browser return URL after payment. |
-| `VNPAY_IPN_URL` | Server-to-server payment notification URL. |
+## Biến tích hợp thanh toán chưa dùng
 
-Leave VNPay variables empty until payment integration is implemented, but
-provide a strong `JWT_SECRET` before enabling authentication.
+Dự án gốc có định hướng `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL`, `VNPAY_RETURN_URL`, `VNPAY_IPN_URL`. Bản tích hợp database không triển khai thanh toán VNPay và không cần các giá trị này để chạy bộ local. Khi triển khai thanh toán thật, thêm cấu hình và xác minh callback trong service sở hữu Payment.
 
-## Security rules
+## Giữ cấu hình riêng
 
-- Do not commit `.env`, `.env.local`, database URLs containing passwords,
-  private keys, tokens, or exported credential files.
-- Do not place real values in README, source code, tests, Dockerfiles, or
-  Compose defaults.
-- Rotate credentials immediately if they are accidentally exposed.
-- Review `git diff --cached` before committing.
+Không commit `.env`, `.env.local-db`, `.env.local`, password, token, key hoặc dump dữ liệu. Xem `git diff --cached --name-only` trước khi commit. Khi bí mật đã bị push, đổi bí mật đó; `.gitignore` không tự xóa lịch sử.

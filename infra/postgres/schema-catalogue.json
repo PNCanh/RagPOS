@@ -1,0 +1,3720 @@
+{
+  "auth_db": [
+    {
+      "section": "2",
+      "table": "tenants",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã định danh hộ kinh doanh."
+        },
+        {
+          "name": "business_name",
+          "type": "VARCHAR(200)",
+          "constraints": "NN",
+          "description": "Tên hộ kinh doanh."
+        },
+        {
+          "name": "tax_code",
+          "type": "VARCHAR(30)",
+          "constraints": "NN; UQ",
+          "description": "Mã số thuế chuẩn hóa; duy nhất toàn hệ thống."
+        },
+        {
+          "name": "phone",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "Số điện thoại liên hệ của hộ kinh doanh."
+        },
+        {
+          "name": "address",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Địa chỉ đăng ký."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "PENDING, ACTIVE, LOCKED hoặc EXPIRED."
+        },
+        {
+          "name": "time_zone",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Múi giờ IANA đã được cấu hình; mặc định cần nhóm chốt."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền dùng cho hộ kinh doanh; ví dụ VND."
+        },
+        {
+          "name": "service_expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm hết hạn dịch vụ nếu áp dụng."
+        },
+        {
+          "name": "auth_version",
+          "type": "BIGINT",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Phiên bản quyền truy cập tenant; tăng khi khóa hoặc thu hồi quyền."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "roles",
+      "columns": [
+        {
+          "name": "role_code",
+          "type": "VARCHAR(30)",
+          "constraints": "PK",
+          "description": "SYSTEM_ADMIN, OWNER, MANAGER, SALES_STAFF hoặc WAREHOUSE_STAFF."
+        },
+        {
+          "name": "role_name",
+          "type": "VARCHAR(100)",
+          "constraints": "NN",
+          "description": "Tên hiển thị vai trò."
+        },
+        {
+          "name": "scope",
+          "type": "VARCHAR(10)",
+          "constraints": "NN",
+          "description": "SYSTEM hoặc TENANT."
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Mô tả giới hạn chức năng."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "users",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã người dùng; được giữ ổn định để truy vết."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "role_code",
+          "type": "VARCHAR(30)",
+          "constraints": "NN; FK",
+          "description": "Vai trò chính của tài khoản."
+        },
+        {
+          "name": "full_name",
+          "type": "VARCHAR(150)",
+          "constraints": "NN",
+          "description": "Họ tên người dùng."
+        },
+        {
+          "name": "email_normalized",
+          "type": "VARCHAR(254)",
+          "constraints": "NULL; UQ",
+          "description": "Email đã chuẩn hóa; dùng đăng nhập và nhận mã khi phù hợp."
+        },
+        {
+          "name": "phone_normalized",
+          "type": "VARCHAR(25)",
+          "constraints": "NULL; UQ",
+          "description": "Số điện thoại đã chuẩn hóa; dùng đăng nhập."
+        },
+        {
+          "name": "password_hash",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Giá trị băm mật khẩu; không lưu mật khẩu rõ."
+        },
+        {
+          "name": "pin_hash",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Giá trị băm mã PIN; tài khoản chưa thiết lập PIN được để NULL."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "ACTIVE, LOCKED hoặc DISABLED."
+        },
+        {
+          "name": "password_fail_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần đăng nhập sai mật khẩu liên tiếp."
+        },
+        {
+          "name": "pin_fail_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần nhập PIN sai liên tiếp."
+        },
+        {
+          "name": "locked_until",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm hết khóa tạm thời nếu chính sách cho phép."
+        },
+        {
+          "name": "must_change_password",
+          "type": "BOOLEAN",
+          "constraints": "NN; DEFAULT false",
+          "description": "Bắt buộc đổi mật khẩu được cấp trước khi vào nghiệp vụ."
+        },
+        {
+          "name": "must_setup_pin",
+          "type": "BOOLEAN",
+          "constraints": "NN; DEFAULT false",
+          "description": "Bắt buộc thiết lập lại PIN khi được cấp PIN tạm."
+        },
+        {
+          "name": "auth_version",
+          "type": "BIGINT",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Phiên bản xác thực của user; tăng khi đổi mật khẩu hoặc thu hồi phiên."
+        },
+        {
+          "name": "last_login_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm đăng nhập gần nhất."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "permissions",
+      "columns": [
+        {
+          "name": "permission_code",
+          "type": "VARCHAR(80)",
+          "constraints": "PK",
+          "description": "Mã quyền, ví dụ report.view, report.export hoặc inventory.adjust.approve."
+        },
+        {
+          "name": "service_name",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Dịch vụ áp dụng quyền."
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Ý nghĩa của quyền."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "role_permissions",
+      "columns": [
+        {
+          "name": "role_code",
+          "type": "VARCHAR(30)",
+          "constraints": "PK ghép; FK",
+          "description": "Vai trò được gán quyền."
+        },
+        {
+          "name": "permission_code",
+          "type": "VARCHAR(80)",
+          "constraints": "PK ghép; FK",
+          "description": "Quyền mặc định của vai trò."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "user_permissions",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "PK ghép; FK",
+          "description": "Người dùng nhận quyền."
+        },
+        {
+          "name": "permission_code",
+          "type": "VARCHAR(80)",
+          "constraints": "PK ghép; FK",
+          "description": "Quyền cần cấp hoặc từ chối."
+        },
+        {
+          "name": "effect",
+          "type": "VARCHAR(10)",
+          "constraints": "NN",
+          "description": "ALLOW hoặc DENY; DENY được ưu tiên khi tổng hợp quyền."
+        },
+        {
+          "name": "granted_by",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Người cấp hoặc thay đổi quyền. Tham chiếu Auth.users."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "auth_sessions",
+      "columns": [
+        {
+          "name": "session_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã phiên; có thể đưa vào claim sid của token."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NULL",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Người dùng sở hữu phiên."
+        },
+        {
+          "name": "refresh_token_hash",
+          "type": "TEXT",
+          "constraints": "NN; UQ",
+          "description": "Băm Refresh Token; không lưu token rõ."
+        },
+        {
+          "name": "user_auth_version",
+          "type": "BIGINT",
+          "constraints": "NN; ≥ 0",
+          "description": "Phiên bản user khi phiên được cấp."
+        },
+        {
+          "name": "tenant_auth_version",
+          "type": "BIGINT",
+          "constraints": "NULL; ≥ 0",
+          "description": "Phiên bản tenant khi phiên được cấp; NULL với Admin hệ thống."
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm phiên hoặc Refresh Token hết hạn."
+        },
+        {
+          "name": "revoked_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm thu hồi phiên."
+        },
+        {
+          "name": "revoke_reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do thu hồi."
+        },
+        {
+          "name": "last_used_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Lần sử dụng gần nhất."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "recovery_challenges",
+      "columns": [
+        {
+          "name": "challenge_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã yêu cầu khôi phục."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Tài khoản Chủ hộ cần khôi phục."
+        },
+        {
+          "name": "channel",
+          "type": "VARCHAR(10)",
+          "constraints": "NN",
+          "description": "EMAIL hoặc SMS."
+        },
+        {
+          "name": "destination",
+          "type": "VARCHAR(254)",
+          "constraints": "NN",
+          "description": "Địa chỉ liên lạc đã đăng ký, dùng cho yêu cầu này."
+        },
+        {
+          "name": "code_hash",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Băm OTP hoặc token khôi phục."
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm mã hết hiệu lực."
+        },
+        {
+          "name": "used_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm sử dụng thành công; một mã chỉ dùng một lần."
+        },
+        {
+          "name": "attempt_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần xác thực mã thất bại."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "password_history",
+      "columns": [
+        {
+          "name": "history_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã bản ghi lịch sử."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NULL",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Tài khoản đã sử dụng mật khẩu."
+        },
+        {
+          "name": "password_hash",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Giá trị băm cũ; không có mật khẩu rõ."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "auth_audit_logs",
+      "columns": [
+        {
+          "name": "audit_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã bản ghi lịch sử."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NULL",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Người thực hiện; NULL khi tác nhân là hệ thống."
+        },
+        {
+          "name": "target_user_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Người dùng chịu tác động nếu có."
+        },
+        {
+          "name": "action",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Loại thao tác đã thực hiện."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ thực hiện khi thao tác được hệ thống tự động xử lý."
+        },
+        {
+          "name": "result",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "SUCCEEDED hoặc FAILED."
+        },
+        {
+          "name": "details",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Dữ liệu truy vết đã loại mật khẩu, PIN, OTP và token rõ."
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm thao tác."
+        }
+      ]
+    },
+    {
+      "section": "2",
+      "table": "security_policies",
+      "columns": [
+        {
+          "name": "policy_key",
+          "type": "VARCHAR(80)",
+          "constraints": "PK",
+          "description": "Tên tham số: thời hạn token, giới hạn nhập sai, chuẩn mật khẩu hoặc số mật khẩu cũ."
+        },
+        {
+          "name": "policy_value",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Giá trị cấu hình có kiểu dữ liệu phù hợp."
+        },
+        {
+          "name": "modified_by",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Admin hệ thống đã thay đổi cấu hình."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    }
+  ],
+  "product_db": [
+    {
+      "section": "3",
+      "table": "categories",
+      "columns": [
+        {
+          "name": "category_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã danh mục."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "category_name",
+          "type": "VARCHAR(150)",
+          "constraints": "NN",
+          "description": "Tên danh mục."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "ACTIVE hoặc INACTIVE."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "3",
+      "table": "products",
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã sản phẩm ổn định khi đổi tên hoặc ngừng kinh doanh."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "category_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Danh mục của sản phẩm; có thể chưa phân loại."
+        },
+        {
+          "name": "sku",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Mã SKU của sản phẩm."
+        },
+        {
+          "name": "barcode",
+          "type": "VARCHAR(80)",
+          "constraints": "NULL",
+          "description": "Mã barcode nếu có."
+        },
+        {
+          "name": "product_name",
+          "type": "VARCHAR(200)",
+          "constraints": "NN",
+          "description": "Tên hiện tại của sản phẩm."
+        },
+        {
+          "name": "unit_code",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Đơn vị tính như cái, kg hoặc lít."
+        },
+        {
+          "name": "quantity_scale",
+          "type": "SMALLINT",
+          "constraints": "NN; 0..3",
+          "description": "Số chữ số thập phân cho số lượng; phải được nhóm thống nhất theo đơn vị."
+        },
+        {
+          "name": "selling_price",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Giá bán hiện tại; đơn hàng lưu giá riêng tại lúc bán."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền của giá."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "ACTIVE hoặc DISCONTINUED."
+        },
+        {
+          "name": "modified_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người cập nhật thông tin sản phẩm. Tham chiếu Auth.users."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    }
+  ],
+  "customer_db": [
+    {
+      "section": "4",
+      "table": "customers",
+      "columns": [
+        {
+          "name": "customer_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã hồ sơ khách hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "full_name",
+          "type": "VARCHAR(150)",
+          "constraints": "NN",
+          "description": "Họ tên khách hàng."
+        },
+        {
+          "name": "phone",
+          "type": "VARCHAR(25)",
+          "constraints": "NULL",
+          "description": "Số điện thoại đã chuẩn hóa để tra cứu."
+        },
+        {
+          "name": "email",
+          "type": "VARCHAR(254)",
+          "constraints": "NULL",
+          "description": "Email nếu khách cung cấp."
+        },
+        {
+          "name": "address",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Địa chỉ liên hệ nếu có."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "ACTIVE hoặc INACTIVE."
+        },
+        {
+          "name": "created_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người tạo hồ sơ. Tham chiếu Auth.users."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    }
+  ],
+  "sales_db": [
+    {
+      "section": "5",
+      "table": "orders",
+      "columns": [
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã đơn hàng dùng xuyên các service."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_number",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Số đơn hiển thị trong hộ kinh doanh."
+        },
+        {
+          "name": "customer_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Tham chiếu Customer.customers; NULL cho khách vãng lai."
+        },
+        {
+          "name": "created_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Nhân viên tạo đơn. Tham chiếu Auth.users."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Trạng thái POS: DRAFT, AWAITING_PAYMENT, PAID_PENDING_STOCK, COMPLETED, CANCELLED, RETURN_PROCESSING, PARTIALLY_RETURNED, RETURNED."
+        },
+        {
+          "name": "gross_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Tổng giá trị dòng trước các khoản giảm giá."
+        },
+        {
+          "name": "discount_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Tổng giảm giá đã phân bổ cho các dòng."
+        },
+        {
+          "name": "total_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "GENERATED",
+          "description": "gross_amount - discount_amount; không lấy tổng tiền từ giao diện làm căn cứ."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền đã chốt của đơn."
+        },
+        {
+          "name": "payment_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Giao dịch thanh toán chính tại Payment.payments."
+        },
+        {
+          "name": "reservation_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Phần giữ hàng tại Inventory.stock_reservations."
+        },
+        {
+          "name": "stock_operation_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Mã thao tác xuất kho của Inventory.operation_requests; một thao tác có nhiều dòng kho."
+        },
+        {
+          "name": "confirmed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm xác nhận đơn."
+        },
+        {
+          "name": "paid_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm Payment đã xác nhận thanh toán."
+        },
+        {
+          "name": "completed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm đơn hoàn tất; giữ nguyên khi xử lý trả hàng sau đó."
+        },
+        {
+          "name": "cancelled_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm hủy hợp lệ."
+        },
+        {
+          "name": "cancellation_reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do hủy đơn."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "5",
+      "table": "order_items",
+      "columns": [
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã dòng đơn, dùng cho giữ hàng, xuất kho, trả hàng và báo cáo."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn sở hữu dòng hàng."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã sản phẩm gốc tại Product."
+        },
+        {
+          "name": "sku_snapshot",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "SKU tại thời điểm bán."
+        },
+        {
+          "name": "product_name_snapshot",
+          "type": "VARCHAR(200)",
+          "constraints": "NN",
+          "description": "Tên sản phẩm tại thời điểm bán."
+        },
+        {
+          "name": "unit_snapshot",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Đơn vị tính đã chốt."
+        },
+        {
+          "name": "quantity_scale_snapshot",
+          "type": "SMALLINT",
+          "constraints": "NN; 0..3",
+          "description": "Độ chính xác số lượng tại lúc bán."
+        },
+        {
+          "name": "quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; > 0",
+          "description": "Số lượng mua."
+        },
+        {
+          "name": "unit_price",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Đơn giá tại thời điểm mua."
+        },
+        {
+          "name": "gross_line_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Giá trị trước giảm giá, theo quy tắc làm tròn đã thống nhất."
+        },
+        {
+          "name": "line_discount_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Gồm giảm giá dòng và phần giảm giá toàn đơn được phân bổ."
+        },
+        {
+          "name": "line_total_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "GENERATED",
+          "description": "gross_line_amount - line_discount_amount."
+        },
+        {
+          "name": "stock_transaction_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Giao dịch SALE_OUT của dòng tại Inventory."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "5",
+      "table": "return_requests",
+      "columns": [
+        {
+          "name": "return_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã yêu cầu trả hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn gốc đã hoàn tất."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "REQUESTED, APPROVED, REJECTED, PROCESSING hoặc COMPLETED."
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Lý do yêu cầu trả hàng."
+        },
+        {
+          "name": "refund_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Tổng tiền hoàn được phê duyệt từ các dòng."
+        },
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Khoản hoàn tại Payment.refunds khi phát sinh."
+        },
+        {
+          "name": "refund_status",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "NONE, PENDING, SUCCEEDED hoặc FAILED; là trạng thái đồng bộ từ Payment."
+        },
+        {
+          "name": "stock_return_status",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "NOT_REQUIRED, PENDING, PARTIAL hoặc RECEIVED; do kết quả Inventory cung cấp."
+        },
+        {
+          "name": "requested_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người tiếp nhận yêu cầu. Tham chiếu Auth.users."
+        },
+        {
+          "name": "approved_by",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người phê duyệt hoặc từ chối. Tham chiếu Auth.users."
+        },
+        {
+          "name": "decided_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm quyết định."
+        },
+        {
+          "name": "decision_reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do phê duyệt hoặc từ chối."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "5",
+      "table": "return_items",
+      "columns": [
+        {
+          "name": "return_item_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã dòng trả hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "return_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Yêu cầu trả hàng."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn gốc; dùng để bảo toàn cùng đơn."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Dòng gốc đã bán."
+        },
+        {
+          "name": "requested_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; > 0",
+          "description": "Số lượng yêu cầu trả."
+        },
+        {
+          "name": "approved_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng được phê duyệt."
+        },
+        {
+          "name": "approved_refund_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số tiền hoàn được duyệt cho dòng."
+        },
+        {
+          "name": "received_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số đã thực nhận, đồng bộ từ Inventory."
+        },
+        {
+          "name": "refunded_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng trả đã hoàn tiền thành công, đồng bộ từ Payment / nghiệp vụ nguồn."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "5",
+      "table": "order_history",
+      "columns": [
+        {
+          "name": "history_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã bản ghi lịch sử."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn được ghi lịch sử."
+        },
+        {
+          "name": "action",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Tạo, sửa dòng, xác nhận, thanh toán, hoàn tất, hủy hoặc xử lý trả hàng."
+        },
+        {
+          "name": "old_status",
+          "type": "VARCHAR(30)",
+          "constraints": "NULL",
+          "description": "Trạng thái trước thao tác."
+        },
+        {
+          "name": "new_status",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Trạng thái sau thao tác."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người thực hiện. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ thực hiện khi không có user."
+        },
+        {
+          "name": "details",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Lý do, dữ liệu trước/sau và mã tham chiếu cần truy vết."
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm thao tác."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "operation_requests",
+      "columns": [
+        {
+          "name": "operation_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã thao tác nội bộ để giao dịch nghiệp vụ tham chiếu."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "operation_type",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Loại tạo đơn, giữ, xuất, duyệt điều chỉnh, thu hoặc hoàn tiền."
+        },
+        {
+          "name": "request_key",
+          "type": "VARCHAR(128)",
+          "constraints": "NN",
+          "description": "Mã ổn định qua các lần gửi lại cùng thao tác."
+        },
+        {
+          "name": "request_hash",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Dấu kiểm tra nội dung yêu cầu đã chuẩn hóa."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người yêu cầu thao tác. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ gửi yêu cầu nếu thực hiện giữa các service."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "PROCESSING, SUCCEEDED, FAILED hoặc NEEDS_RECONCILIATION."
+        },
+        {
+          "name": "result_data",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Kết quả đã xác nhận để trả lại khi gửi lặp."
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lỗi hoặc lý do chờ đối chiếu."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "outbox_events",
+      "columns": [
+        {
+          "name": "event_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã sự kiện ổn định khi gửi lại."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "event_type",
+          "type": "VARCHAR(80)",
+          "constraints": "NN",
+          "description": "OrderCompleted, RefundSucceeded hoặc sự kiện nguồn đã thống nhất."
+        },
+        {
+          "name": "schema_version",
+          "type": "INTEGER",
+          "constraints": "NN; > 0",
+          "description": "Phiên bản nội dung thông báo."
+        },
+        {
+          "name": "aggregate_type",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Loại đối tượng nghiệp vụ: Order, Refund, Product hoặc Tenant."
+        },
+        {
+          "name": "aggregate_id",
+          "type": "UUID",
+          "constraints": "NN",
+          "description": "Mã đối tượng trong dịch vụ sở hữu; tham chiếu logic theo aggregate_type."
+        },
+        {
+          "name": "payload",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Thông tin nghiệp vụ đã xác minh cần gửi."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING hoặc PUBLISHED."
+        },
+        {
+          "name": "attempt_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần thử gửi."
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm gửi lại dự kiến."
+        },
+        {
+          "name": "published_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm lần gửi được xác nhận."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    }
+  ],
+  "payment_db": [
+    {
+      "section": "6",
+      "table": "payments",
+      "columns": [
+        {
+          "name": "payment_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã giao dịch thanh toán."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Đơn gốc tại Sales.orders."
+        },
+        {
+          "name": "initiated_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người khởi tạo thanh toán tại POS. Tham chiếu Auth.users."
+        },
+        {
+          "name": "confirmed_by",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người xác nhận thu tiền mặt. Tham chiếu Auth.users."
+        },
+        {
+          "name": "method",
+          "type": "VARCHAR(10)",
+          "constraints": "NN",
+          "description": "CASH hoặc QR."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "PENDING, SUCCEEDED, FAILED, EXPIRED, REFUND_PENDING hoặc REFUNDED."
+        },
+        {
+          "name": "amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Số tiền phải thu theo đơn đã xác minh."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền của giao dịch."
+        },
+        {
+          "name": "cash_received",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NULL; ≥ 0",
+          "description": "Tiền khách đưa khi thanh toán tiền mặt."
+        },
+        {
+          "name": "cash_change",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NULL; GENERATED",
+          "description": "cash_received - amount nếu có tiền mặt; không dùng tiền thừa để tính doanh thu."
+        },
+        {
+          "name": "provider_name",
+          "type": "VARCHAR(60)",
+          "constraints": "NULL",
+          "description": "Nhà cung cấp thanh toán QR."
+        },
+        {
+          "name": "provider_transaction_id",
+          "type": "VARCHAR(150)",
+          "constraints": "NULL",
+          "description": "Mã giao dịch của nhà cung cấp."
+        },
+        {
+          "name": "qr_payload",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Thông tin QR phục vụ thanh toán; không lưu khóa bí mật nhà cung cấp."
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm QR / giao dịch hết hạn theo nguồn."
+        },
+        {
+          "name": "paid_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm đã xác minh thu tiền thành công; không xóa khi hoàn tiền."
+        },
+        {
+          "name": "refunded_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tổng đã hoàn thành công; cập nhật nhất quán với refunds."
+        },
+        {
+          "name": "refund_reserved_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tổng đang dành cho yêu cầu hoàn chưa có kết quả cuối cùng."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "6",
+      "table": "refunds",
+      "columns": [
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã khoản hoàn tiền."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "payment_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Giao dịch thu tiền gốc."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Đơn gốc, phải khớp order_id của payment."
+        },
+        {
+          "name": "return_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Yêu cầu trả tại Sales nếu khoản hoàn phát sinh từ trả hàng."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING, SUCCEEDED, FAILED hoặc CANCELLED."
+        },
+        {
+          "name": "amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; > 0",
+          "description": "Số tiền hoàn của yêu cầu."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Phải khớp đơn vị tiền của payment."
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Lý do hoàn tiền."
+        },
+        {
+          "name": "provider_name",
+          "type": "VARCHAR(60)",
+          "constraints": "NULL",
+          "description": "Nhà cung cấp gốc của payment; NULL khi không qua nhà cung cấp."
+        },
+        {
+          "name": "provider_refund_id",
+          "type": "VARCHAR(150)",
+          "constraints": "NULL",
+          "description": "Mã hoàn tiền phía nhà cung cấp."
+        },
+        {
+          "name": "requested_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người khởi tạo yêu cầu. Tham chiếu Auth.users."
+        },
+        {
+          "name": "refunded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm hoàn thành công; làm căn cứ kỳ giảm doanh thu."
+        },
+        {
+          "name": "allocation_status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "NONE, PARTIAL hoặc COMPLETE đối với phân bổ theo sản phẩm."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "6",
+      "table": "refund_items",
+      "columns": [
+        {
+          "name": "refund_item_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã phân bổ của khoản hoàn."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Khoản hoàn tiền sở hữu dòng."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Đơn gốc; phải khớp refund."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Dòng bán gốc tại Sales.order_items."
+        },
+        {
+          "name": "return_item_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Dòng yêu cầu trả ở Sales nếu có."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã sản phẩm do Sales xác nhận theo dòng gốc."
+        },
+        {
+          "name": "returned_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng trả gắn với khoản hoàn; 0 cho điều chỉnh tiền không trả hàng."
+        },
+        {
+          "name": "allocated_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; > 0",
+          "description": "Số tiền hoàn được phân bổ cho dòng."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "6",
+      "table": "payment_notifications",
+      "columns": [
+        {
+          "name": "notification_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã thông báo nhận vào."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "payment_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Giao dịch nội bộ xác định từ mã nhà cung cấp."
+        },
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Khoản hoàn đã xác định khi nhận kết quả hoàn tiền."
+        },
+        {
+          "name": "provider_name",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Nhà cung cấp gửi thông báo."
+        },
+        {
+          "name": "provider_event_id",
+          "type": "VARCHAR(150)",
+          "constraints": "NULL",
+          "description": "Mã sự kiện của nhà cung cấp nếu có."
+        },
+        {
+          "name": "notification_type",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "PAYMENT_RESULT hoặc REFUND_RESULT."
+        },
+        {
+          "name": "verified",
+          "type": "BOOLEAN",
+          "constraints": "NN; DEFAULT false",
+          "description": "Payment xác minh chữ ký / nội dung; không tin cờ do người gọi khai."
+        },
+        {
+          "name": "processing_status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "RECEIVED, APPLIED, REJECTED hoặc ERROR."
+        },
+        {
+          "name": "payload",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Nội dung cần đối chiếu đã loại thông tin bí mật."
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do bị từ chối hoặc chưa xử lý."
+        },
+        {
+          "name": "received_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm nhận thông báo."
+        },
+        {
+          "name": "processed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm xử lý."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "operation_requests",
+      "columns": [
+        {
+          "name": "operation_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã thao tác nội bộ để giao dịch nghiệp vụ tham chiếu."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "operation_type",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Loại tạo đơn, giữ, xuất, duyệt điều chỉnh, thu hoặc hoàn tiền."
+        },
+        {
+          "name": "request_key",
+          "type": "VARCHAR(128)",
+          "constraints": "NN",
+          "description": "Mã ổn định qua các lần gửi lại cùng thao tác."
+        },
+        {
+          "name": "request_hash",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Dấu kiểm tra nội dung yêu cầu đã chuẩn hóa."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người yêu cầu thao tác. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ gửi yêu cầu nếu thực hiện giữa các service."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "PROCESSING, SUCCEEDED, FAILED hoặc NEEDS_RECONCILIATION."
+        },
+        {
+          "name": "result_data",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Kết quả đã xác nhận để trả lại khi gửi lặp."
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lỗi hoặc lý do chờ đối chiếu."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "outbox_events",
+      "columns": [
+        {
+          "name": "event_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã sự kiện ổn định khi gửi lại."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "event_type",
+          "type": "VARCHAR(80)",
+          "constraints": "NN",
+          "description": "OrderCompleted, RefundSucceeded hoặc sự kiện nguồn đã thống nhất."
+        },
+        {
+          "name": "schema_version",
+          "type": "INTEGER",
+          "constraints": "NN; > 0",
+          "description": "Phiên bản nội dung thông báo."
+        },
+        {
+          "name": "aggregate_type",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Loại đối tượng nghiệp vụ: Order, Refund, Product hoặc Tenant."
+        },
+        {
+          "name": "aggregate_id",
+          "type": "UUID",
+          "constraints": "NN",
+          "description": "Mã đối tượng trong dịch vụ sở hữu; tham chiếu logic theo aggregate_type."
+        },
+        {
+          "name": "payload",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Thông tin nghiệp vụ đã xác minh cần gửi."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING hoặc PUBLISHED."
+        },
+        {
+          "name": "attempt_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần thử gửi."
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm gửi lại dự kiến."
+        },
+        {
+          "name": "published_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm lần gửi được xác nhận."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    }
+  ],
+  "inventory_db": [
+    {
+      "section": "7",
+      "table": "inventory_balances",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "PK ghép; EXT",
+          "description": "Sản phẩm đã được Product xác minh; là phần khóa ghép."
+        },
+        {
+          "name": "unit_code",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Bản sao đơn vị tính để kiểm tra số lượng; Product là nguồn quản lý."
+        },
+        {
+          "name": "quantity_scale",
+          "type": "SMALLINT",
+          "constraints": "NN; 0..3",
+          "description": "Độ chính xác số lượng theo đơn vị đã xác minh."
+        },
+        {
+          "name": "on_hand_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng hiện tại S, bao gồm phần đang giữ."
+        },
+        {
+          "name": "reserved_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng đã giữ R cho các đơn đang xử lý."
+        },
+        {
+          "name": "available_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "GENERATED",
+          "description": "A = on_hand_quantity - reserved_quantity."
+        },
+        {
+          "name": "minimum_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NULL; ≥ 0",
+          "description": "Ngưỡng cảnh báo; NULL nghĩa chưa đặt ngưỡng."
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Phiên bản để kiểm soát cập nhật đồng thời và mốc kiểm kê."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "stock_reservations",
+      "columns": [
+        {
+          "name": "reservation_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã phần giữ hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Đơn hàng tại Sales."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "ACTIVE, COMMITTED, RELEASED hoặc EXPIRED."
+        },
+        {
+          "name": "requires_reconciliation",
+          "type": "BOOLEAN",
+          "constraints": "NN; DEFAULT false",
+          "description": "Đánh dấu khi kết quả thanh toán / xuất chưa xác định; không tự giảm R."
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Hết hạn sau 10 phút từ lúc giữ thành công theo đặc tả Inventory."
+        },
+        {
+          "name": "committed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm đã chuyển phần giữ thành SALE_OUT."
+        },
+        {
+          "name": "released_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm giải phóng phần chưa xuất."
+        },
+        {
+          "name": "release_reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Hủy, thanh toán thất bại hoặc hết hạn an toàn."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "stock_reservation_items",
+      "columns": [
+        {
+          "name": "reservation_item_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã dòng giữ hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "reservation_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Phần giữ sở hữu dòng."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Đơn gốc; phải khớp reservation."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Dòng bán gốc, dùng truy vết xuất kho."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Sản phẩm được giữ; có số dư cục bộ."
+        },
+        {
+          "name": "quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; > 0",
+          "description": "Số lượng giữ cho dòng."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "reservation_history",
+      "columns": [
+        {
+          "name": "history_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã lịch sử giữ hàng."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "reservation_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Phần giữ hàng liên quan."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Sản phẩm của dòng giữ."
+        },
+        {
+          "name": "action",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "RESERVE, RELEASE, COMMIT, EXPIRE hoặc RECONCILE."
+        },
+        {
+          "name": "quantity_delta",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN",
+          "description": "Biến động R; có thể âm, dương hoặc 0 khi chỉ đối chiếu."
+        },
+        {
+          "name": "reserved_before",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "R trước thao tác."
+        },
+        {
+          "name": "reserved_after",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "R sau thao tác."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người thực hiện. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ tự thực hiện thao tác."
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do hoặc kết quả đối chiếu."
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm thao tác."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "stock_counts",
+      "columns": [
+        {
+          "name": "count_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã kết quả kiểm kê."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Sản phẩm đã đếm."
+        },
+        {
+          "name": "count_session_id",
+          "type": "UUID",
+          "constraints": "NN",
+          "description": "Định danh đợt đếm, dùng nhận diện đề nghị cùng sai lệch."
+        },
+        {
+          "name": "counted_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Mốc kiểm kê đã được đối chiếu giao dịch phát sinh trong lúc đếm."
+        },
+        {
+          "name": "cutoff_version",
+          "type": "BIGINT",
+          "constraints": "NN; ≥ 0",
+          "description": "Phiên bản số dư hệ thống tại mốc dùng đối chiếu."
+        },
+        {
+          "name": "system_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "S tại mốc kiểm kê."
+        },
+        {
+          "name": "actual_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "Số thực đếm đã đối chiếu về cùng mốc."
+        },
+        {
+          "name": "delta_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "GENERATED",
+          "description": "actual_quantity - system_quantity; có thể âm hoặc dương."
+        },
+        {
+          "name": "counted_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Nhân viên thực hiện kiểm kê. Tham chiếu Auth.users."
+        },
+        {
+          "name": "note",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Ghi chú đối chiếu mốc và số đếm."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "stock_adjustment_requests",
+      "columns": [
+        {
+          "name": "adjustment_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã yêu cầu điều chỉnh."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Sản phẩm của kết quả kiểm kê."
+        },
+        {
+          "name": "count_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Kết quả kiểm kê bất biến chứa mốc, S tại mốc, số đếm và delta."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING, APPROVED hoặc REJECTED; ánh xạ CHO_DUYET, DA_DUYET, TU_CHOI."
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Lý do sai lệch / yêu cầu điều chỉnh."
+        },
+        {
+          "name": "requested_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Nhân viên gửi yêu cầu. Tham chiếu Auth.users."
+        },
+        {
+          "name": "decided_by",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Chủ hộ quyết định. Tham chiếu Auth.users."
+        },
+        {
+          "name": "decided_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm duyệt hoặc từ chối."
+        },
+        {
+          "name": "decision_reason",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lý do quyết định."
+        },
+        {
+          "name": "supersedes_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Yêu cầu cũ đã kết thúc nếu lập bản sửa sai."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "return_receipts",
+      "columns": [
+        {
+          "name": "receipt_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã phiếu nhận trả."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "return_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Yêu cầu trả đã được Sales chấp thuận."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Đơn bán gốc."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "DRAFT hoặc CONFIRMED."
+        },
+        {
+          "name": "received_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Nhân viên thực nhận hàng. Tham chiếu Auth.users."
+        },
+        {
+          "name": "received_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm xác nhận thực nhận."
+        },
+        {
+          "name": "note",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Ghi chú tiếp nhận."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "return_receipt_items",
+      "columns": [
+        {
+          "name": "receipt_item_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã dòng nhận trả."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "receipt_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Phiếu tiếp nhận."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Đơn gốc; phải khớp phiếu."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Dòng bán gốc tại Sales."
+        },
+        {
+          "name": "return_item_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Dòng trả được Sales phê duyệt."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Sản phẩm nhận lại; có số dư Inventory."
+        },
+        {
+          "name": "sale_transaction_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Giao dịch SALE_OUT gốc trong Inventory; kiểm tra loại khi tiếp nhận."
+        },
+        {
+          "name": "received_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; > 0",
+          "description": "Tổng thực nhận của dòng."
+        },
+        {
+          "name": "sellable_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "Phần còn bán được, sẽ tăng S."
+        },
+        {
+          "name": "damaged_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "Phần hỏng, chỉ ghi tình trạng; không tăng S và không trừ S lần nữa."
+        },
+        {
+          "name": "condition_note",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Tình trạng hàng và lý do hỏng."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "7",
+      "table": "stock_transactions",
+      "columns": [
+        {
+          "name": "transaction_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã giao dịch kho."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Sản phẩm có số dư cục bộ."
+        },
+        {
+          "name": "movement_type",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "STOCK_IN, STOCK_OUT, ADJUSTMENT, SALE_OUT hoặc RETURN_IN."
+        },
+        {
+          "name": "quantity_delta",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≠ 0",
+          "description": "Biến động S có dấu."
+        },
+        {
+          "name": "on_hand_before",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "S trước thao tác."
+        },
+        {
+          "name": "on_hand_after",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "S sau thao tác."
+        },
+        {
+          "name": "reserved_before",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "R trước thao tác."
+        },
+        {
+          "name": "reserved_after",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; ≥ 0",
+          "description": "R sau thao tác."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT; FK",
+          "description": "Đơn gốc nếu liên quan bán / trả hàng."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Dòng bán gốc nếu liên quan."
+        },
+        {
+          "name": "reservation_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Phần giữ được dùng khi SALE_OUT."
+        },
+        {
+          "name": "adjustment_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Yêu cầu điều chỉnh đã duyệt nếu là ADJUSTMENT."
+        },
+        {
+          "name": "receipt_item_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Dòng thực nhận tạo RETURN_IN."
+        },
+        {
+          "name": "operation_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Thao tác chống gửi lặp trong operation_requests cục bộ."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người thực hiện. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ thực hiện khi tự động."
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Lý do thay đổi tồn."
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm ghi nhận kho."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "operation_requests",
+      "columns": [
+        {
+          "name": "operation_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã thao tác nội bộ để giao dịch nghiệp vụ tham chiếu."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "operation_type",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Loại tạo đơn, giữ, xuất, duyệt điều chỉnh, thu hoặc hoàn tiền."
+        },
+        {
+          "name": "request_key",
+          "type": "VARCHAR(128)",
+          "constraints": "NN",
+          "description": "Mã ổn định qua các lần gửi lại cùng thao tác."
+        },
+        {
+          "name": "request_hash",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Dấu kiểm tra nội dung yêu cầu đã chuẩn hóa."
+        },
+        {
+          "name": "actor_user_id",
+          "type": "UUID",
+          "constraints": "NULL; EXT",
+          "description": "Người yêu cầu thao tác. Tham chiếu Auth.users."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NULL",
+          "description": "Dịch vụ gửi yêu cầu nếu thực hiện giữa các service."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "PROCESSING, SUCCEEDED, FAILED hoặc NEEDS_RECONCILIATION."
+        },
+        {
+          "name": "result_data",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Kết quả đã xác nhận để trả lại khi gửi lặp."
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lỗi hoặc lý do chờ đối chiếu."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "outbox_events",
+      "columns": [
+        {
+          "name": "event_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã sự kiện ổn định khi gửi lại."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "event_type",
+          "type": "VARCHAR(80)",
+          "constraints": "NN",
+          "description": "OrderCompleted, RefundSucceeded hoặc sự kiện nguồn đã thống nhất."
+        },
+        {
+          "name": "schema_version",
+          "type": "INTEGER",
+          "constraints": "NN; > 0",
+          "description": "Phiên bản nội dung thông báo."
+        },
+        {
+          "name": "aggregate_type",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Loại đối tượng nghiệp vụ: Order, Refund, Product hoặc Tenant."
+        },
+        {
+          "name": "aggregate_id",
+          "type": "UUID",
+          "constraints": "NN",
+          "description": "Mã đối tượng trong dịch vụ sở hữu; tham chiếu logic theo aggregate_type."
+        },
+        {
+          "name": "payload",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Thông tin nghiệp vụ đã xác minh cần gửi."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING hoặc PUBLISHED."
+        },
+        {
+          "name": "attempt_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần thử gửi."
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm gửi lại dự kiến."
+        },
+        {
+          "name": "published_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm lần gửi được xác nhận."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    }
+  ],
+  "reporting_db": [
+    {
+      "section": "8",
+      "table": "report_orders",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "PK ghép; EXT",
+          "description": "Mã gốc Sales.orders; mỗi tenant + order chỉ được ghi doanh thu một lần."
+        },
+        {
+          "name": "order_number",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "Số đơn gốc để tra cứu / chuyển sang POS."
+        },
+        {
+          "name": "completed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm nghiệp vụ đã hoàn tất; không dùng ngày nhận sự kiện."
+        },
+        {
+          "name": "total_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Tiền thực trả theo giá trị đã chốt sau giảm giá."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền gốc."
+        },
+        {
+          "name": "payment_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Bằng chứng thanh toán từ nguồn."
+        },
+        {
+          "name": "stock_operation_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Bằng chứng xuất kho từ nguồn."
+        },
+        {
+          "name": "source_event_row_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Bản ghi nhận sự kiện trong inbox_events của Report."
+        },
+        {
+          "name": "recorded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm Report áp dụng đơn vào dữ liệu đọc."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_order_items",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "PK ghép; EXT",
+          "description": "Mã dòng bán gốc."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn đã được Report ghi nhận."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã sản phẩm ổn định tại Product."
+        },
+        {
+          "name": "sku_snapshot",
+          "type": "VARCHAR(60)",
+          "constraints": "NN",
+          "description": "SKU lúc bán."
+        },
+        {
+          "name": "product_name_snapshot",
+          "type": "VARCHAR(200)",
+          "constraints": "NN",
+          "description": "Tên sản phẩm lúc bán."
+        },
+        {
+          "name": "unit_snapshot",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Đơn vị tính gốc."
+        },
+        {
+          "name": "quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; > 0",
+          "description": "Số lượng đã bán."
+        },
+        {
+          "name": "line_total_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; ≥ 0",
+          "description": "Giá trị dòng sau phân bổ giảm giá."
+        },
+        {
+          "name": "recorded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm ghi dữ liệu đọc."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_refunds",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "PK ghép; EXT",
+          "description": "Mã gốc Payment.refunds; mỗi khoản chỉ giảm doanh thu một lần."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn gốc đã được Report ghi nhận."
+        },
+        {
+          "name": "refunded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm hoàn tiền thành công; xác định kỳ giảm doanh thu."
+        },
+        {
+          "name": "amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; > 0",
+          "description": "Tổng tiền hoàn thành công."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền, phải khớp report_orders."
+        },
+        {
+          "name": "allocated_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tổng đã phân bổ vào report_refund_items."
+        },
+        {
+          "name": "unallocated_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "GENERATED",
+          "description": "amount - allocated_amount; nêu riêng khi chưa phân bổ hết."
+        },
+        {
+          "name": "source_event_row_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Bản ghi nguồn trong inbox_events cục bộ."
+        },
+        {
+          "name": "recorded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm áp dụng khoản hoàn vào Report."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_refund_items",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "refund_id",
+          "type": "UUID",
+          "constraints": "PK ghép; FK",
+          "description": "Khoản hoàn sở hữu phân bổ."
+        },
+        {
+          "name": "order_item_id",
+          "type": "UUID",
+          "constraints": "PK ghép; FK",
+          "description": "Dòng bán gốc."
+        },
+        {
+          "name": "order_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Đơn gốc; phải đồng nhất giữa khoản hoàn và dòng bán."
+        },
+        {
+          "name": "returned_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng trả đã hoàn tiền; 0 nếu chỉ điều chỉnh tiền."
+        },
+        {
+          "name": "allocated_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; > 0",
+          "description": "Tiền hoàn đã phân bổ vào dòng."
+        },
+        {
+          "name": "recorded_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm bổ sung phân bổ."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "daily_revenue",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "report_date",
+          "type": "DATE",
+          "constraints": "PK ghép",
+          "description": "Ngày báo cáo theo time_zone."
+        },
+        {
+          "name": "time_zone",
+          "type": "VARCHAR(64)",
+          "constraints": "PK ghép",
+          "description": "Múi giờ dùng khi tổng hợp."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "PK ghép",
+          "description": "Đơn vị tiền; không cộng lẫn các đồng tiền."
+        },
+        {
+          "name": "sales_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tổng tiền đơn hoàn tất trong ngày."
+        },
+        {
+          "name": "refund_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tổng hoàn thành công trong ngày."
+        },
+        {
+          "name": "net_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "GENERATED",
+          "description": "sales_amount - refund_amount; được phép âm."
+        },
+        {
+          "name": "completed_order_count",
+          "type": "BIGINT",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số order_id phân biệt đã hoàn tất trong ngày."
+        },
+        {
+          "name": "data_version",
+          "type": "BIGINT",
+          "constraints": "NN; ≥ 0",
+          "description": "Phiên bản dữ liệu đã áp dụng khi cập nhật dòng."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "daily_product_revenue",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK ghép; NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "report_date",
+          "type": "DATE",
+          "constraints": "PK ghép",
+          "description": "Ngày nghiệp vụ theo múi giờ báo cáo."
+        },
+        {
+          "name": "time_zone",
+          "type": "VARCHAR(64)",
+          "constraints": "PK ghép",
+          "description": "Múi giờ tổng hợp."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "PK ghép",
+          "description": "Đơn vị tiền."
+        },
+        {
+          "name": "product_id",
+          "type": "UUID",
+          "constraints": "PK ghép; EXT",
+          "description": "Sản phẩm ổn định từ dữ liệu dòng bán."
+        },
+        {
+          "name": "unit_code",
+          "type": "VARCHAR(30)",
+          "constraints": "NN",
+          "description": "Đơn vị tính đồng nhất; không cộng kg với cái."
+        },
+        {
+          "name": "sold_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng bán trong ngày."
+        },
+        {
+          "name": "returned_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lượng trả đã hoàn tiền trong ngày."
+        },
+        {
+          "name": "net_quantity",
+          "type": "NUMERIC(18,3)",
+          "constraints": "GENERATED",
+          "description": "sold_quantity - returned_quantity; được phép âm."
+        },
+        {
+          "name": "sales_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Giá trị dòng bán sau giảm giá."
+        },
+        {
+          "name": "refund_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tiền hoàn đã phân bổ theo dòng."
+        },
+        {
+          "name": "net_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "GENERATED",
+          "description": "sales_amount - refund_amount; được phép âm."
+        },
+        {
+          "name": "data_version",
+          "type": "BIGINT",
+          "constraints": "NN; ≥ 0",
+          "description": "Phiên bản tổng hợp."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_snapshots",
+      "columns": [
+        {
+          "name": "snapshot_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã bộ số liệu được trả cho giao diện."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "report_type",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "TIME hoặc PRODUCT."
+        },
+        {
+          "name": "start_date",
+          "type": "DATE",
+          "constraints": "NN",
+          "description": "Ngày bắt đầu, được bao gồm."
+        },
+        {
+          "name": "end_date",
+          "type": "DATE",
+          "constraints": "NN",
+          "description": "Ngày kết thúc, được bao gồm."
+        },
+        {
+          "name": "time_zone",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Múi giờ báo cáo."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền."
+        },
+        {
+          "name": "filters",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Cách nhóm, bộ lọc sản phẩm và tiêu chí sắp xếp."
+        },
+        {
+          "name": "data_version",
+          "type": "BIGINT",
+          "constraints": "NN; ≥ 0",
+          "description": "Phiên bản Report tại lúc chụp."
+        },
+        {
+          "name": "result_data",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Các dòng và chỉ tiêu đã tính; tiền / số lượng xuất theo chuỗi thập phân chính xác."
+        },
+        {
+          "name": "data_updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm dữ liệu Report được cập nhật gần nhất khi chụp."
+        },
+        {
+          "name": "sync_status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "READY, PARTIAL hoặc ERROR, phản ánh tình trạng dữ liệu lúc chụp."
+        },
+        {
+          "name": "created_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người xem / tạo bộ báo cáo. Tham chiếu Auth.users."
+        },
+        {
+          "name": "expires_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm không còn cho xuất từ bộ này nếu có giới hạn."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_exports",
+      "columns": [
+        {
+          "name": "export_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã yêu cầu xuất tệp."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "snapshot_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Bộ báo cáo bất biến dùng xuất CSV."
+        },
+        {
+          "name": "request_key",
+          "type": "VARCHAR(128)",
+          "constraints": "NN",
+          "description": "Mã yêu cầu xuất để nhận diện gửi lại."
+        },
+        {
+          "name": "requested_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người yêu cầu xuất. Tham chiếu Auth.users."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "PENDING, READY hoặc FAILED."
+        },
+        {
+          "name": "file_format",
+          "type": "VARCHAR(10)",
+          "constraints": "NN; CSV",
+          "description": "Định dạng trong MVP."
+        },
+        {
+          "name": "file_name",
+          "type": "VARCHAR(200)",
+          "constraints": "NULL",
+          "description": "Tên tệp được tạo."
+        },
+        {
+          "name": "storage_reference",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Vị trí tệp riêng của Report nếu hệ thống giữ tệp."
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lỗi tạo hoặc cung cấp tệp."
+        },
+        {
+          "name": "completed_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm tạo xong / kết thúc yêu cầu."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "reconciliation_runs",
+      "columns": [
+        {
+          "name": "run_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã đợt đối chiếu."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "RUNNING, COMPLETED, PARTIAL hoặc FAILED."
+        },
+        {
+          "name": "from_cursors",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Mốc bắt đầu của từng dịch vụ nguồn."
+        },
+        {
+          "name": "safe_to_cursors",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Mốc an toàn đã xử lý đầy đủ; không tiến qua giao dịch còn chờ."
+        },
+        {
+          "name": "added_order_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số đơn thiếu được bổ sung."
+        },
+        {
+          "name": "added_refund_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số khoản hoàn thiếu được bổ sung."
+        },
+        {
+          "name": "unresolved_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số giao dịch còn chờ hoặc xung đột."
+        },
+        {
+          "name": "error_details",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Chi tiết lỗi nguồn / lỗi đối chiếu."
+        },
+        {
+          "name": "started_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm bắt đầu."
+        },
+        {
+          "name": "finished_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm kết thúc đợt."
+        }
+      ]
+    },
+    {
+      "section": "8",
+      "table": "report_sync_state",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK; EXT; FK",
+          "description": "Hộ kinh doanh; mỗi tenant có một trạng thái đọc."
+        },
+        {
+          "name": "time_zone",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Múi giờ đang áp dụng."
+        },
+        {
+          "name": "currency",
+          "type": "CHAR(3)",
+          "constraints": "NN",
+          "description": "Đơn vị tiền trong MVP."
+        },
+        {
+          "name": "data_version",
+          "type": "BIGINT",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Tăng nhất quán khi dữ liệu báo cáo được áp dụng / sửa qua đối chiếu."
+        },
+        {
+          "name": "sync_status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "READY, PARTIAL, SYNCING hoặc ERROR."
+        },
+        {
+          "name": "last_data_applied_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Lần vừa áp dụng dữ liệu; không đồng nghĩa nguồn đã đầy đủ đến thời điểm này."
+        },
+        {
+          "name": "last_successful_reconcile_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Lần đối chiếu thành công gần nhất."
+        },
+        {
+          "name": "safe_source_cursors",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Mốc xử lý an toàn của từng nguồn."
+        },
+        {
+          "name": "last_run_id",
+          "type": "UUID",
+          "constraints": "NULL; FK",
+          "description": "Đợt đối chiếu liên quan gần nhất."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "10",
+      "table": "inbox_events",
+      "columns": [
+        {
+          "name": "event_row_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã bản ghi nội bộ của lần tiếp nhận."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "source_service",
+          "type": "VARCHAR(50)",
+          "constraints": "NN",
+          "description": "Dịch vụ sở hữu dữ liệu nguồn."
+        },
+        {
+          "name": "event_id",
+          "type": "UUID",
+          "constraints": "NN",
+          "description": "Mã thông báo từ nguồn hoặc mã lần bổ sung được tạo cho đối chiếu."
+        },
+        {
+          "name": "event_type",
+          "type": "VARCHAR(80)",
+          "constraints": "NN",
+          "description": "Loại sự kiện nghiệp vụ."
+        },
+        {
+          "name": "schema_version",
+          "type": "INTEGER",
+          "constraints": "NN; > 0",
+          "description": "Phiên bản nội dung."
+        },
+        {
+          "name": "source_channel",
+          "type": "VARCHAR(20)",
+          "constraints": "NN",
+          "description": "EVENT hoặc RECONCILIATION."
+        },
+        {
+          "name": "business_reference",
+          "type": "VARCHAR(150)",
+          "constraints": "NN",
+          "description": "Mã đơn / khoản hoàn dùng đối chiếu khóa nghiệp vụ."
+        },
+        {
+          "name": "payload",
+          "type": "JSONB",
+          "constraints": "NN",
+          "description": "Dữ liệu gốc đã tiếp nhận bền vững."
+        },
+        {
+          "name": "payload_hash",
+          "type": "VARCHAR(64)",
+          "constraints": "NN",
+          "description": "Dấu kiểm tra để phát hiện cùng mã khác nội dung."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(25)",
+          "constraints": "NN",
+          "description": "RECEIVED, WAITING_REFERENCE, APPLIED, CONFLICT hoặc FAILED."
+        },
+        {
+          "name": "attempt_count",
+          "type": "INTEGER",
+          "constraints": "NN; DEFAULT 0; ≥ 0",
+          "description": "Số lần thử áp dụng vào dữ liệu đọc."
+        },
+        {
+          "name": "last_error",
+          "type": "TEXT",
+          "constraints": "NULL",
+          "description": "Lỗi hoặc đối tượng tham chiếu đang thiếu."
+        },
+        {
+          "name": "conflict_data",
+          "type": "JSONB",
+          "constraints": "NULL",
+          "description": "Thông báo xung đột đã giữ để kiểm tra; không ghi đè payload gốc."
+        },
+        {
+          "name": "received_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN",
+          "description": "Thời điểm nhận; khác thời điểm nghiệp vụ trong payload."
+        },
+        {
+          "name": "applied_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NULL",
+          "description": "Thời điểm đã áp dụng vào dữ liệu nghiệp vụ / Report."
+        }
+      ]
+    }
+  ],
+  "knowledge_db": [
+    {
+      "section": "9",
+      "table": "conversations",
+      "columns": [
+        {
+          "name": "conversation_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã hội thoại."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "user_id",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Người sử dụng hội thoại. Tham chiếu Auth.users."
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR(200)",
+          "constraints": "NULL",
+          "description": "Tên gợi nhớ hội thoại."
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(15)",
+          "constraints": "NN",
+          "description": "ACTIVE hoặc CLOSED."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất; dịch vụ cập nhật khi thay đổi."
+        }
+      ]
+    },
+    {
+      "section": "9",
+      "table": "conversation_messages",
+      "columns": [
+        {
+          "name": "message_id",
+          "type": "UUID",
+          "constraints": "PK",
+          "description": "Mã thông điệp."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NN; EXT; FK",
+          "description": "Mã hộ kinh doanh do Auth quản lý; dùng để giới hạn dữ liệu."
+        },
+        {
+          "name": "conversation_id",
+          "type": "UUID",
+          "constraints": "NN; FK",
+          "description": "Phiên hội thoại sở hữu thông điệp."
+        },
+        {
+          "name": "sequence_no",
+          "type": "INTEGER",
+          "constraints": "NN; > 0",
+          "description": "Thứ tự thông điệp trong phiên."
+        },
+        {
+          "name": "role",
+          "type": "VARCHAR(10)",
+          "constraints": "NN",
+          "description": "USER hoặc ASSISTANT."
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "constraints": "NN",
+          "description": "Nội dung câu hỏi hoặc câu trả lời."
+        },
+        {
+          "name": "citations",
+          "type": "JSONB",
+          "constraints": "NULL; EXT",
+          "description": "Danh sách ID văn bản / điều khoản và phiên bản nguồn trong Knowledge Graph."
+        },
+        {
+          "name": "answer_status",
+          "type": "VARCHAR(20)",
+          "constraints": "NULL",
+          "description": "ANSWERED, NO_EVIDENCE hoặc OUT_OF_SCOPE đối với câu trả lời."
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
+        }
+      ]
+    }
+  ]
+}

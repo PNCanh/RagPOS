@@ -1,0 +1,207 @@
+\set ON_ERROR_STOP on
+\connect reporting_db
+-- Schema tests only: the inserts below simulate already verified source facts.
+-- No event consumer, reconciliation worker or automatic aggregation is claimed.
+-- Every row created by this test is removed by the final ROLLBACK.
+BEGIN;
+DO $$
+DECLARE
+    test_tenant UUID := gen_random_uuid();
+    other_tenant UUID := gen_random_uuid();
+    test_order UUID := gen_random_uuid();
+    other_order UUID := gen_random_uuid();
+    test_item UUID := gen_random_uuid();
+    other_item UUID := gen_random_uuid();
+    test_product UUID := gen_random_uuid();
+    test_refund UUID := gen_random_uuid();
+    sale_event UUID := gen_random_uuid();
+    refund_event UUID := gen_random_uuid();
+    test_snapshot UUID := gen_random_uuid();
+BEGIN
+    INSERT INTO inbox_events (
+        event_row_id, tenant_id, source_service, event_id, event_type,
+        schema_version, source_channel, business_reference, payload,
+        payload_hash, status, received_at
+    ) VALUES (
+        refund_event, test_tenant, 'Payment', gen_random_uuid(), 'RefundSucceeded',
+        1, 'EVENT', test_refund::text, '{}', repeat('a',64),
+        'WAITING_REFERENCE', '2026-09-02 10:01:00+07'
+    );
+    IF NOT EXISTS (
+        SELECT 1 FROM inbox_events
+        WHERE event_row_id = refund_event AND status = 'WAITING_REFERENCE'
+    ) THEN
+        RAISE EXCEPTION 'WAITING_REFERENCE inbox record was not retained';
+    END IF;
+
+    -- A refund received before its source order is stored only in the inbox.
+    BEGIN
+        INSERT INTO report_refunds (
+            tenant_id, refund_id, order_id, refunded_at, amount, currency,
+            source_event_row_id, recorded_at
+        ) VALUES (
+            test_tenant, test_refund, test_order, '2026-09-02 10:00:00+07',
+            50000, 'VND', refund_event, '2026-09-02 10:01:00+07'
+        );
+        RAISE EXCEPTION 'Missing source order was unexpectedly accepted';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+
+    INSERT INTO inbox_events (
+        event_row_id, tenant_id, source_service, event_id, event_type,
+        schema_version, source_channel, business_reference, payload,
+        payload_hash, status, received_at, applied_at
+    ) VALUES (
+        sale_event, test_tenant, 'Sales', gen_random_uuid(), 'OrderCompleted',
+        1, 'EVENT', test_order::text, '{}', repeat('b',64), 'APPLIED',
+        '2026-08-31 09:01:00+07', '2026-08-31 09:01:00+07'
+    );
+
+    BEGIN
+        INSERT INTO report_orders (
+            tenant_id, order_id, order_number, completed_at, total_amount,
+            currency, payment_id, stock_operation_id, source_event_row_id, recorded_at
+        ) VALUES (
+            other_tenant, gen_random_uuid(), 'WRONG-TENANT', now(), 200000,
+            'VND', gen_random_uuid(), gen_random_uuid(), sale_event, now()
+        );
+        RAISE EXCEPTION 'Cross-tenant source event was unexpectedly accepted';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+
+    INSERT INTO report_orders (
+        tenant_id, order_id, order_number, completed_at, total_amount,
+        currency, payment_id, stock_operation_id, source_event_row_id, recorded_at
+    ) VALUES (
+        test_tenant, test_order, 'SMOKE-200000', '2026-08-31 09:00:00+07', 200000,
+        'VND', gen_random_uuid(), gen_random_uuid(), sale_event,
+        '2026-08-31 09:01:00+07'
+    ), (
+        test_tenant, other_order, 'SMOKE-OTHER', '2026-08-31 09:00:00+07', 10000,
+        'VND', gen_random_uuid(), gen_random_uuid(), sale_event,
+        '2026-08-31 09:01:00+07'
+    );
+    INSERT INTO report_order_items (
+        tenant_id, order_item_id, order_id, product_id, sku_snapshot,
+        product_name_snapshot, unit_snapshot, quantity, line_total_amount, recorded_at
+    ) VALUES (
+        test_tenant, test_item, test_order, test_product, 'SMOKE-SKU',
+        'Smoke product', 'kg', 2, 200000, '2026-08-31 09:01:00+07'
+    ), (
+        test_tenant, other_item, other_order, gen_random_uuid(), 'SMOKE-OTHER',
+        'Other product', 'kg', 1, 10000, '2026-08-31 09:01:00+07'
+    );
+
+    -- Explicit simulation of application after the missing order has arrived.
+    INSERT INTO report_refunds (
+        tenant_id, refund_id, order_id, refunded_at, amount, currency,
+        allocated_amount, source_event_row_id, recorded_at
+    ) VALUES (
+        test_tenant, test_refund, test_order, '2026-09-02 10:00:00+07',
+        50000, 'VND', 50000, refund_event, '2026-09-02 10:02:00+07'
+    );
+    UPDATE inbox_events SET status = 'APPLIED', applied_at = '2026-09-02 10:02:00+07'
+    WHERE event_row_id = refund_event;
+
+    BEGIN
+        INSERT INTO report_refunds (
+            tenant_id, refund_id, order_id, refunded_at, amount, currency,
+            source_event_row_id, recorded_at
+        ) VALUES (
+            test_tenant, gen_random_uuid(), test_order, now(), 1, 'USD',
+            refund_event, now()
+        );
+        RAISE EXCEPTION 'Refund currency mismatch was unexpectedly accepted';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+
+    BEGIN
+        INSERT INTO report_refund_items (
+            tenant_id, refund_id, order_item_id, order_id,
+            returned_quantity, allocated_amount, recorded_at
+        ) VALUES (test_tenant, test_refund, other_item, test_order, 0.5, 50000, now());
+        RAISE EXCEPTION 'Refund allocation to another order was unexpectedly accepted';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+    INSERT INTO report_refund_items (
+        tenant_id, refund_id, order_item_id, order_id,
+        returned_quantity, allocated_amount, recorded_at
+    ) VALUES (test_tenant, test_refund, test_item, test_order, 0.5, 50000, now());
+    IF (SELECT unallocated_amount FROM report_refunds
+        WHERE tenant_id = test_tenant AND refund_id = test_refund) <> 0 THEN
+        RAISE EXCEPTION 'Generated unallocated_amount is incorrect';
+    END IF;
+
+    -- These rows represent a service's aggregate writes; SQL does not calculate
+    -- them automatically from inbox facts in this database-only project.
+    INSERT INTO daily_revenue (
+        tenant_id, report_date, time_zone, currency,
+        sales_amount, refund_amount, completed_order_count, data_version
+    ) VALUES
+        (test_tenant, '2026-08-31', 'Asia/Ho_Chi_Minh', 'VND', 200000, 0, 1, 1),
+        (test_tenant, '2026-09-02', 'Asia/Ho_Chi_Minh', 'VND', 0, 50000, 0, 2);
+    IF NOT EXISTS (
+        SELECT 1 FROM daily_revenue WHERE tenant_id = test_tenant
+          AND report_date = '2026-08-31' AND sales_amount = 200000
+          AND refund_amount = 0 AND net_amount = 200000 AND completed_order_count = 1
+    ) OR NOT EXISTS (
+        SELECT 1 FROM daily_revenue WHERE tenant_id = test_tenant
+          AND report_date = '2026-09-02' AND sales_amount = 0
+          AND refund_amount = 50000 AND net_amount = -50000 AND completed_order_count = 0
+    ) THEN
+        RAISE EXCEPTION 'Sale/refund period or negative daily net check failed';
+    END IF;
+    INSERT INTO daily_product_revenue (
+        tenant_id, report_date, time_zone, currency, product_id, unit_code,
+        sold_quantity, returned_quantity, sales_amount, refund_amount, data_version
+    ) VALUES (
+        test_tenant, '2026-09-02', 'Asia/Ho_Chi_Minh', 'VND', test_product,
+        'kg', 0, 0.5, 0, 50000, 2
+    );
+    IF NOT EXISTS (
+        SELECT 1 FROM daily_product_revenue WHERE tenant_id = test_tenant
+          AND product_id = test_product AND net_quantity = -0.5 AND net_amount = -50000
+    ) THEN
+        RAISE EXCEPTION 'Negative product quantity/net amount check failed';
+    END IF;
+
+    INSERT INTO report_snapshots (
+        snapshot_id, tenant_id, report_type, start_date, end_date, time_zone,
+        currency, filters, data_version, result_data, sync_status, created_by
+    ) VALUES (
+        test_snapshot, test_tenant, 'TIME', '2026-08-31', '2026-09-02',
+        'Asia/Ho_Chi_Minh', 'VND', '{}', 2, '[]', 'READY', gen_random_uuid()
+    );
+    BEGIN
+        UPDATE report_snapshots SET result_data = '{"changed":true}'
+        WHERE snapshot_id = test_snapshot;
+        RAISE EXCEPTION 'Snapshot mutation was unexpectedly accepted';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    INSERT INTO report_exports (
+        export_id, tenant_id, snapshot_id, request_key, requested_by, status, file_format
+    ) VALUES (
+        gen_random_uuid(), test_tenant, test_snapshot, 'smoke-' || test_snapshot::text,
+        gen_random_uuid(), 'PENDING', 'CSV'
+    );
+    BEGIN
+        INSERT INTO report_exports (
+            export_id, tenant_id, snapshot_id, request_key, requested_by, status, file_format
+        ) VALUES (
+            gen_random_uuid(), other_tenant, test_snapshot, 'wrong-' || test_snapshot::text,
+            gen_random_uuid(), 'PENDING', 'CSV'
+        );
+        RAISE EXCEPTION 'Cross-tenant export snapshot was unexpectedly accepted';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+END;
+$$;
+ROLLBACK;
+SELECT 'Reporting schema smoke checks passed; all test data rolled back.' AS result;

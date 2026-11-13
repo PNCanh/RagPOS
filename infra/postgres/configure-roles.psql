@@ -1,0 +1,37 @@
+\set ON_ERROR_STOP on
+-- Local bootstrap only. Passwords come from container environment, never from source control.
+BEGIN;
+CREATE FUNCTION pg_temp.require_password(value TEXT) RETURNS VOID LANGUAGE plpgsql AS $$ BEGIN IF value IS NULL OR length(value) < 20 THEN RAISE EXCEPTION 'A local database role password must contain at least 20 characters'; END IF; END $$;
+\getenv auth_password AUTH_DB_PASSWORD
+SELECT pg_temp.require_password(:'auth_password');
+SELECT format('ALTER ROLE ragpos_auth_app PASSWORD %L', :'auth_password') \gexec
+\unset auth_password
+\getenv product_password PRODUCT_DB_PASSWORD
+SELECT pg_temp.require_password(:'product_password');
+SELECT format('ALTER ROLE ragpos_product_app PASSWORD %L', :'product_password') \gexec
+\unset product_password
+\getenv customer_password CUSTOMER_DB_PASSWORD
+SELECT pg_temp.require_password(:'customer_password');
+SELECT format('ALTER ROLE ragpos_customer_app PASSWORD %L', :'customer_password') \gexec
+\unset customer_password
+\getenv inventory_password INVENTORY_DB_PASSWORD
+SELECT pg_temp.require_password(:'inventory_password');
+SELECT format('ALTER ROLE ragpos_inventory_app PASSWORD %L', :'inventory_password') \gexec
+\unset inventory_password
+\getenv sales_password SALES_DB_PASSWORD
+SELECT pg_temp.require_password(:'sales_password');
+SELECT format('ALTER ROLE ragpos_sales_app PASSWORD %L', :'sales_password') \gexec
+\unset sales_password
+\getenv payment_password PAYMENT_DB_PASSWORD
+SELECT pg_temp.require_password(:'payment_password');
+SELECT format('ALTER ROLE ragpos_payment_app PASSWORD %L', :'payment_password') \gexec
+\unset payment_password
+\getenv report_password REPORT_DB_PASSWORD
+SELECT pg_temp.require_password(:'report_password');
+SELECT format('ALTER ROLE ragpos_report_app PASSWORD %L', :'report_password') \gexec
+\unset report_password
+\getenv knowledge_password KNOWLEDGE_DB_PASSWORD
+SELECT pg_temp.require_password(:'knowledge_password');
+SELECT format('ALTER ROLE ragpos_knowledge_app PASSWORD %L', :'knowledge_password') \gexec
+\unset knowledge_password
+COMMIT;

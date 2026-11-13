@@ -9,8 +9,24 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  # Word schema is initialized centrally by infra/postgres/bootstrap.psql.
+  # Legacy V1 stays unchanged for existing installations; never run it over the Word schema.
   flyway:
-    enabled: true
+    enabled: ${SPRING_FLYWAY_ENABLED:false}
+server:
+  port: ${SERVER_PORT:8082}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
 ---
 spring:
   config:
@@ -21,15 +37,4 @@ spring:
     username: sa
     password:
   flyway:
-    locations: classpath:db/migration
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      probes:
-        enabled: true
-server:
-  port: ${SERVER_PORT:8082}
+    enabled: false

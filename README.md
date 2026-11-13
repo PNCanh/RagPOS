@@ -1,338 +1,167 @@
 # RagPOS
 
-RagPOS is an iPOS application with a Next.js frontend, Spring Boot backend
-services, Neon PostgreSQL, and a Neo4j-based RAG service.
+Dự án gồm Next.js, sáu backend Spring Boot, PostgreSQL và Neo4j. Bản này tích hợp cơ sở dữ liệu theo phần 5.1–5.2 của tài liệu Word vào đúng dự án `RagPOS.zip`; giữ riêng cấu hình local và cấu hình dịch vụ cloud.
 
-## Project services and ports
+## Chạy local lần đầu
 
-| Component | Container port | Host URL |
+Cài và mở Docker Desktop ở chế độ Linux containers. Mở thư mục `RagPOS` bằng VS Code; terminal phải nằm tại thư mục có `compose.local.yaml`.
+
+Windows PowerShell:
+
+```powershell
+.\scripts\start-local.ps1
+```
+
+macOS/Linux:
+
+```bash
+bash ./scripts/start-local.sh
+```
+
+Script tạo file cấu hình riêng `.env.local-db` với mật khẩu ngẫu nhiên nếu chưa có, build và chạy PostgreSQL, Neo4j, các backend và web, rồi chạy kiểm tra SQL. File `.env` cloud sẵn có được giữ riêng. Hướng dẫn từng bước và cách chạy thủ công: [docs/HUONG_DAN_TICH_HOP_CSDL.md](docs/HUONG_DAN_TICH_HOP_CSDL.md).
+
+Mở <http://localhost:3000>. Cấu hình local mặc định `APP_ENV=test` hiển thị trạng thái dịch vụ. `APP_ENV=local` hiển thị giao diện demo hiện có; thao tác trên giao diện vẫn dùng dữ liệu trong bộ nhớ và chưa lưu xuống PostgreSQL. Đăng nhập nghiệp vụ, API bán hàng, thanh toán và đồng bộ dữ liệu demo với SQL chưa được triển khai trong mã nguồn đầu vào.
+
+## Dịch vụ và cổng mặc định
+
+| Thành phần | Cổng container | Địa chỉ trên máy local |
 | --- | ---: | --- |
-| Frontend | 3000 | http://localhost:3000 |
+| Web | 3000 | http://localhost:3000 |
 | API Gateway | 8080 | http://localhost:8080 |
-| Authentication service | 8081 | http://localhost:8081 |
-| Inventory service | 8082 | http://localhost:8082 |
-| Order service | 8083 | http://localhost:8083 |
-| RAG service | 8084 | http://localhost:8084 |
-| Report service | 8085 | http://localhost:8085 |
+| Authentication | 8081 | http://localhost:8081 |
+| Inventory | 8082 | http://localhost:8082 |
+| Order | 8083 | http://localhost:8083 |
+| RAG | 8084 | http://localhost:8084 |
+| Report | 8085 | http://localhost:8085 |
+| PostgreSQL | 5432 | `127.0.0.1:5433` |
 | Neo4j Browser | 7474 | http://localhost:7474 |
-| Neo4j Bolt | 7687 | bolt://localhost:7687 |
+| Neo4j Bolt | 7687 | `bolt://localhost:7687` |
 
-Neon PostgreSQL is external and is not started by Compose. Its credentials are
-loaded from the local `.env` file. Never commit `.env` or paste its values into
-README files, issues, or pull requests.
+Local chỉ mở các cổng trên loopback. Có thể đổi cổng host bằng `.env.local-db`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
 
-## Repository layout
+## Cấu trúc repository
 
 ```text
 RagPOS/
-|-- web/                         Next.js frontend and frontend Dockerfile
-|-- services/
-|   |-- api-gateway/             Gateway and route configuration
-|   |-- authentication-service/  Authentication backend
-|   |-- inventory-service/      Inventory backend and Flyway migration
-|   |-- order-service/           Order backend
-|   |-- rag-service/             Neo4j/RAG backend
-|   |-- report-service/          Reporting backend
-|   `-- Dockerfile               Shared backend image build
-|-- infra/neo4j/init.cypher      Neo4j constraints, indexes, and seed data
-|-- compose.yaml                 Local container orchestration
-|-- Dockerfile                   Full project build
-`-- docs/                        Environment and coding conventions
+|-- web/                         Next.js và dữ liệu giao diện demo
+|-- services/                    Gateway và năm backend nghiệp vụ/AI
+|-- infra/
+|   |-- postgres/                Bootstrap, SQL Word và kiểm tra cơ sở dữ liệu
+|   `-- neo4j/init.cypher         Ràng buộc và dữ liệu đồ thị khởi tạo hiện có
+|-- scripts/start-local.*         Lệnh bắt đầu cho local
+|-- compose.local.yaml           Bộ local: PostgreSQL + Neo4j + ứng dụng
+|-- compose.yaml                 Bộ kết nối PostgreSQL/Neo4j bên ngoài
+|-- Dockerfile                   Image tập hợp artifact web/JAR
+`-- docs/                        Hướng dẫn tích hợp, dữ liệu và GitHub
 ```
 
-## Configure local environment
+## Quyền sở hữu dữ liệu
 
-Create or update the ignored root `.env` file. Required values include:
-
-```env
-DATABASE_HOST=<neon-host>
-DATABASE_USERNAME=<neon-username>
-DATABASE_PASSWORD=<neon-password>
-JWT_SECRET=<long-random-secret>
-NEO4J_URI=<neo4j-uri>
-NEO4J_USERNAME=<neo4j-username>
-NEO4J_PASSWORD=<neo4j-password>
-NEO4J_DATABASE=<neo4j-database>
-```
-
-See [docs/environment.md](docs/environment.md) for the purpose of each
-variable. The root `.gitignore` prevents local credentials from being tracked.
-
-## Frontend environment modes
-
-The web UI follows the root `APP_ENV` value:
-
-| `APP_ENV` | Web behavior |
+| Backend trong repository | Nguồn dữ liệu được cấu hình |
 | --- | --- |
-| `test` | Shows readiness status for all six application services. |
-| `local` | Shows the real RagPOS application UI and business features. |
+| `authentication-service` | `auth_db` |
+| `inventory-service` | `inventory_db` |
+| `order-service` | `sales_db` |
+| `report-service` | `reporting_db` |
+| `rag-service` | `knowledge_db` cho hội thoại SQL và Neo4j cho đồ thị |
 
-Set the mode in the ignored root `.env` before starting Compose:
+Có thêm `product_db`, `customer_db`, `payment_db` theo Word; repository hiện chưa có backend riêng cho ba database này. Bộ SQL có 44 bảng nghiệp vụ, gồm hai bảng hội thoại tùy chọn đã bật, và 7 bản bảng hạ tầng cục bộ: tổng 51 bảng `public` trong 8 database. `ragpos_meta` lưu dấu phiên bản, được đếm riêng. Xem [thiết kế database](docs/database.md).
 
-```env
-APP_ENV=test
-```
+`infra/postgres/bootstrap.psql` là nơi khởi tạo schema Word. Migration Inventory cũ `V1__initial_schema.sql` được giữ nguyên để bảo toàn lịch sử; Flyway cũ bị tắt mặc định trong cấu hình tích hợp. Không chạy song song hai bộ tạo schema và không bật Flyway cũ trên database Word.
 
-After changing `APP_ENV`, recreate the web container so Compose passes the new
-value to Next.js. `docker compose restart web` only restarts the existing
-container and does not reload `.env`:
+## Lệnh local thường dùng
 
-```powershell
-docker compose up -d --force-recreate web
-```
-
-Use `test` when checking Docker, service startup, readiness, or connectivity.
-Use `local` for normal FE development and real application workflows:
-
-```env
-APP_ENV=local
-```
-
-The test dashboard runs server-side requests to each internal service URL and
-must not be copied into business pages. New frontend code should be added to
-the local application branch or to reusable components. Keep diagnostics,
-readiness checks, and test labels isolated from real business UI.
-
-## Frontend development without Docker
-
-Yes, `npm run dev` can still be used for frontend-only development. It starts
-Next.js on the host with hot reload and does not build or start backend
-containers. Start the backend stack separately first, then run from the
-repository root:
+Mọi lệnh sau chạy ở thư mục gốc `RagPOS`:
 
 ```powershell
+# Kiểm tra cấu hình mà không in mật khẩu
+ docker compose --env-file .env.local-db -f compose.local.yaml config --quiet
+
+# Mở lại, giữ dữ liệu
+ docker compose --env-file .env.local-db -f compose.local.yaml up -d --wait
+
+# Xem trạng thái và lỗi
+ docker compose --env-file .env.local-db -f compose.local.yaml ps
+ docker compose --env-file .env.local-db -f compose.local.yaml logs --tail=100 postgres inventory-service rag-service
+
+# Kiểm tra lại SQL
+ docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
+ docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/smoke.psql
+
+# Dừng nhưng giữ Docker volume
+ docker compose --env-file .env.local-db -f compose.local.yaml stop
+```
+
+Đổi `APP_ENV` trong `.env.local-db` rồi tạo lại web để nạp cấu hình mới:
+
+```powershell
+docker compose --env-file .env.local-db -f compose.local.yaml up -d --force-recreate web
+```
+
+`restart` đơn thuần không nạp lại file môi trường. Không dùng `down -v` như cách sửa lỗi: tùy chọn đó xóa dữ liệu local.
+
+## Kết nối Neon và Neo4j cloud
+
+`compose.yaml` vẫn dành cho PostgreSQL và Neo4j bên ngoài. Cấu hình mới cần JDBC URL, username và password riêng cho từng service, không còn gán tất cả vào một `neondb` dùng chung. Database cloud phải được tạo và khởi tạo rõ ràng trước khi chạy ứng dụng; không có tự chuyển dữ liệu từ schema cũ.
+
+Nếu chưa có `.env`, sao chép `cloud.env.example` thành `.env` rồi điền thông tin đã chuẩn bị. Nếu `.env` đã có, cập nhật các trường mới theo [docs/environment.md](docs/environment.md) và giữ bí mật hiện có; không chép đè bằng mẫu trống. Sau đó:
+
+```powershell
+docker compose --env-file .env -f compose.yaml config --quiet
+docker compose --env-file .env -f compose.yaml up --build -d --wait
+```
+
+Chỉ dùng một bộ local hoặc cloud trên cùng các cổng host tại một thời điểm, hoặc đổi cổng để tránh trùng. Hướng dẫn chuẩn bị database cloud và giới hạn quyền admin ở [docs/database.md](docs/database.md).
+
+## Phát triển frontend ngoài Docker
+
+`npm run dev` chỉ chạy Next.js; backend vẫn cần chạy riêng. Nếu web Docker đang chiếm cổng 3000, dừng riêng web trước:
+
+```powershell
+docker compose --env-file .env.local-db -f compose.local.yaml stop web
 cd web
-npm.cmd install
+npm.cmd ci
 $env:APP_ENV="local"
 $env:NEXT_PUBLIC_API_BASE_URL="http://localhost:8080"
 npm.cmd run dev
 ```
 
-Open <http://localhost:3000>. Use `npm.cmd` on Windows if PowerShell blocks
-the `npm` command. To show the service-status dashboard with `npm run dev`,
-set `APP_ENV=test` in the same PowerShell session:
+Dùng `npm.cmd` trên Windows nếu PowerShell chặn lệnh `npm`. Có thể lưu cấu hình Next.js ở `web/.env.local` đã được Git bỏ qua; Next.js chạy trực tiếp không tự đọc file môi trường ở thư mục cha. Kiểm tra frontend bằng `npm.cmd run build` và `npm.cmd run lint`.
+
+## Build riêng
+
+Build toàn bộ bộ local:
 
 ```powershell
-$env:APP_ENV="test"
-npm.cmd run dev
+docker compose --env-file .env.local-db -f compose.local.yaml build
 ```
 
-Alternatively, store `APP_ENV=test` and the URLs in the ignored
-`web/.env.local` file. The root `.env` is read by Docker Compose, but Next.js
-started directly from `web/` does not automatically read the parent
-directory's `.env` file. The browser-facing API URL must point to the gateway:
-
-```env
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
-```
-
-When changing `web/.env.local`, stop and rerun `npm.cmd run dev`; Next.js reads
-environment files when the development server starts.
-
-When running Next.js outside Compose, the service readiness dashboard also
-uses `localhost` defaults. Set `API_GATEWAY_URL`,
-`AUTHENTICATION_SERVICE_URL`, `INVENTORY_SERVICE_URL`,
-`ORDER_SERVICE_URL`, `RAG_SERVICE_URL`, and `REPORT_SERVICE_URL` to the
-corresponding `http://localhost:<port>` values in `web/.env.local` if those
-defaults are changed.
-
-Use `npm.cmd run build` to verify a production frontend build. The home page is
-configured for runtime rendering so Docker can apply `APP_ENV` when the
-container starts. Use Docker when you need to test the production image,
-Compose dependencies, health checks, or the complete application stack.
-
-## Build with Docker
-
-Make sure Docker Desktop is running, then run these commands from the
-repository root.
-
-### Validate Compose
-
-```powershell
-docker compose config --quiet
-```
-
-### Build the full runnable stack
-
-This is the simplest command. It builds the frontend and every backend image
-defined by Compose:
-
-```powershell
-docker compose build
-```
-
-### Build and start the complete environment
-
-```powershell
-docker compose up --build -d
-```
-
-Check status and logs:
-
-```powershell
-docker compose ps
-docker compose logs -f web
-```
-
-### Stop, remove containers, and remove images
-
-Stop the running containers but keep them available for the next start:
-
-```powershell
-docker compose stop
-```
-
-Stop and remove the Compose containers and network:
-
-```powershell
-docker compose down --remove-orphans
-```
-
-Remove containers, network, and local Compose volumes for a clean reset:
-
-```powershell
-docker compose down -v --remove-orphans
-```
-
-Remove project images after stopping the stack:
-
-```powershell
-docker compose down --rmi local --remove-orphans
-```
-
-Remove all project containers and images, including images built with custom
-tags such as `ragpos-full` or `ragpos-web`:
-
-```powershell
-docker compose down --rmi local --remove-orphans
-docker image rm ragpos-full ragpos-web ragpos-inventory-service
-```
-
-If an image is still referenced by another container, remove that container
-first with `docker compose down` or inspect it with:
-
-```powershell
-docker ps -a
-```
-
-The image-removal command may report an error when a tag does not exist; this
-does not affect the Compose cleanup.
-
-### Build the complete distribution image
-
-The root Dockerfile builds the frontend and all backend JARs into one
-distribution image:
-
-```powershell
-docker build -t ragpos-full .
-```
-
-### Build only the frontend
-
-The frontend Dockerfile must use `web` as its build context:
-
-```powershell
-docker build -f web/Dockerfile -t ragpos-web web
-```
-
-### Build one backend service
-
-Use the service directory and its own Dockerfile:
+Build một service:
 
 ```powershell
 docker build -t ragpos-inventory-service services/inventory-service
 ```
 
-Or use the shared backend Dockerfile from the repository root:
+Hoặc dùng Dockerfile backend chung:
 
 ```powershell
-docker build `
-  -f services/Dockerfile `
-  --build-arg SERVICE_NAME=inventory-service `
-  -t ragpos-inventory-service .
+docker build -f services/Dockerfile --build-arg SERVICE_NAME=inventory-service -t ragpos-inventory-service .
 ```
 
-Replace `inventory-service` with `api-gateway`, `authentication-service`,
-`order-service`, `rag-service`, or `report-service` as needed.
-
-### Build all backend services with one command
+Build frontend riêng:
 
 ```powershell
-docker compose build api-gateway authentication-service inventory-service order-service rag-service report-service
+docker build -f web/Dockerfile -t ragpos-web web
 ```
 
-The Dockerfiles and Compose configuration use the same service names, so this
-command rebuilds every backend image without rebuilding the frontend.
+Root Dockerfile có thể build image phân phối chứa artifact web và tất cả JAR bằng `docker build -t ragpos-full .`; image này tập hợp kết quả build, không thay thế Compose để chạy các dịch vụ.
 
-### Recommended daily commands
+## Tài liệu tiếp theo
 
-```powershell
-# Build and start everything
-docker compose up --build -d
+- [Tích hợp vào bản clone, chạy Windows và sao lưu](docs/HUONG_DAN_TICH_HOP_CSDL.md).
+- [Commit/push vào repository GitHub đã có](docs/HUONG_DAN_PUSH_GITHUB.md).
+- [Schema, quyết định triển khai và giới hạn nghiệp vụ](docs/database.md).
+- [Báo cáo kiểm thử thực tế](docs/BAO_CAO_KIEM_THU.md).
+- [Quy ước code và kiến trúc](docs/conventions-and-architecture.md).
 
-# Rebuild only the frontend
-docker compose build web
-
-# Rebuild only the backend
-docker compose build api-gateway authentication-service inventory-service order-service rag-service report-service
-
-# See health and startup failures
-docker compose ps
-docker compose logs --tail=100 web rag-service
-```
-
-## Database initialization
-
-The inventory service uses Flyway. Its initial PostgreSQL migration is:
-
-```text
-services/inventory-service/src/main/resources/db/migration/V1__initial_schema.sql
-```
-
-Neo4j initialization is performed by the `neo4j-init` Compose job using:
-
-```text
-infra/neo4j/init.cypher
-```
-
-That script creates graph constraints, indexes, and starter product/category
-data.
-
-## Health and status checks
-
-Each application exposes:
-
-```text
-/actuator/health/readiness
-```
-
-The first business status endpoint is available through the API Gateway:
-
-```http
-GET http://localhost:8080/api/inventory/status
-```
-
-The frontend displays this inventory status at
-<http://localhost:3000>.
-
-When `APP_ENV=test`, the same URL displays all service readiness results
-instead of the local application surface.
-
-## Clean-environment check
-
-To remove Compose containers and local volumes before a fresh startup, run:
-
-```powershell
-docker compose down -v --remove-orphans
-docker compose config --quiet
-docker compose up --build
-```
-
-`down -v` deletes local Compose volumes. The current application uses external
-Neon PostgreSQL and external Neo4j credentials, so verify the `.env` values
-before starting.
-
-## Coding conventions
-
-Read [docs/conventions-and-architecture.md](docs/conventions-and-architecture.md)
-before adding frontend or backend code.
+Các endpoint `/actuator/health/readiness` phục vụ kiểm tra hạ tầng. `/api/inventory/status` qua Gateway chỉ kiểm tra định tuyến/trạng thái, chưa phải API thao tác tồn kho. Chi tiết các phần đã kiểm thử và phần chưa triển khai nằm trong báo cáo đi kèm.

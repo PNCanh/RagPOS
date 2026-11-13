@@ -1,0 +1,6 @@
+\set ON_ERROR_STOP on
+\ir smoke_auth_catalog.psql
+\ir smoke_inventory.psql
+\ir smoke_sales_payment.psql
+\ir smoke_report.psql
+SELECT 'PASS: all smoke tests (data rolled back)' AS result;

@@ -1,0 +1,162 @@
+\set ON_ERROR_STOP on
+-- Isolated checks: fixtures are rolled back in each service database.
+\connect auth_db
+BEGIN;
+CREATE FUNCTION pg_temp.expect_sqlstate(command TEXT, expected TEXT) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE actual TEXT;
+BEGIN
+    BEGIN
+        EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS actual = RETURNED_SQLSTATE;
+        IF actual = expected THEN RETURN; END IF;
+        RAISE EXCEPTION 'Expected SQLSTATE %, received %: %', expected,actual,SQLERRM;
+    END;
+    RAISE EXCEPTION 'Invalid write unexpectedly succeeded: %',command;
+END;
+$$;
+INSERT INTO tenants (tenant_id,business_name,tax_code,phone,address) VALUES
+ ('10000000-0000-0000-0000-000000000001','Test tenant A','smoke-auth-a','0900000001','Test A'),
+ ('10000000-0000-0000-0000-000000000002','Test tenant B','smoke-auth-b','0900000002','Test B');
+INSERT INTO users (user_id,tenant_id,role_code,full_name,email_normalized,password_hash) VALUES
+ ('10000000-0000-0000-0000-000000000011',NULL,'SYSTEM_ADMIN','Test Admin','smoke.admin@example.invalid','TEST_HASH_ONLY'),
+ ('10000000-0000-0000-0000-000000000012','10000000-0000-0000-0000-000000000001','OWNER','Test Owner','smoke.owner@example.invalid','TEST_HASH_ONLY'),
+ ('10000000-0000-0000-0000-000000000013','10000000-0000-0000-0000-000000000002','MANAGER','Test Manager','smoke.manager@example.invalid','TEST_HASH_ONLY');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO users (role_code,full_name,email_normalized,password_hash)
+ VALUES ('OWNER','Invalid tenant scope','invalid.owner@example.invalid','TEST_HASH_ONLY')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO users (tenant_id,role_code,full_name,email_normalized,password_hash)
+ VALUES ('10000000-0000-0000-0000-000000000001','SYSTEM_ADMIN','Invalid system scope','invalid.admin@example.invalid','TEST_HASH_ONLY')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO users (tenant_id,role_code,full_name,email_normalized,password_hash)
+ VALUES ('10000000-0000-0000-0000-000000000001','SALES_STAFF','Duplicate email','smoke.owner@example.invalid','TEST_HASH_ONLY')
+$q$,'23505');
+INSERT INTO auth_sessions (tenant_id,user_id,refresh_token_hash,user_auth_version,tenant_auth_version,expires_at) VALUES
+ (NULL,'10000000-0000-0000-0000-000000000011','smoke-admin-refresh',0,NULL,now()+interval '1 hour'),
+ ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000012','smoke-owner-refresh',0,0,now()+interval '1 hour');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO auth_sessions (tenant_id,user_id,refresh_token_hash,user_auth_version,tenant_auth_version,expires_at)
+ VALUES (NULL,'10000000-0000-0000-0000-000000000012','invalid-null-tenant',0,NULL,now()+interval '1 hour')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO auth_sessions (tenant_id,user_id,refresh_token_hash,user_auth_version,tenant_auth_version,expires_at)
+ VALUES ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011','invalid-admin-tenant',0,0,now()+interval '1 hour')
+$q$,'23514');
+INSERT INTO password_history (tenant_id,user_id,password_hash) VALUES
+ (NULL,'10000000-0000-0000-0000-000000000011','TEST_OLD_HASH_ONLY'),
+ ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000012','TEST_OLD_HASH_ONLY');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO password_history (tenant_id,user_id,password_hash)
+ VALUES (NULL,'10000000-0000-0000-0000-000000000012','TEST_OLD_HASH_ONLY')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO password_history (tenant_id,user_id,password_hash)
+ VALUES ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011','TEST_OLD_HASH_ONLY')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ UPDATE users SET tenant_id='10000000-0000-0000-0000-000000000002'
+ WHERE user_id='10000000-0000-0000-0000-000000000012'
+$q$,'23514');
+INSERT INTO permissions (permission_code,service_name,description) VALUES ('smoke.check','test','Test permission');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO user_permissions (tenant_id,user_id,permission_code,effect,granted_by)
+ VALUES ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000012','smoke.check','ALLOW','10000000-0000-0000-0000-000000000013')
+$q$,'23503');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO recovery_challenges (tenant_id,user_id,channel,destination,code_hash,expires_at)
+ VALUES ('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000013','EMAIL','smoke.manager@example.invalid','TEST_OTP_HASH_ONLY',now()+interval '10 minutes')
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO security_policies (policy_key,policy_value,modified_by)
+ VALUES ('smoke.policy','{}','10000000-0000-0000-0000-000000000012')
+$q$,'23514');
+INSERT INTO security_policies (policy_key,policy_value,modified_by)
+ VALUES ('smoke.policy','{}','10000000-0000-0000-0000-000000000011');
+UPDATE tenants SET status='ACTIVE' WHERE tenant_id='10000000-0000-0000-0000-000000000001';
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT pg_temp.expect_sqlstate($q$
+ UPDATE tenants SET status='ACTIVE' WHERE tenant_id='10000000-0000-0000-0000-000000000002'
+$q$,'23514');
+ROLLBACK;
+\echo 'PASS Auth: scope, NULL-safe sessions/history, permissions, policies, activation'
+
+\connect product_db
+BEGIN;
+CREATE FUNCTION pg_temp.expect_sqlstate(command TEXT, expected TEXT) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE actual TEXT;
+BEGIN
+    BEGIN EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS actual = RETURNED_SQLSTATE;
+        IF actual = expected THEN RETURN; END IF;
+        RAISE EXCEPTION 'Expected SQLSTATE %, received %: %',expected,actual,SQLERRM;
+    END;
+    RAISE EXCEPTION 'Invalid write unexpectedly succeeded: %',command;
+END;
+$$;
+INSERT INTO categories (category_id,tenant_id,category_name) VALUES
+ ('20000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000011','Test Category A');
+INSERT INTO products (product_id,tenant_id,category_id,sku,product_name,unit_code,quantity_scale,selling_price,modified_by) VALUES
+ ('20000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000011','20000000-0000-0000-0000-000000000001','TEST-FRACTION','Fractional product','kg',3,12345.67,'20000000-0000-0000-0000-000000000099');
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM products WHERE product_id='20000000-0000-0000-0000-000000000002' AND selling_price=12345.67 AND quantity_scale=3) THEN
+  RAISE EXCEPTION 'Exact NUMERIC price/scale was not preserved';
+ END IF;
+END $$;
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO products (tenant_id,category_id,sku,product_name,unit_code,quantity_scale,selling_price,modified_by)
+ VALUES ('20000000-0000-0000-0000-000000000012','20000000-0000-0000-0000-000000000001','INVALID-TENANT','Invalid tenant','kg',3,12.34,'20000000-0000-0000-0000-000000000099')
+$q$,'23503');
+SELECT pg_temp.expect_sqlstate($q$
+ UPDATE products SET quantity_scale=4 WHERE product_id='20000000-0000-0000-0000-000000000002'
+$q$,'23514');
+SELECT pg_temp.expect_sqlstate($q$
+ UPDATE products SET selling_price=-0.01 WHERE product_id='20000000-0000-0000-0000-000000000002'
+$q$,'23514');
+ROLLBACK;
+\echo 'PASS Product: category tenant FK, exact fractional price, quantity scale'
+
+\connect customer_db
+BEGIN;
+INSERT INTO customers (tenant_id,full_name,phone,address,created_by) VALUES
+ ('30000000-0000-0000-0000-000000000001','Test customer A','0900000000','Test address A','30000000-0000-0000-0000-000000000099'),
+ ('30000000-0000-0000-0000-000000000001','Test customer B','0900000000','Test address B','30000000-0000-0000-0000-000000000099');
+DO $$ BEGIN
+ IF (SELECT count(*) FROM customers WHERE tenant_id='30000000-0000-0000-0000-000000000001' AND phone='0900000000') <> 2 THEN
+  RAISE EXCEPTION 'Customer phone must permit duplicates';
+ END IF;
+END $$;
+ROLLBACK;
+\echo 'PASS Customer: address/creator fields, duplicate phones allowed'
+
+\connect knowledge_db
+BEGIN;
+CREATE FUNCTION pg_temp.expect_sqlstate(command TEXT, expected TEXT) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE actual TEXT;
+BEGIN
+    BEGIN EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS actual = RETURNED_SQLSTATE;
+        IF actual = expected THEN RETURN; END IF;
+        RAISE EXCEPTION 'Expected SQLSTATE %, received %: %',expected,actual,SQLERRM;
+    END;
+    RAISE EXCEPTION 'Invalid write unexpectedly succeeded: %',command;
+END;
+$$;
+INSERT INTO conversations (conversation_id,tenant_id,user_id,title) VALUES
+ ('40000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000011','40000000-0000-0000-0000-000000000099','Test conversation');
+INSERT INTO conversation_messages (tenant_id,conversation_id,sequence_no,role,content) VALUES
+ ('40000000-0000-0000-0000-000000000011','40000000-0000-0000-0000-000000000001',1,'USER','Test question');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO conversation_messages (tenant_id,conversation_id,sequence_no,role,content)
+ VALUES ('40000000-0000-0000-0000-000000000012','40000000-0000-0000-0000-000000000001',2,'ASSISTANT','Invalid tenant')
+$q$,'23503');
+SELECT pg_temp.expect_sqlstate($q$
+ INSERT INTO conversation_messages (tenant_id,conversation_id,sequence_no,role,content)
+ VALUES ('40000000-0000-0000-0000-000000000011','40000000-0000-0000-0000-000000000001',1,'ASSISTANT','Duplicate sequence')
+$q$,'23505');
+ROLLBACK;
+\echo 'PASS Knowledge: tenant FK and message sequence uniqueness'

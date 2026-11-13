@@ -1,0 +1,182 @@
+\set ON_ERROR_STOP on
+\connect inventory_db
+\echo 'Inventory: row constraints, tenant isolation, idempotence and current-balance adjustment'
+BEGIN;
+
+CREATE FUNCTION pg_temp.assert_true(condition boolean, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF condition IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'Assertion failed: %', description;
+    END IF;
+END;
+$$;
+
+-- The inner block rolls back the attempted statement. Unexpected SQLSTATEs
+-- are rethrown, so a missing column/table or syntax error cannot count as a pass.
+CREATE FUNCTION pg_temp.expect_error(command text, expected_sqlstate text, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE rejected boolean := false;
+BEGIN
+    BEGIN
+        EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE <> expected_sqlstate THEN
+            RAISE;
+        END IF;
+        rejected := true;
+    END;
+    IF NOT rejected THEN
+        RAISE EXCEPTION 'Expected SQLSTATE %: %', expected_sqlstate, description;
+    END IF;
+END;
+$$;
+
+DO $$
+DECLARE
+    tenant uuid := gen_random_uuid();
+    other_tenant uuid := gen_random_uuid();
+    product uuid := gen_random_uuid();
+    sales_order uuid := gen_random_uuid();
+    sales_item uuid := gen_random_uuid();
+    reservation uuid := gen_random_uuid();
+    count_result uuid := gen_random_uuid();
+    adjustment uuid := gen_random_uuid();
+    sale_operation uuid := gen_random_uuid();
+    adjustment_operation uuid := gen_random_uuid();
+    staff uuid := gen_random_uuid();
+    owner_user uuid := gen_random_uuid();
+    delta numeric(18,3);
+    current_s numeric(18,3);
+    current_r numeric(18,3);
+    assertions integer := 0;
+BEGIN
+    INSERT INTO inventory_balances
+        (tenant_id, product_id, unit_code, quantity_scale,
+         on_hand_quantity, reserved_quantity)
+    VALUES (tenant, product, 'cai', 0, 100, 10),
+           (other_tenant, product, 'cai', 0, 100, 0);
+
+    PERFORM pg_temp.assert_true(
+        (SELECT available_quantity = 90 AND minimum_quantity IS NULL
+           FROM inventory_balances WHERE tenant_id=tenant AND product_id=product),
+        'A is generated as S-R; minimum quantity may be unset');
+    assertions := assertions + 1;
+
+    -- Evidence is captured at S=100; later movements must not rewrite this count.
+    INSERT INTO stock_counts
+        (count_id, tenant_id, product_id, count_session_id, counted_at,
+         cutoff_version, system_quantity, actual_quantity, counted_by)
+    VALUES (count_result, tenant, product, gen_random_uuid(), now(), 0, 100, 95, staff);
+    PERFORM pg_temp.assert_true(
+        (SELECT delta_quantity = -5 FROM stock_counts WHERE count_id=count_result),
+        'count delta is generated as actual 95 minus system 100');
+    assertions := assertions + 1;
+
+    INSERT INTO stock_reservations
+        (reservation_id, tenant_id, order_id, status, expires_at)
+    VALUES (reservation, tenant, sales_order, 'ACTIVE', now() + interval '10 minutes');
+    INSERT INTO stock_reservation_items
+        (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
+    VALUES (tenant, reservation, sales_order, sales_item, product, 10);
+    INSERT INTO operation_requests
+        (operation_id, tenant_id, operation_type, request_key, request_hash, status)
+    VALUES (sale_operation, tenant, 'COMMIT_STOCK', 'smoke-sale', repeat('a',64), 'PROCESSING'),
+           (adjustment_operation, tenant, 'APPROVE_ADJUSTMENT', 'smoke-adjustment', repeat('b',64), 'PROCESSING');
+
+    -- Sale occurs after the count cutoff: S=100->90 and R=10->0 together.
+    UPDATE inventory_balances
+       SET on_hand_quantity=90, reserved_quantity=0, version=version+1, updated_at=now()
+     WHERE tenant_id=tenant AND product_id=product;
+    INSERT INTO stock_transactions
+        (tenant_id, product_id, movement_type, quantity_delta,
+         on_hand_before, on_hand_after, reserved_before, reserved_after,
+         order_id, order_item_id, reservation_id, operation_id, reason, occurred_at)
+    VALUES (tenant, product, 'SALE_OUT', -10, 100, 90, 10, 0,
+            sales_order, sales_item, reservation, sale_operation, 'Smoke sale', now());
+    INSERT INTO reservation_history
+        (tenant_id, reservation_id, product_id, action, quantity_delta,
+         reserved_before, reserved_after, occurred_at)
+    VALUES (tenant, reservation, product, 'COMMIT', -10, 10, 0, now());
+    UPDATE stock_reservations SET status='COMMITTED', committed_at=now()
+     WHERE reservation_id=reservation;
+    UPDATE operation_requests SET status='SUCCEEDED', result_data='{"committed":true}'
+     WHERE operation_id=sale_operation;
+
+    INSERT INTO stock_adjustment_requests
+        (adjustment_id, tenant_id, product_id, count_id, status, reason, requested_by)
+    VALUES (adjustment, tenant, product, count_result, 'PENDING', 'Count discrepancy', staff);
+    -- Demonstrate the documented local transaction pattern: lock the evidence
+    -- and CURRENT balance, then add delta. This is not a cross-service workflow.
+    SELECT delta_quantity INTO STRICT delta FROM stock_counts
+     WHERE count_id=count_result FOR UPDATE;
+    SELECT on_hand_quantity, reserved_quantity INTO STRICT current_s, current_r
+      FROM inventory_balances
+     WHERE tenant_id=tenant AND product_id=product FOR UPDATE;
+    UPDATE stock_adjustment_requests
+       SET status='APPROVED', decided_by=owner_user, decided_at=now()
+     WHERE adjustment_id=adjustment;
+    UPDATE inventory_balances
+       SET on_hand_quantity=current_s+delta, version=version+1, updated_at=now()
+     WHERE tenant_id=tenant AND product_id=product;
+    INSERT INTO stock_transactions
+        (tenant_id, product_id, movement_type, quantity_delta,
+         on_hand_before, on_hand_after, reserved_before, reserved_after,
+         adjustment_id, operation_id, reason, occurred_at)
+    VALUES (tenant, product, 'ADJUSTMENT', delta, current_s, current_s+delta,
+            current_r, current_r, adjustment, adjustment_operation, 'Approved count delta', now());
+    UPDATE operation_requests SET status='SUCCEEDED', result_data='{"on_hand":"85.000"}'
+     WHERE operation_id=adjustment_operation;
+
+    PERFORM pg_temp.assert_true(
+        (SELECT on_hand_quantity=85 AND available_quantity=85 AND version=2
+           FROM inventory_balances WHERE tenant_id=tenant AND product_id=product),
+        'after sale to 90, apply count delta -5 to CURRENT balance to obtain 85');
+    assertions := assertions + 1;
+    PERFORM pg_temp.assert_true(
+        (SELECT system_quantity=100 AND actual_quantity=95 AND delta_quantity=-5
+           FROM stock_counts WHERE count_id=count_result),
+        'the count retains its original evidence');
+    assertions := assertions + 1;
+    PERFORM pg_temp.assert_true(
+        (SELECT on_hand_before=90 AND on_hand_after=85 AND quantity_delta=-5
+           FROM stock_transactions WHERE tenant_id=tenant AND adjustment_id=adjustment),
+        'adjustment ledger records current before/after values');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE inventory_balances SET on_hand_quantity=0, reserved_quantity=1 WHERE tenant_id=%L AND product_id=%L',
+        tenant, product), '23514', 'reject S<R');
+    assertions := assertions + 1;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_reservation_items (tenant_id,reservation_id,order_id,order_item_id,product_id,quantity) VALUES (%L,%L,%L,%L,%L,1)',
+        other_tenant, reservation, sales_order, gen_random_uuid(), product),
+        '23503', 'a reservation item cannot use another tenant reservation');
+    assertions := assertions + 1;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_transactions (tenant_id,product_id,movement_type,quantity_delta,on_hand_before,on_hand_after,reserved_before,reserved_after,order_id,order_item_id,reservation_id,operation_id,reason,occurred_at) VALUES (%L,%L,''SALE_OUT'',-10,100,90,10,0,%L,%L,%L,%L,''Duplicate sale'',now())',
+        tenant, product, sales_order, sales_item, reservation, sale_operation),
+        '23505', 'the original sales item can be issued only once');
+    assertions := assertions + 1;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO operation_requests (tenant_id,operation_type,request_key,request_hash,status) VALUES (%L,''COMMIT_STOCK'',''smoke-sale'',%L,''PROCESSING'')',
+        tenant, repeat('a',64)), '23505', 'same operation type and request key cannot create a second operation');
+    assertions := assertions + 1;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_transactions (tenant_id,product_id,movement_type,quantity_delta,on_hand_before,on_hand_after,reserved_before,reserved_after,operation_id,reason,occurred_at) VALUES (%L,%L,''STOCK_OUT'',-1,85,85,0,0,%L,''Bad balance math'',now())',
+        tenant, product, sale_operation), '23514', 'ledger after quantity must equal before plus delta');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.assert_true(
+        (SELECT on_hand_quantity=85 AND reserved_quantity=0
+           FROM inventory_balances WHERE tenant_id=tenant AND product_id=product)
+        AND (SELECT count(*)=2 FROM stock_transactions WHERE tenant_id=tenant)
+        AND (SELECT count(*)=2 FROM operation_requests WHERE tenant_id=tenant),
+        'rejected writes leave balance and successful ledger/operation rows unchanged');
+    assertions := assertions + 1;
+    RAISE NOTICE 'Inventory: % assertions passed; all test data will be rolled back.', assertions;
+END;
+$$;
+
+ROLLBACK;
+\echo 'Inventory smoke: PASS (11 assertions; no persistent test data)'

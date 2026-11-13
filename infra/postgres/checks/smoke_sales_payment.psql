@@ -1,0 +1,171 @@
+\set ON_ERROR_STOP on
+-- Reversible integration checks. All fixture rows and helper functions roll back.
+-- This checks database guarantees; service/API workflows are intentionally separate.
+\connect sales_db
+BEGIN;
+CREATE FUNCTION pg_temp.expect_error(query TEXT, expected_state TEXT) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        EXECUTE query;
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE = expected_state THEN RETURN; END IF;
+        RAISE;
+    END;
+    RAISE EXCEPTION 'Expected SQLSTATE %, but statement succeeded: %', expected_state, query;
+END;
+$$;
+DO $$
+DECLARE
+    tenant_a UUID := gen_random_uuid(); tenant_b UUID := gen_random_uuid();
+    order_a UUID := gen_random_uuid(); order_b UUID := gen_random_uuid();
+    item_a UUID := gen_random_uuid(); item_b UUID := gen_random_uuid();
+    return_a UUID := gen_random_uuid(); return_line UUID := gen_random_uuid();
+    history_a UUID := gen_random_uuid(); actor UUID := gen_random_uuid();
+    request_id UUID := gen_random_uuid();
+BEGIN
+    INSERT INTO operation_requests(operation_id,tenant_id,operation_type,request_key,request_hash,status,result_data)
+    VALUES (request_id,tenant_a,'CREATE_ORDER','sales-smoke-key','hash-a','SUCCEEDED','{"order_created":true}');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO operation_requests(tenant_id,operation_type,request_key,request_hash,status) VALUES (%L,''CREATE_ORDER'',''sales-smoke-key'',''hash-a'',''PROCESSING'')',
+        tenant_a), '23505');
+    INSERT INTO orders(order_id,tenant_id,order_number,created_by,status,gross_amount,discount_amount,currency)
+    VALUES (order_a,tenant_a,'SMOKE-A',actor,'DRAFT',200000,20000,'VND'),
+           (order_b,tenant_a,'SMOKE-B',actor,'DRAFT',100000,0,'VND');
+    IF (SELECT total_amount FROM orders WHERE order_id=order_a) <> 180000 THEN
+        RAISE EXCEPTION 'Generated order total is incorrect';
+    END IF;
+    INSERT INTO order_items(order_item_id,tenant_id,order_id,product_id,sku_snapshot,
+        product_name_snapshot,unit_snapshot,quantity_scale_snapshot,quantity,unit_price,
+        gross_line_amount,line_discount_amount)
+    VALUES (item_a,tenant_a,order_a,gen_random_uuid(),'SMOKE-SKU-A','Test product A','kg',3,1.250,160000,200000,20000),
+           (item_b,tenant_a,order_b,gen_random_uuid(),'SMOKE-SKU-B','Test product B','item',0,1,100000,100000,0);
+    IF (SELECT line_total_amount FROM order_items WHERE order_item_id=item_a) <> 180000 THEN
+        RAISE EXCEPTION 'Generated line total is incorrect';
+    END IF;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO order_items(order_item_id,tenant_id,order_id,product_id,sku_snapshot,product_name_snapshot,unit_snapshot,quantity_scale_snapshot,quantity,unit_price,gross_line_amount,line_discount_amount) VALUES (gen_random_uuid(),%L,%L,gen_random_uuid(),''BAD'',''Bad tenant'',''item'',0,1,100,100,0)',
+        tenant_b,order_a), '23503');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE order_items SET line_discount_amount=200001 WHERE order_item_id=%L',item_a), '23514');
+    INSERT INTO return_requests(return_id,tenant_id,order_id,status,reason,refund_amount,
+        refund_status,stock_return_status,requested_by)
+    VALUES (return_a,tenant_a,order_a,'REQUESTED','Smoke return',0,'NONE','PENDING',actor);
+    INSERT INTO return_items(return_item_id,tenant_id,return_id,order_id,order_item_id,
+        requested_quantity,approved_quantity,approved_refund_amount)
+    VALUES (return_line,tenant_a,return_a,order_a,item_a,1.250,1,100000);
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO return_items(return_item_id,tenant_id,return_id,order_id,order_item_id,requested_quantity) VALUES (gen_random_uuid(),%L,%L,%L,%L,1)',
+        tenant_a,return_a,order_a,item_b), '23503');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE return_items SET approved_quantity=2 WHERE return_item_id=%L',return_line), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE orders SET status=''COMPLETED'' WHERE order_id=%L',order_a), '23514');
+    UPDATE orders SET status='COMPLETED',paid_at=now(),completed_at=now(),
+        payment_id=gen_random_uuid(),stock_operation_id=gen_random_uuid() WHERE order_id=order_a;
+    UPDATE orders SET status='PARTIALLY_RETURNED' WHERE order_id=order_a;
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE orders SET completed_at=NULL WHERE order_id=%L',order_a), '23514');
+    INSERT INTO order_history(history_id,tenant_id,order_id,action,old_status,new_status,actor_user_id,occurred_at)
+    VALUES (history_a,tenant_a,order_a,'SMOKE_COMPLETE','DRAFT','COMPLETED',actor,now());
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE order_history SET action=''TAMPERED'' WHERE history_id=%L',history_a), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'DELETE FROM order_history WHERE history_id=%L',history_a), '23514');
+END;
+$$;
+ROLLBACK;
+SELECT 'Sales smoke: generated totals, tenant/order FKs, return bounds, completion evidence, immutable history and idempotency OK' AS result;
+
+\connect payment_db
+BEGIN;
+CREATE FUNCTION pg_temp.expect_error(query TEXT, expected_state TEXT) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        EXECUTE query;
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE = expected_state THEN RETURN; END IF;
+        RAISE;
+    END;
+    RAISE EXCEPTION 'Expected SQLSTATE %, but statement succeeded: %', expected_state, query;
+END;
+$$;
+DO $$
+DECLARE
+    tenant_a UUID := gen_random_uuid(); tenant_b UUID := gen_random_uuid();
+    order_a UUID := gen_random_uuid(); order_b UUID := gen_random_uuid();
+    payment_a UUID := gen_random_uuid(); payment_b UUID := gen_random_uuid();
+    refund_a UUID := gen_random_uuid(); return_a UUID := gen_random_uuid();
+    notification_a UUID := gen_random_uuid(); actor UUID := gen_random_uuid();
+    provider_tx TEXT := gen_random_uuid()::text; provider_refund TEXT := gen_random_uuid()::text;
+    provider_event TEXT := gen_random_uuid()::text;
+BEGIN
+    INSERT INTO operation_requests(tenant_id,operation_type,request_key,request_hash,status)
+    VALUES (tenant_a,'PAYMENT','payment-smoke-key','hash-a','PROCESSING');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO operation_requests(tenant_id,operation_type,request_key,request_hash,status) VALUES (%L,''PAYMENT'',''payment-smoke-key'',''hash-b'',''PROCESSING'')',
+        tenant_a), '23505');
+    INSERT INTO payments(payment_id,tenant_id,order_id,initiated_by,confirmed_by,method,status,
+        amount,currency,cash_received,paid_at)
+    VALUES (payment_a,tenant_a,order_a,actor,actor,'CASH','SUCCEEDED',200000,'VND',210000,now());
+    IF (SELECT cash_change FROM payments WHERE payment_id=payment_a) <> 10000 THEN
+        RAISE EXCEPTION 'Generated cash change is incorrect';
+    END IF;
+    INSERT INTO payments(payment_id,tenant_id,order_id,initiated_by,method,status,amount,currency,
+        provider_name,provider_transaction_id)
+    VALUES (payment_b,tenant_a,order_b,actor,'QR','PENDING',100000,'VND','SMOKE_PROVIDER',provider_tx);
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE payments SET status=''UNKNOWN'' WHERE payment_id=%L',payment_b), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE payments SET confirmed_by=NULL WHERE payment_id=%L',payment_a), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE payments SET refunded_amount=199999,refund_reserved_amount=2 WHERE payment_id=%L',payment_a), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payments(payment_id,tenant_id,order_id,initiated_by,method,status,amount,currency,paid_at) VALUES (gen_random_uuid(),%L,%L,%L,''QR'',''SUCCEEDED'',200000,''VND'',now())',
+        tenant_a,order_a,actor), '23505');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payments(payment_id,tenant_id,order_id,initiated_by,method,status,amount,currency,provider_name,provider_transaction_id) VALUES (gen_random_uuid(),%L,gen_random_uuid(),%L,''QR'',''PENDING'',100000,''VND'',''SMOKE_PROVIDER'',%L)',
+        tenant_a,actor,provider_tx), '23505');
+    INSERT INTO refunds(refund_id,tenant_id,payment_id,order_id,return_id,status,amount,currency,
+        reason,provider_name,provider_refund_id,requested_by,allocation_status)
+    VALUES (refund_a,tenant_a,payment_a,order_a,return_a,'PENDING',50000,'VND','Smoke refund',
+        'SMOKE_PROVIDER',provider_refund,actor,'PARTIAL');
+    INSERT INTO refund_items(refund_item_id,tenant_id,refund_id,order_id,order_item_id,product_id,
+        returned_quantity,allocated_amount)
+    VALUES (gen_random_uuid(),tenant_a,refund_a,order_a,gen_random_uuid(),gen_random_uuid(),0.500,50000);
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO refunds(refund_id,tenant_id,payment_id,order_id,return_id,status,amount,currency,reason,requested_by,allocation_status) VALUES (gen_random_uuid(),%L,%L,%L,%L,''PENDING'',100,''VND'',''Duplicate return'',%L,''NONE'')',
+        tenant_a,payment_a,order_a,return_a,actor), '23505');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO refunds(refund_id,tenant_id,payment_id,order_id,status,amount,currency,reason,provider_name,provider_refund_id,requested_by,allocation_status) VALUES (gen_random_uuid(),%L,%L,%L,''PENDING'',100,''VND'',''Duplicate provider refund'',''SMOKE_PROVIDER'',%L,%L,''NONE'')',
+        tenant_a,payment_a,order_a,provider_refund,actor), '23505');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO refunds(refund_id,tenant_id,payment_id,order_id,status,amount,currency,reason,requested_by,allocation_status) VALUES (gen_random_uuid(),%L,%L,%L,''PENDING'',100,''VND'',''Wrong original order'',%L,''NONE'')',
+        tenant_a,payment_a,order_b,actor), '23503');
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE refunds SET status=''SUCCEEDED'' WHERE refund_id=%L',refund_a), '23514');
+    UPDATE refunds SET status='SUCCEEDED',refunded_at=now(),allocation_status='COMPLETE' WHERE refund_id=refund_a;
+    UPDATE payments SET refunded_amount=50000 WHERE payment_id=payment_a;
+    INSERT INTO payment_notifications(notification_id,provider_name,notification_type,processing_status,payload,received_at)
+    VALUES (gen_random_uuid(),'SMOKE_PROVIDER','PAYMENT_RESULT','RECEIVED','{}',now());
+    INSERT INTO payment_notifications(notification_id,tenant_id,payment_id,refund_id,provider_name,
+        provider_event_id,notification_type,verified,processing_status,payload,received_at,processed_at)
+    VALUES (notification_a,tenant_a,payment_a,refund_a,'SMOKE_PROVIDER',provider_event,
+        'REFUND_RESULT',true,'APPLIED','{"status":"SUCCEEDED"}',now(),now());
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payment_notifications(notification_id,provider_name,provider_event_id,notification_type,processing_status,payload,received_at) VALUES (gen_random_uuid(),''SMOKE_PROVIDER'',%L,''REFUND_RESULT'',''RECEIVED'',''{}'',now())',
+        provider_event), '23505');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payment_notifications(notification_id,payment_id,provider_name,notification_type,processing_status,payload,received_at) VALUES (gen_random_uuid(),%L,''SMOKE_PROVIDER'',''PAYMENT_RESULT'',''RECEIVED'',''{}'',now())',
+        payment_a), '23514');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payment_notifications(notification_id,tenant_id,payment_id,provider_name,notification_type,processing_status,payload,received_at) VALUES (gen_random_uuid(),%L,%L,''SMOKE_PROVIDER'',''PAYMENT_RESULT'',''RECEIVED'',''{}'',now())',
+        tenant_b,payment_a), '23503');
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO payment_notifications(notification_id,tenant_id,payment_id,refund_id,provider_name,notification_type,processing_status,payload,received_at) VALUES (gen_random_uuid(),%L,%L,%L,''SMOKE_PROVIDER'',''REFUND_RESULT'',''RECEIVED'',''{}'',now())',
+        tenant_a,payment_b,refund_a), '23503');
+END;
+$$;
+ROLLBACK;
+SELECT 'Payment smoke: cash change, states/refund bounds, composite FKs, unique successful collection/refund/provider keys and idempotency OK' AS result;
