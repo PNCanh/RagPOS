@@ -1,10 +1,7 @@
 package com.ragpos.authentication_service.application.service;
 
 import com.ragpos.authentication_service.adapter.out.persistence.entity.AuthSessionEntity;
-import com.ragpos.authentication_service.adapter.out.persistence.entity.TenantEntity;
-import com.ragpos.authentication_service.adapter.out.persistence.entity.UserEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.AuthSessionRepository;
-import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedSessionResult;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedUserView;
 import com.ragpos.authentication_service.application.port.in.SessionManagementUseCase;
@@ -14,6 +11,8 @@ import com.ragpos.authentication_service.application.port.out.JwtTokenProvider;
 import com.ragpos.authentication_service.application.port.out.JwtTokenProvider.AccessTokenClaims;
 import com.ragpos.authentication_service.application.port.out.SecurityPolicyProvider;
 import com.ragpos.authentication_service.application.port.out.TokenHasher;
+import com.ragpos.authentication_service.application.service.AuthSessionSupport.ActiveSessionContext;
+import com.ragpos.authentication_service.application.service.AuthSessionSupport.PrincipalBundle;
 import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
@@ -23,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * Manages refresh token rotation, reuse detection, logout revocation, and active profile lookup.
@@ -34,7 +32,6 @@ public class SessionManagementService implements SessionManagementUseCase {
     private static final String SOURCE_SERVICE = "authentication-service";
 
     private final AuthSessionRepository authSessionRepository;
-    private final UserRepository userRepository;
     private final TokenHasher tokenHasher;
     private final JwtTokenProvider jwtTokenProvider;
     private final SecurityPolicyProvider securityPolicyProvider;
@@ -44,7 +41,6 @@ public class SessionManagementService implements SessionManagementUseCase {
 
     public SessionManagementService(
             AuthSessionRepository authSessionRepository,
-            UserRepository userRepository,
             TokenHasher tokenHasher,
             JwtTokenProvider jwtTokenProvider,
             SecurityPolicyProvider securityPolicyProvider,
@@ -53,7 +49,6 @@ public class SessionManagementService implements SessionManagementUseCase {
             AuthSessionSupport sessionSupport
     ) {
         this.authSessionRepository = authSessionRepository;
-        this.userRepository = userRepository;
         this.tokenHasher = tokenHasher;
         this.jwtTokenProvider = jwtTokenProvider;
         this.securityPolicyProvider = securityPolicyProvider;
@@ -158,36 +153,18 @@ public class SessionManagementService implements SessionManagementUseCase {
     @Override
     @Transactional(readOnly = true)
     public AuthenticatedUserView getCurrentUser(String rawAccessToken) {
-        Instant now = Instant.now();
-        if (rawAccessToken == null || rawAccessToken.isBlank()) {
-            throw AuthException.unauthorized("UNAUTHORIZED", "Vui lòng đăng nhập để tiếp tục.");
-        }
-
-        AccessTokenClaims claims = jwtTokenProvider.parseAndValidate(rawAccessToken);
-        AuthSessionEntity session = authSessionRepository.findById(claims.sessionId())
-                .orElseThrow(() -> AuthException.unauthorized("SESSION_NOT_FOUND", "Phiên đăng nhập không tồn tại."));
-
-        if (session.getRevokedAt() != null || !session.getExpiresAt().isAfter(now)) {
-            throw AuthException.unauthorized("SESSION_REVOKED", "Phiên đăng nhập đã hết hạn hoặc bị thu hồi.");
-        }
-        if (!claims.userId().equals(session.getUserId())
-                || claims.userAuthVersion() != session.getUserAuthVersion()
-                || !Objects.equals(claims.tenantAuthVersion(), session.getTenantAuthVersion())) {
-            throw AuthException.unauthorized("SESSION_INVALIDATED", "Phiên đăng nhập không còn hợp lệ.");
-        }
-
-        PrincipalBundle principal = validateActivePrincipalReadOnly(session, now);
+        ActiveSessionContext active = sessionSupport.requireActiveSession(rawAccessToken, Instant.now());
         List<String> permissions = effectivePermissionResolver.resolvePermissions(
-                principal.user().getTenantId(),
-                principal.user().getUserId(),
-                principal.user().getRoleCode()
+                active.user().getTenantId(),
+                active.user().getUserId(),
+                active.user().getRoleCode()
         );
-        return sessionSupport.toUserView(principal.user(), principal.tenant(), permissions);
+        return sessionSupport.toUserView(active.user(), active.tenant(), permissions);
     }
 
     private PrincipalBundle validateActivePrincipal(AuthSessionEntity session, Instant now) {
         try {
-            return validateActivePrincipalReadOnly(session, now);
+            return sessionSupport.validateActivePrincipalReadOnly(session, now);
         } catch (AuthException ex) {
             if (session.getRevokedAt() == null) {
                 session.setRevokedAt(now);
@@ -196,27 +173,5 @@ public class SessionManagementService implements SessionManagementUseCase {
             }
             throw ex;
         }
-    }
-
-    private PrincipalBundle validateActivePrincipalReadOnly(AuthSessionEntity session, Instant now) {
-        UserEntity user = userRepository.findById(session.getUserId())
-                .orElseThrow(() -> AuthException.unauthorized("USER_NOT_FOUND", "Tài khoản không tồn tại."));
-        TenantEntity tenant = sessionSupport.resolveTenant(user.getTenantId());
-
-        try {
-            sessionSupport.assertUserActive(user, now);
-            sessionSupport.assertTenantActive(tenant, now);
-        } catch (AuthException ex) {
-            throw new AuthException(ex.getErrorCode(), 401, ex.getMessage());
-        }
-
-        if (session.getUserAuthVersion() != user.getAuthVersion()
-                || (tenant != null && !Objects.equals(session.getTenantAuthVersion(), tenant.getAuthVersion()))) {
-            throw AuthException.unauthorized("SESSION_INVALIDATED", "Quyền hoặc trạng thái tài khoản đã thay đổi. Vui lòng đăng nhập lại.");
-        }
-        return new PrincipalBundle(user, tenant);
-    }
-
-    private record PrincipalBundle(UserEntity user, TenantEntity tenant) {
     }
 }
