@@ -1,10 +1,6 @@
 package com.ragpos.authentication_service.application.service;
 
-import com.ragpos.authentication_service.adapter.out.persistence.entity.PasswordHistoryEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.entity.UserEntity;
-import com.ragpos.authentication_service.adapter.out.persistence.repository.AuthSessionRepository;
-import com.ragpos.authentication_service.adapter.out.persistence.repository.PasswordHistoryRepository;
-import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
 import com.ragpos.authentication_service.application.port.in.ChangePasswordUseCase;
 import com.ragpos.authentication_service.application.port.out.AuthAuditLogger;
 import com.ragpos.authentication_service.application.port.out.SecretHasher;
@@ -14,12 +10,10 @@ import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
 import com.ragpos.authentication_service.domain.service.PasswordPolicyValidator;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,30 +24,24 @@ public class ChangePasswordService implements ChangePasswordUseCase {
 
     private static final String SOURCE_SERVICE = "authentication-service";
 
-    private final UserRepository userRepository;
-    private final PasswordHistoryRepository passwordHistoryRepository;
-    private final AuthSessionRepository authSessionRepository;
     private final SecurityPolicyProvider securityPolicyProvider;
     private final SecretHasher secretHasher;
     private final AuthAuditLogger authAuditLogger;
     private final AuthSessionSupport sessionSupport;
+    private final PasswordCredentialSupport passwordCredentialSupport;
 
     public ChangePasswordService(
-            UserRepository userRepository,
-            PasswordHistoryRepository passwordHistoryRepository,
-            AuthSessionRepository authSessionRepository,
             SecurityPolicyProvider securityPolicyProvider,
             SecretHasher secretHasher,
             AuthAuditLogger authAuditLogger,
-            AuthSessionSupport sessionSupport
+            AuthSessionSupport sessionSupport,
+            PasswordCredentialSupport passwordCredentialSupport
     ) {
-        this.userRepository = userRepository;
-        this.passwordHistoryRepository = passwordHistoryRepository;
-        this.authSessionRepository = authSessionRepository;
         this.securityPolicyProvider = securityPolicyProvider;
         this.secretHasher = secretHasher;
         this.authAuditLogger = authAuditLogger;
         this.sessionSupport = sessionSupport;
+        this.passwordCredentialSupport = passwordCredentialSupport;
     }
 
     @Override
@@ -104,65 +92,31 @@ public class ChangePasswordService implements ChangePasswordUseCase {
 
         SecurityPolicySet policy = securityPolicyProvider.loadPolicies();
         PasswordPolicyValidator.requireValidPassword(command.newPassword(), policy);
+        passwordCredentialSupport.assertNotPasswordReused(
+                user,
+                command.newPassword(),
+                policy,
+                user.getUserId(),
+                "PASSWORD_CHANGE"
+        );
 
-        if (secretHasher.matches(command.newPassword(), user.getPasswordHash())) {
-            recordPasswordReuseFailure(user);
-            throw AuthException.badRequest(
-                    "PASSWORD_REUSE",
-                    "Mật khẩu mới không được trùng với mật khẩu hiện tại hoặc " + policy.passwordHistorySize() + " mật khẩu gần nhất."
-            );
-        }
-
-        int historySize = policy.passwordHistorySize();
-        if (historySize > 0) {
-            List<PasswordHistoryEntity> recentPasswords = passwordHistoryRepository
-                    .findByUserIdOrderByCreatedAtDesc(user.getUserId(), PageRequest.of(0, historySize));
-            for (PasswordHistoryEntity historyEntry : recentPasswords) {
-                if (secretHasher.matches(command.newPassword(), historyEntry.getPasswordHash())) {
-                    recordPasswordReuseFailure(user);
-                    throw AuthException.badRequest(
-                            "PASSWORD_REUSE",
-                            "Mật khẩu mới không được trùng với " + historySize + " mật khẩu gần nhất."
-                    );
-                }
-            }
-        }
-
-        String encodedNewPassword = secretHasher.hash(command.newPassword());
-        user.setPasswordHash(encodedNewPassword);
-        user.setPasswordFailCount(0);
-        user.setMustChangePassword(false);
-        user.setAuthVersion(user.getAuthVersion() + 1);
-        userRepository.save(user);
-
-        PasswordHistoryEntity history = new PasswordHistoryEntity();
-        history.setTenantId(user.getTenantId());
-        history.setUserId(user.getUserId());
-        history.setPasswordHash(encodedNewPassword);
-        passwordHistoryRepository.save(history);
-
-        authSessionRepository.revokeAllActiveByUserId(user.getUserId(), now, "PASSWORD_CHANGED");
+        UserEntity savedUser = passwordCredentialSupport.applyPasswordUpdate(
+                user,
+                command.newPassword(),
+                false,
+                false,
+                "PASSWORD_CHANGED",
+                now
+        );
 
         authAuditLogger.log(
-                user.getTenantId(),
-                user.getUserId(),
-                user.getUserId(),
+                savedUser.getTenantId(),
+                savedUser.getUserId(),
+                savedUser.getUserId(),
                 "PASSWORD_CHANGE",
                 SOURCE_SERVICE,
                 AuditResult.SUCCEEDED,
-                Map.of("authVersion", user.getAuthVersion())
-        );
-    }
-
-    private void recordPasswordReuseFailure(UserEntity user) {
-        authAuditLogger.log(
-                user.getTenantId(),
-                user.getUserId(),
-                user.getUserId(),
-                "PASSWORD_CHANGE",
-                SOURCE_SERVICE,
-                AuditResult.FAILED,
-                Map.of("reason", "PASSWORD_REUSE")
+                Map.of("authVersion", savedUser.getAuthVersion())
         );
     }
 }
