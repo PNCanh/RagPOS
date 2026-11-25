@@ -2,6 +2,7 @@ package com.ragpos.authentication_service.adapter.in.web;
 
 import com.ragpos.authentication_service.adapter.in.web.dto.AuthSessionResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.ChangePasswordRequest;
+import com.ragpos.authentication_service.adapter.in.web.dto.ForgotPasswordRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.LoginRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.MessageResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.PinLoginRequest;
@@ -9,6 +10,7 @@ import com.ragpos.authentication_service.adapter.in.web.dto.PinSetupResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.PosStaffResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.RegisterRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.RegisterResponse;
+import com.ragpos.authentication_service.adapter.in.web.dto.ResetPasswordRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.SetupPinRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.UserProfileResponse;
 import com.ragpos.authentication_service.application.port.in.AuthenticatePasswordUseCase;
@@ -17,6 +19,9 @@ import com.ragpos.authentication_service.application.port.in.AuthenticatedSessio
 import com.ragpos.authentication_service.application.port.in.AuthenticatedUserView;
 import com.ragpos.authentication_service.application.port.in.ChangePasswordUseCase;
 import com.ragpos.authentication_service.application.port.in.ChangePasswordUseCase.ChangePasswordCommand;
+import com.ragpos.authentication_service.application.port.in.PasswordRecoveryUseCase;
+import com.ragpos.authentication_service.application.port.in.PasswordRecoveryUseCase.ForgotPasswordCommand;
+import com.ragpos.authentication_service.application.port.in.PasswordRecoveryUseCase.ResetPasswordCommand;
 import com.ragpos.authentication_service.application.port.in.PinAuthenticationUseCase;
 import com.ragpos.authentication_service.application.port.in.PinAuthenticationUseCase.LoginPinCommand;
 import com.ragpos.authentication_service.application.port.in.PinAuthenticationUseCase.SetupPinCommand;
@@ -39,7 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Exposes registration, password and Quick PIN authentication, password change, refresh rotation, logout, and profile endpoints.
+ * Exposes registration, password and Quick PIN authentication, password recovery/change, refresh rotation, logout, and profile endpoints.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -49,6 +54,7 @@ public class AuthController {
     private final AuthenticatePasswordUseCase authenticatePasswordUseCase;
     private final PinAuthenticationUseCase pinAuthenticationUseCase;
     private final ChangePasswordUseCase changePasswordUseCase;
+    private final PasswordRecoveryUseCase passwordRecoveryUseCase;
     private final SessionManagementUseCase sessionManagementUseCase;
     private final AuthCookieService authCookieService;
 
@@ -57,6 +63,7 @@ public class AuthController {
             AuthenticatePasswordUseCase authenticatePasswordUseCase,
             PinAuthenticationUseCase pinAuthenticationUseCase,
             ChangePasswordUseCase changePasswordUseCase,
+            PasswordRecoveryUseCase passwordRecoveryUseCase,
             SessionManagementUseCase sessionManagementUseCase,
             AuthCookieService authCookieService
     ) {
@@ -64,6 +71,7 @@ public class AuthController {
         this.authenticatePasswordUseCase = authenticatePasswordUseCase;
         this.pinAuthenticationUseCase = pinAuthenticationUseCase;
         this.changePasswordUseCase = changePasswordUseCase;
+        this.passwordRecoveryUseCase = passwordRecoveryUseCase;
         this.sessionManagementUseCase = sessionManagementUseCase;
         this.authCookieService = authCookieService;
     }
@@ -192,6 +200,31 @@ public class AuthController {
         authCookieService.clearAuthCookies(response);
         return ResponseEntity.ok(new MessageResponse(
                 "Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới."
+        ));
+    }
+
+    @PostMapping("/password/forgot")
+    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest body) {
+        passwordRecoveryUseCase.requestPasswordRecovery(new ForgotPasswordCommand(body.identifier()));
+        return ResponseEntity.ok(new MessageResponse(
+                "Nếu thông tin hợp lệ và thuộc tài khoản chủ hộ, mã OTP khôi phục đã được tạo. Vui lòng kiểm tra log OTP trên hệ thống."
+        ));
+    }
+
+    @PostMapping("/password/reset")
+    public ResponseEntity<MessageResponse> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest body,
+            HttpServletResponse response
+    ) {
+        passwordRecoveryUseCase.resetPasswordWithOtp(new ResetPasswordCommand(
+                body.identifier(),
+                body.otp(),
+                body.newPassword(),
+                body.confirmNewPassword()
+        ));
+        authCookieService.clearAuthCookies(response);
+        return ResponseEntity.ok(new MessageResponse(
+                "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới."
         ));
     }
 }
