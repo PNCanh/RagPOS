@@ -137,7 +137,7 @@ public class RegisterOwnerService implements RegisterOwnerUseCase {
         history.setPasswordHash(encodedPassword);
         passwordHistoryRepository.save(history);
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 savedTenant.getTenantId(),
                 savedOwner.getUserId(),
                 savedOwner.getUserId(),
