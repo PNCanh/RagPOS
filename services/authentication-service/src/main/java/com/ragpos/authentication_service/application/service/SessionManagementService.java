@@ -75,19 +75,7 @@ public class SessionManagementService implements SessionManagementUseCase {
                 .orElseThrow(() -> AuthException.unauthorized("INVALID_REFRESH_TOKEN", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn."));
 
         if (session.getRevokedAt() != null) {
-            if ("ROTATED".equals(session.getRevokeReason())) {
-                authSessionRepository.revokeAllActiveByUserId(session.getUserId(), now, "REFRESH_TOKEN_REUSE");
-                authAuditLogger.log(
-                        session.getTenantId(),
-                        session.getUserId(),
-                        session.getUserId(),
-                        "REFRESH_TOKEN_REUSE",
-                        SOURCE_SERVICE,
-                        AuditResult.FAILED,
-                        Map.of("sessionId", session.getSessionId().toString())
-                );
-            }
-            throw AuthException.unauthorized("SESSION_REVOKED", "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.");
+            handleRevokedSessionAccess(session, now);
         }
 
         if (!session.getExpiresAt().isAfter(now)) {
@@ -96,10 +84,11 @@ public class SessionManagementService implements SessionManagementUseCase {
 
         PrincipalBundle principal = validateActivePrincipal(session, now);
 
-        session.setRevokedAt(now);
-        session.setRevokeReason("ROTATED");
-        session.setLastUsedAt(now);
-        authSessionRepository.saveAndFlush(session);
+        int updated = authSessionRepository.revokeIfActive(session.getSessionId(), now, "ROTATED");
+        if (updated == 0) {
+            AuthSessionEntity latest = authSessionRepository.findById(session.getSessionId()).orElse(session);
+            handleRevokedSessionAccess(latest, now);
+        }
 
         SecurityPolicySet policy = securityPolicyProvider.loadPolicies();
         AuthenticatedSessionResult rotated = sessionSupport.issueSession(principal.user(), principal.tenant(), policy, now);
@@ -114,6 +103,22 @@ public class SessionManagementService implements SessionManagementUseCase {
                 Map.of("previousSessionId", session.getSessionId().toString())
         );
         return rotated;
+    }
+
+    private void handleRevokedSessionAccess(AuthSessionEntity session, Instant now) {
+        if ("ROTATED".equals(session.getRevokeReason())) {
+            authSessionRepository.revokeAllActiveByUserId(session.getUserId(), now, "REFRESH_TOKEN_REUSE");
+            authAuditLogger.log(
+                    session.getTenantId(),
+                    session.getUserId(),
+                    session.getUserId(),
+                    "REFRESH_TOKEN_REUSE",
+                    SOURCE_SERVICE,
+                    AuditResult.FAILED,
+                    Map.of("sessionId", session.getSessionId().toString())
+            );
+        }
+        throw AuthException.unauthorized("SESSION_REVOKED", "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.");
     }
 
     @Override

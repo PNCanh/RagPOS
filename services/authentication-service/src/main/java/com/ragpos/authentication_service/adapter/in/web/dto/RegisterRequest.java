@@ -28,6 +28,7 @@ public record RegisterRequest(
         @NotBlank(message = "Vui lòng nhập mật khẩu.")
         String password,
 
+        @NotBlank(message = "Vui lòng xác nhận mật khẩu.")
         String confirmPassword
 ) {
 }

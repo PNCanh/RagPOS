@@ -9,10 +9,12 @@ import com.ragpos.authentication_service.adapter.out.persistence.repository.Auth
 import com.ragpos.authentication_service.adapter.out.persistence.repository.PasswordHistoryRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.TenantRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
+import com.ragpos.authentication_service.application.port.in.RegisterOwnerUseCase;
 import com.ragpos.authentication_service.application.port.out.JwtTokenProvider;
 import com.ragpos.authentication_service.application.port.out.JwtTokenProvider.AccessTokenClaims;
 import com.ragpos.authentication_service.application.port.out.SecretHasher;
 import com.ragpos.authentication_service.application.port.out.TokenHasher;
+import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.TenantStatus;
 import com.ragpos.authentication_service.domain.model.UserStatus;
@@ -33,10 +35,16 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -76,6 +84,9 @@ class AuthRegisterLoginJwtIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private RegisterOwnerUseCase registerOwnerUseCase;
 
     private MockMvc mockMvc;
 
@@ -330,6 +341,73 @@ class AuthRegisterLoginJwtIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("SYSTEM_ADMIN"))
                 .andExpect(jsonPath("$.permissions.length()").value(4));
+    }
+
+    @Test
+    void registerRequiresNonNullConfirmPassword() throws Exception {
+        Map<String, Object> missingConfirm = Map.of(
+                "businessName", "Cửa hàng thiếu xác nhận",
+                "fullName", "Lê Văn B",
+                "phone", "0907777888",
+                "email", "missingconfirm@example.com",
+                "taxCode", "0317778889",
+                "address", "10 Nguyễn Huệ",
+                "password", "Owner@123"
+        );
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(missingConfirm)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.confirmPassword").exists());
+
+        assertThatThrownBy(() -> registerOwnerUseCase.registerOwner(
+                new RegisterOwnerUseCase.RegisterOwnerCommand(
+                        "Cửa hàng thiếu xác nhận",
+                        "Lê Văn B",
+                        "0907777888",
+                        "missingconfirm@example.com",
+                        "0317778889",
+                        "10 Nguyễn Huệ",
+                        "Owner@123",
+                        null
+                )))
+                .isInstanceOf(AuthException.class)
+                .extracting(ex -> ((AuthException) ex).getErrorCode())
+                .isEqualTo("PASSWORD_MISMATCH");
+    }
+
+    @Test
+    void concurrentRefreshAllowsAtMostOneSuccessAndRevokesReuse() throws Exception {
+        TenantEntity tenant = createTenant("Concurrent Shop", "0310000099", "0909999000", TenantStatus.ACTIVE, null);
+        createUser(tenant.getTenantId(), RoleCode.OWNER, "concurrent@example.com", "0909999000", "Owner@123");
+
+        MvcResult loginResult = performLogin(null, "concurrent@example.com", "Owner@123")
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie refreshCookie = loginResult.getResponse().getCookie(AuthCookieService.REFRESH_TOKEN_COOKIE);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> refreshCall = () -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(post("/api/auth/refresh").cookie(refreshCookie))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            };
+            Future<Integer> first = executor.submit(refreshCall);
+            Future<Integer> second = executor.submit(refreshCall);
+            ready.await();
+            start.countDown();
+
+            List<Integer> statuses = List.of(first.get(), second.get());
+            assertThat(statuses.stream().filter(s -> s == 200).count()).isLessThanOrEqualTo(1L);
+            assertThat(statuses).contains(401);
+        }
     }
 
     private org.springframework.test.web.servlet.ResultActions performLogin(

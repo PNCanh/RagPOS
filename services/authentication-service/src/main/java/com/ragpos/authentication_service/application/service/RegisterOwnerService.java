@@ -65,7 +65,7 @@ public class RegisterOwnerService implements RegisterOwnerUseCase {
         String normalizedEmail = IdentifierNormalizer.requireValidEmail(command.email());
         String normalizedTaxCode = IdentifierNormalizer.requireValidTaxCode(command.taxCode());
 
-        if (command.confirmPassword() != null && !command.confirmPassword().equals(command.password())) {
+        if (command.confirmPassword() == null || !command.confirmPassword().equals(command.password())) {
             throw AuthException.badRequest(
                     "PASSWORD_MISMATCH",
                     "Mật khẩu xác nhận không khớp.",

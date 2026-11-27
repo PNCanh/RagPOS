@@ -12,7 +12,6 @@ import com.ragpos.authentication_service.application.port.out.SecurityPolicyProv
 import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
-import com.ragpos.authentication_service.domain.model.UserStatus;
 import com.ragpos.authentication_service.domain.service.IdentifierNormalizer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -173,13 +172,12 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
     }
 
     private void handleWrongPassword(UserEntity user, SecurityPolicySet policy, Instant now) {
-        int nextFailCount = user.getPasswordFailCount() + 1;
-        user.setPasswordFailCount(nextFailCount);
+        userRepository.incrementPasswordFailCount(user.getUserId());
+        UserEntity updatedUser = userRepository.findById(user.getUserId()).orElse(user);
+        int nextFailCount = updatedUser.getPasswordFailCount();
 
         if (nextFailCount >= policy.maxFailedAttempts()) {
-            user.setStatus(UserStatus.LOCKED);
-            user.setAuthVersion(user.getAuthVersion() + 1);
-            userRepository.save(user);
+            userRepository.lockAccountOnMaxFailures(user.getUserId());
             authSessionRepository.revokeAllActiveByUserId(user.getUserId(), now, "PASSWORD_MAX_ATTEMPTS");
             authAuditLogger.log(
                     user.getTenantId(),
@@ -197,7 +195,6 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
             );
         }
 
-        userRepository.save(user);
         authAuditLogger.log(
                 user.getTenantId(),
                 user.getUserId(),
