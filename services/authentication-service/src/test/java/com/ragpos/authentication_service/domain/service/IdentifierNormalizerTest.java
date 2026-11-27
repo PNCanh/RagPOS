@@ -26,5 +26,10 @@ class IdentifierNormalizerTest {
                 .isInstanceOf(AuthException.class);
         assertThatThrownBy(() -> IdentifierNormalizer.requireValidTaxCode("ABC123"))
                 .isInstanceOf(AuthException.class);
+
+        String over254Email = "a".repeat(245) + "@ragpos.vn";
+        assertThat(over254Email.length()).isGreaterThan(254);
+        assertThatThrownBy(() -> IdentifierNormalizer.requireValidEmail(over254Email))
+                .isInstanceOf(AuthException.class);
     }
 }

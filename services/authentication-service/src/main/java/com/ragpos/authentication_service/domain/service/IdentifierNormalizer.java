@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
  */
 public final class IdentifierNormalizer {
 
+    private static final int MAX_EMAIL_LENGTH = 254;
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?[0-9]{9,15}$");
     private static final Pattern TAX_CODE_PATTERN = Pattern.compile("^[0-9]{10}(?:-[0-9]{3})?$");
@@ -27,7 +28,9 @@ public final class IdentifierNormalizer {
 
     public static String requireValidEmail(String rawEmail) {
         String normalized = normalizeEmail(rawEmail);
-        if (normalized == null || !EMAIL_PATTERN.matcher(normalized).matches()) {
+        if (normalized == null
+                || normalized.length() > MAX_EMAIL_LENGTH
+                || !EMAIL_PATTERN.matcher(normalized).matches()) {
             throw AuthException.badRequest("INVALID_EMAIL", "Email không đúng định dạng.");
         }
         return normalized;

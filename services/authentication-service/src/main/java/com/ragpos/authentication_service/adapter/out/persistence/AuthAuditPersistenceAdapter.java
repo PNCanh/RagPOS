@@ -21,7 +21,8 @@ public class AuthAuditPersistenceAdapter implements AuthAuditLogger {
 
     private static final Set<String> SENSITIVE_KEYS = Set.of(
             "password", "passwordhash", "newpassword", "currentpassword",
-            "pin", "pinhash", "otp", "code", "codehash",
+            "pin", "pinhash", "newpin", "confirmpin", "currentpin", "rawpin",
+            "otp", "code", "codehash",
             "token", "accesstoken", "refreshtoken", "secret", "jwt"
     );
 

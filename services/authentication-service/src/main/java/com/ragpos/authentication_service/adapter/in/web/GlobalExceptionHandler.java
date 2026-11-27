@@ -3,6 +3,7 @@ package com.ragpos.authentication_service.adapter.in.web;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -44,6 +45,19 @@ public class GlobalExceptionHandler {
                         "VALIDATION_ERROR",
                         "Dữ liệu đầu vào không hợp lệ.",
                         errors
+                ));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation in authentication-service: {}", ex.getMostSpecificCause().getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiErrorResponse(
+                        Instant.now(),
+                        HttpStatus.CONFLICT.value(),
+                        "CONFLICT",
+                        "Dữ liệu bị trùng lặp hoặc xung đột với bản ghi hiện có.",
+                        Map.of()
                 ));
     }
 

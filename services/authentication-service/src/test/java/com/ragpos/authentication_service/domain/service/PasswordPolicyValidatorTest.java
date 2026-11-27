@@ -29,4 +29,15 @@ class PasswordPolicyValidatorTest {
         assertThatThrownBy(() -> PasswordPolicyValidator.requireValidPin("12ab56"))
                 .isInstanceOf(AuthException.class);
     }
+
+    @Test
+    void rejectsPasswordsExceeding72Utf8Bytes() {
+        String asciiOver72 = "RagPos@1" + "a".repeat(65);
+        assertThatThrownBy(() -> PasswordPolicyValidator.requireValidPassword(asciiOver72, defaultPolicy))
+                .isInstanceOf(AuthException.class);
+
+        String multibyteOver72 = "RagPos@1" + "á".repeat(33);
+        assertThatThrownBy(() -> PasswordPolicyValidator.requireValidPassword(multibyteOver72, defaultPolicy))
+                .isInstanceOf(AuthException.class);
+    }
 }

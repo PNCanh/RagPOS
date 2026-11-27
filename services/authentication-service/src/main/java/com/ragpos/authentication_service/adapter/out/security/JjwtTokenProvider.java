@@ -30,9 +30,15 @@ public class JjwtTokenProvider implements JwtTokenProvider {
     private static final String CLAIM_TENANT_AUTH_VERSION = "tenant_auth_version";
 
     private final AuthProperties authProperties;
+    private final SecretKey signingKey;
 
     public JjwtTokenProvider(AuthProperties authProperties) {
         this.authProperties = authProperties;
+        String secret = authProperties.getJwt().getSecret();
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("auth.jwt.secret must be configured with at least 32 bytes");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -55,29 +61,41 @@ public class JjwtTokenProvider implements JwtTokenProvider {
             builder.claim(CLAIM_TENANT_AUTH_VERSION, claims.tenantAuthVersion());
         }
 
-        String token = builder.signWith(signingKey(), Jwts.SIG.HS256).compact();
+        String token = builder.signWith(signingKey, Jwts.SIG.HS256).compact();
         return new IssuedAccessToken(token, expiresAt);
     }
 
     @Override
     public AccessTokenClaims parseAndValidate(String token) {
+        if (token == null || token.isBlank()) {
+            throw AuthException.unauthorized("INVALID_TOKEN", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+        }
         try {
             Claims claims = Jwts.parser()
-                    .verifyWith(signingKey())
+                    .verifyWith(signingKey)
                     .requireIssuer(authProperties.getJwt().getIssuer())
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
 
-            UUID userId = UUID.fromString(claims.get(CLAIM_USER_ID, String.class));
+            String rawUserId = claims.get(CLAIM_USER_ID, String.class);
+            String rawRole = claims.get(CLAIM_ROLE, String.class);
+            String rawSessionId = claims.get(CLAIM_SESSION_ID, String.class);
+            if (rawUserId == null || rawUserId.isBlank()
+                    || rawRole == null || rawRole.isBlank()
+                    || rawSessionId == null || rawSessionId.isBlank()) {
+                throw AuthException.unauthorized("INVALID_TOKEN", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+            }
+
+            UUID userId = UUID.fromString(rawUserId);
             String rawTenantId = claims.get(CLAIM_TENANT_ID, String.class);
-            UUID tenantId = rawTenantId == null ? null : UUID.fromString(rawTenantId);
-            RoleCode role = RoleCode.valueOf(claims.get(CLAIM_ROLE, String.class));
+            UUID tenantId = (rawTenantId == null || rawTenantId.isBlank()) ? null : UUID.fromString(rawTenantId);
+            RoleCode role = RoleCode.valueOf(rawRole);
             List<?> rawPermissions = claims.get(CLAIM_PERMISSIONS, List.class);
             List<String> permissions = rawPermissions == null
                     ? Collections.emptyList()
                     : rawPermissions.stream().map(String::valueOf).toList();
-            UUID sessionId = UUID.fromString(claims.get(CLAIM_SESSION_ID, String.class));
+            UUID sessionId = UUID.fromString(rawSessionId);
             Number userAuthVersionNum = claims.get(CLAIM_USER_AUTH_VERSION, Number.class);
             Number tenantAuthVersionNum = claims.get(CLAIM_TENANT_AUTH_VERSION, Number.class);
 
@@ -93,13 +111,5 @@ public class JjwtTokenProvider implements JwtTokenProvider {
         } catch (JwtException | IllegalArgumentException ex) {
             throw AuthException.unauthorized("INVALID_TOKEN", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
         }
-    }
-
-    private SecretKey signingKey() {
-        String secret = authProperties.getJwt().getSecret();
-        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalStateException("auth.jwt.secret must be configured with at least 32 bytes");
-        }
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 }

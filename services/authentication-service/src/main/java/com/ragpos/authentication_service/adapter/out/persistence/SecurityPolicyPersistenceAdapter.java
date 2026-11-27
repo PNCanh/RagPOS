@@ -27,32 +27,32 @@ public class SecurityPolicyPersistenceAdapter implements SecurityPolicyProvider 
                 .collect(Collectors.toMap(SecurityPolicyEntity::getPolicyKey, SecurityPolicyEntity::getPolicyValue));
 
         return new SecurityPolicySet(
-                readInt(rows, SecurityPolicyDefaults.ACCESS_TOKEN_TTL_MINUTES, SecurityPolicyDefaults.DEFAULT_ACCESS_TOKEN_TTL_MINUTES),
-                readInt(rows, SecurityPolicyDefaults.REFRESH_TOKEN_TTL_DAYS, SecurityPolicyDefaults.DEFAULT_REFRESH_TOKEN_TTL_DAYS),
-                readInt(rows, SecurityPolicyDefaults.MAX_FAILED_ATTEMPTS, SecurityPolicyDefaults.DEFAULT_MAX_FAILED_ATTEMPTS),
-                readInt(rows, SecurityPolicyDefaults.OTP_TTL_MINUTES, SecurityPolicyDefaults.DEFAULT_OTP_TTL_MINUTES),
-                readInt(rows, SecurityPolicyDefaults.OTP_MAX_ATTEMPTS, SecurityPolicyDefaults.DEFAULT_OTP_MAX_ATTEMPTS),
-                readInt(rows, SecurityPolicyDefaults.PASSWORD_MIN_LENGTH, SecurityPolicyDefaults.DEFAULT_PASSWORD_MIN_LENGTH),
+                readInt(rows, SecurityPolicyDefaults.ACCESS_TOKEN_TTL_MINUTES, SecurityPolicyDefaults.DEFAULT_ACCESS_TOKEN_TTL_MINUTES, 1),
+                readInt(rows, SecurityPolicyDefaults.REFRESH_TOKEN_TTL_DAYS, SecurityPolicyDefaults.DEFAULT_REFRESH_TOKEN_TTL_DAYS, 1),
+                readInt(rows, SecurityPolicyDefaults.MAX_FAILED_ATTEMPTS, SecurityPolicyDefaults.DEFAULT_MAX_FAILED_ATTEMPTS, 1),
+                readInt(rows, SecurityPolicyDefaults.OTP_TTL_MINUTES, SecurityPolicyDefaults.DEFAULT_OTP_TTL_MINUTES, 1),
+                readInt(rows, SecurityPolicyDefaults.OTP_MAX_ATTEMPTS, SecurityPolicyDefaults.DEFAULT_OTP_MAX_ATTEMPTS, 1),
+                readInt(rows, SecurityPolicyDefaults.PASSWORD_MIN_LENGTH, SecurityPolicyDefaults.DEFAULT_PASSWORD_MIN_LENGTH, 1),
                 readBoolean(rows, SecurityPolicyDefaults.PASSWORD_REQUIRE_UPPERCASE, SecurityPolicyDefaults.DEFAULT_PASSWORD_REQUIRE_UPPERCASE),
                 readBoolean(rows, SecurityPolicyDefaults.PASSWORD_REQUIRE_DIGIT, SecurityPolicyDefaults.DEFAULT_PASSWORD_REQUIRE_DIGIT),
                 readBoolean(rows, SecurityPolicyDefaults.PASSWORD_REQUIRE_SPECIAL, SecurityPolicyDefaults.DEFAULT_PASSWORD_REQUIRE_SPECIAL),
-                readInt(rows, SecurityPolicyDefaults.PASSWORD_HISTORY_SIZE, SecurityPolicyDefaults.DEFAULT_PASSWORD_HISTORY_SIZE)
+                readInt(rows, SecurityPolicyDefaults.PASSWORD_HISTORY_SIZE, SecurityPolicyDefaults.DEFAULT_PASSWORD_HISTORY_SIZE, 0)
         );
     }
 
-    private int readInt(Map<String, Map<String, Object>> rows, String key, int defaultValue) {
+    private int readInt(Map<String, Map<String, Object>> rows, String key, int defaultValue, int minValue) {
         Object value = extractValue(rows.get(key));
+        int parsed = defaultValue;
         if (value instanceof Number number) {
-            return number.intValue();
-        }
-        if (value instanceof String text) {
+            parsed = number.intValue();
+        } else if (value instanceof String text) {
             try {
-                return Integer.parseInt(text.trim());
+                parsed = Integer.parseInt(text.trim());
             } catch (NumberFormatException ignored) {
-                return defaultValue;
+                return Math.max(minValue, defaultValue);
             }
         }
-        return defaultValue;
+        return Math.max(minValue, parsed);
     }
 
     private boolean readBoolean(Map<String, Map<String, Object>> rows, String key, boolean defaultValue) {

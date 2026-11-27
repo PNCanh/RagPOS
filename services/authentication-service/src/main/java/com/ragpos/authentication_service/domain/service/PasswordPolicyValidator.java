@@ -3,6 +3,7 @@ package com.ragpos.authentication_service.domain.service;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -12,6 +13,7 @@ import java.util.regex.Pattern;
  */
 public final class PasswordPolicyValidator {
 
+    private static final int MAX_PASSWORD_BYTES = 72;
     private static final Pattern PIN_PATTERN = Pattern.compile("^[0-9]{6}$");
 
     private PasswordPolicyValidator() {
@@ -23,6 +25,9 @@ public final class PasswordPolicyValidator {
             violations.add("Mật khẩu phải có ít nhất " + policy.passwordMinLength() + " ký tự.");
         }
         if (rawPassword != null) {
+            if (rawPassword.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+                violations.add("Mật khẩu không được vượt quá " + MAX_PASSWORD_BYTES + " bytes.");
+            }
             if (policy.passwordRequireUppercase() && rawPassword.chars().noneMatch(Character::isUpperCase)) {
                 violations.add("Mật khẩu phải chứa ít nhất 1 chữ cái viết hoa.");
             }
