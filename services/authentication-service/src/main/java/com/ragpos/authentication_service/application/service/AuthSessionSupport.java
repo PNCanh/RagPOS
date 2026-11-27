@@ -5,6 +5,7 @@ import com.ragpos.authentication_service.adapter.out.persistence.entity.TenantEn
 import com.ragpos.authentication_service.adapter.out.persistence.entity.UserEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.AuthSessionRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.TenantRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedSessionResult;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedUserView;
 import com.ragpos.authentication_service.application.port.out.EffectivePermissionResolver;
@@ -23,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -32,6 +34,7 @@ import java.util.UUID;
 public class AuthSessionSupport {
 
     private final TenantRepository tenantRepository;
+    private final UserRepository userRepository;
     private final AuthSessionRepository authSessionRepository;
     private final EffectivePermissionResolver effectivePermissionResolver;
     private final RefreshTokenGenerator refreshTokenGenerator;
@@ -40,6 +43,7 @@ public class AuthSessionSupport {
 
     public AuthSessionSupport(
             TenantRepository tenantRepository,
+            UserRepository userRepository,
             AuthSessionRepository authSessionRepository,
             EffectivePermissionResolver effectivePermissionResolver,
             RefreshTokenGenerator refreshTokenGenerator,
@@ -47,6 +51,7 @@ public class AuthSessionSupport {
             JwtTokenProvider jwtTokenProvider
     ) {
         this.tenantRepository = tenantRepository;
+        this.userRepository = userRepository;
         this.authSessionRepository = authSessionRepository;
         this.effectivePermissionResolver = effectivePermissionResolver;
         this.refreshTokenGenerator = refreshTokenGenerator;
@@ -159,5 +164,58 @@ public class AuthSessionSupport {
                 user.isMustChangePassword(),
                 user.isMustSetupPin()
         );
+    }
+
+    /**
+     * Validates an access token against both JWT signature/claims and persistent session/version state.
+     */
+    public ActiveSessionContext requireActiveSession(String rawAccessToken, Instant now) {
+        if (rawAccessToken == null || rawAccessToken.isBlank()) {
+            throw AuthException.unauthorized("UNAUTHORIZED", "Vui lòng đăng nhập để tiếp tục.");
+        }
+
+        AccessTokenClaims claims = jwtTokenProvider.parseAndValidate(rawAccessToken);
+        AuthSessionEntity session = authSessionRepository.findById(claims.sessionId())
+                .orElseThrow(() -> AuthException.unauthorized("SESSION_NOT_FOUND", "Phiên đăng nhập không tồn tại."));
+
+        if (session.getRevokedAt() != null || !session.getExpiresAt().isAfter(now)) {
+            throw AuthException.unauthorized("SESSION_REVOKED", "Phiên đăng nhập đã hết hạn hoặc bị thu hồi.");
+        }
+        if (!claims.userId().equals(session.getUserId())
+                || claims.userAuthVersion() != session.getUserAuthVersion()
+                || !Objects.equals(claims.tenantAuthVersion(), session.getTenantAuthVersion())) {
+            throw AuthException.unauthorized("SESSION_INVALIDATED", "Phiên đăng nhập không còn hợp lệ.");
+        }
+
+        PrincipalBundle principal = validateActivePrincipalReadOnly(session, now);
+        return new ActiveSessionContext(session, principal.user(), principal.tenant());
+    }
+
+    /**
+     * Verifies that a persisted session's user and tenant are active and their auth versions still match.
+     */
+    public PrincipalBundle validateActivePrincipalReadOnly(AuthSessionEntity session, Instant now) {
+        UserEntity user = userRepository.findById(session.getUserId())
+                .orElseThrow(() -> AuthException.unauthorized("USER_NOT_FOUND", "Tài khoản không tồn tại."));
+        TenantEntity tenant = resolveTenant(user.getTenantId());
+
+        try {
+            assertUserActive(user, now);
+            assertTenantActive(tenant, now);
+        } catch (AuthException ex) {
+            throw new AuthException(ex.getErrorCode(), 401, ex.getMessage());
+        }
+
+        if (session.getUserAuthVersion() != user.getAuthVersion()
+                || (tenant != null && !Objects.equals(session.getTenantAuthVersion(), tenant.getAuthVersion()))) {
+            throw AuthException.unauthorized("SESSION_INVALIDATED", "Quyền hoặc trạng thái tài khoản đã thay đổi. Vui lòng đăng nhập lại.");
+        }
+        return new PrincipalBundle(user, tenant);
+    }
+
+    public record PrincipalBundle(UserEntity user, TenantEntity tenant) {
+    }
+
+    public record ActiveSessionContext(AuthSessionEntity session, UserEntity user, TenantEntity tenant) {
     }
 }
