@@ -280,9 +280,9 @@ public class PinAuthenticationService implements PinAuthenticationUseCase {
         PasswordPolicyValidator.requireValidPin(pin);
 
         if (!secretHasher.matches(pin, targetUser.getPinHash())) {
-            int nextFailCount = targetUser.getPinFailCount() + 1;
-            targetUser.setPinFailCount(nextFailCount);
-            userRepository.save(targetUser);
+            userRepository.incrementPinFailCount(targetUser.getUserId());
+            UserEntity updatedTarget = userRepository.findById(targetUser.getUserId()).orElse(targetUser);
+            int nextFailCount = updatedTarget.getPinFailCount();
 
             if (nextFailCount >= policy.maxFailedAttempts()) {
                 authAuditLogger.log(
@@ -331,45 +331,28 @@ public class PinAuthenticationService implements PinAuthenticationUseCase {
     }
 
     private TenantEntity resolveTargetTenant(LoginPinCommand command, Instant now) {
-        if (command.rawAccessToken() != null && !command.rawAccessToken().isBlank()) {
-            ActiveSessionContext caller = sessionSupport.requireActiveSession(command.rawAccessToken(), now);
-            if (caller.tenant() == null) {
-                throw AuthException.forbidden(
-                        "TENANT_CONTEXT_REQUIRED",
-                        "Phiên hiện tại không gắn với hộ kinh doanh POS."
-                );
-            }
-            if (command.tenantId() != null && !command.tenantId().equals(caller.tenant().getTenantId())) {
-                authAuditLogger.log(
-                        caller.tenant().getTenantId(),
-                        caller.user().getUserId(),
-                        command.userId(),
-                        "LOGIN_PIN",
-                        SOURCE_SERVICE,
-                        AuditResult.FAILED,
-                        Map.of("reason", "CROSS_TENANT_ACCESS", "targetTenantId", command.tenantId().toString())
-                );
-                throw AuthException.forbidden(
-                        "CROSS_TENANT_ACCESS",
-                        "Không thể đăng nhập nhanh sang hộ kinh doanh khác."
-                );
-            }
-            return caller.tenant();
-        }
-
-        if (command.tenantId() == null) {
-            throw AuthException.badRequest(
-                    "VALIDATION_ERROR",
-                    "Vui lòng đăng nhập quầy POS hoặc cung cấp hộ kinh doanh để mở khóa PIN.",
-                    Map.of("tenantId", "Thiếu thông tin hộ kinh doanh.")
+        ActiveSessionContext caller = sessionSupport.requireActiveSession(command.rawAccessToken(), now);
+        if (caller.tenant() == null) {
+            throw AuthException.forbidden(
+                    "TENANT_CONTEXT_REQUIRED",
+                    "Phiên hiện tại không gắn với hộ kinh doanh POS."
             );
         }
-
-        TenantEntity tenant = sessionSupport.resolveTenant(command.tenantId());
-        if (tenant == null) {
-            throw AuthException.unauthorized("TENANT_NOT_FOUND", "Không tìm thấy hộ kinh doanh liên kết.");
+        if (command.tenantId() != null && !command.tenantId().equals(caller.tenant().getTenantId())) {
+            authAuditLogger.log(
+                    caller.tenant().getTenantId(),
+                    caller.user().getUserId(),
+                    command.userId(),
+                    "LOGIN_PIN",
+                    SOURCE_SERVICE,
+                    AuditResult.FAILED,
+                    Map.of("reason", "CROSS_TENANT_ACCESS", "targetTenantId", command.tenantId().toString())
+            );
+            throw AuthException.forbidden(
+                    "CROSS_TENANT_ACCESS",
+                    "Không thể đăng nhập nhanh sang hộ kinh doanh khác."
+            );
         }
-        sessionSupport.assertTenantActive(tenant, now);
-        return tenant;
+        return caller.tenant();
     }
 }

@@ -43,6 +43,14 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE UserEntity u
+               SET u.pinFailCount = u.pinFailCount + 1
+             WHERE u.userId = :userId
+            """)
+    int incrementPinFailCount(@Param("userId") UUID userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE UserEntity u
                SET u.status = com.ragpos.authentication_service.domain.model.UserStatus.LOCKED,
                    u.authVersion = u.authVersion + 1
              WHERE u.userId = :userId

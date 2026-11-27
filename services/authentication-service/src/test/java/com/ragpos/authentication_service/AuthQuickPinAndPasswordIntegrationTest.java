@@ -214,6 +214,16 @@ class AuthQuickPinAndPasswordIntegrationTest {
         assertThat(ownerAccess).isNotNull();
 
         mockMvc.perform(post("/api/auth/login/pin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "tenantId", tenantA.getTenantId(),
+                                "userId", activePinStaff.getUserId(),
+                                "pin", "654321"
+                        ))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        mockMvc.perform(post("/api/auth/login/pin")
                         .cookie(ownerAccess)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
