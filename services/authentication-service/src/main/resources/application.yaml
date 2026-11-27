@@ -59,6 +59,8 @@ auth:
     secret: test-internal-secret
   seed:
     enabled: true
+  otp:
+    resend-cooldown-seconds: 0
   bootstrap:
     admin-email: admin@ragpos.test
     admin-name: Test System Admin
