@@ -16,8 +16,13 @@ import com.ragpos.authentication_service.adapter.out.persistence.repository.Pass
 import com.ragpos.authentication_service.adapter.out.persistence.repository.RecoveryChallengeRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.TenantRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
+import com.ragpos.authentication_service.application.port.in.PasswordRecoveryUseCase;
+import com.ragpos.authentication_service.application.port.out.AuthAuditLogger;
+import com.ragpos.authentication_service.application.port.out.OtpDeliveryPort;
+import com.ragpos.authentication_service.application.port.out.OtpGenerator;
 import com.ragpos.authentication_service.application.port.out.SecretHasher;
 import com.ragpos.authentication_service.application.port.out.SecurityPolicyProvider;
+import com.ragpos.authentication_service.application.service.PasswordRecoveryService;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.TenantStatus;
 import com.ragpos.authentication_service.domain.model.UserStatus;
@@ -26,6 +31,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -41,6 +47,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -86,6 +96,18 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
 
     @Autowired
     private SecurityPolicyProvider securityPolicyProvider;
+
+    @Autowired
+    private OtpGenerator otpGenerator;
+
+    @Autowired
+    private ObjectProvider<OtpDeliveryPort> otpDeliveryPortProvider;
+
+    @Autowired
+    private AuthAuditLogger authAuditLogger;
+
+    @Autowired
+    private org.springframework.context.ApplicationContext applicationContext;
 
     private MockMvc mockMvc;
     private ListAppender<ILoggingEvent> otpLogAppender;
@@ -210,7 +232,7 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
             wrongOtpCandidate = "888888";
         }
 
-        // Wrong OTP exhausts configured otp_max_attempts and burns challenge.
+        // Wrong OTP returns uniform error code (preventing account enumeration) and burns challenge after otp_max_attempts.
         int maxOtpAttempts = securityPolicyProvider.loadPolicies().otpMaxAttempts();
         assertThat(maxOtpAttempts).isGreaterThanOrEqualTo(3);
         for (int attempt = 1; attempt < maxOtpAttempts; attempt++) {
@@ -223,7 +245,7 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
                                     "confirmNewPassword", "NewOwner@123"
                             ))))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_OTP"));
+                    .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_OTP"));
         }
         mockMvc.perform(post("/api/auth/password/reset")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -234,7 +256,7 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
                                 "confirmNewPassword", "NewOwner@123"
                         ))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("OTP_MAX_ATTEMPTS"));
+                .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_OTP"));
 
         // Even the real secondOtp is now rejected because challenge was burned after 3 wrong tries.
         mockMvc.perform(post("/api/auth/password/reset")
@@ -344,10 +366,62 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
                                 "confirmNewPassword", "ExpiredFix@123"
                         ))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("OTP_EXPIRED"));
+                .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_OTP"));
 
         RecoveryChallengeEntity burned = recoveryChallengeRepository.findById(challenge.getChallengeId()).orElseThrow();
         assertThat(burned.getUsedAt()).isNotNull();
+    }
+
+    @Test
+    void concurrentOtpResetAllowsOnlyOneSuccessAndRejectsReplay() throws Exception {
+        TenantEntity tenant = createActiveTenant("0318300099", "Cửa hàng Concurrent OTP");
+        UserEntity owner = createUser(
+                tenant.getTenantId(),
+                RoleCode.OWNER,
+                "Chủ Hộ Race",
+                "owner-race@ragpos.vn",
+                "0904999000",
+                "Owner@123",
+                UserStatus.ACTIVE,
+                false,
+                false
+        );
+
+        mockMvc.perform(post("/api/auth/password/forgot")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("identifier", owner.getEmailNormalized()))))
+                .andExpect(status().isOk());
+        String otp = extractLatestLoggedOtp(0);
+
+        String payload = objectMapper.writeValueAsString(Map.of(
+                "identifier", owner.getEmailNormalized(),
+                "otp", otp,
+                "newPassword", "RaceFixed@123",
+                "confirmNewPassword", "RaceFixed@123"
+        ));
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> resetCall = () -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(post("/api/auth/password/reset")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(payload))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            };
+            Future<Integer> first = executor.submit(resetCall);
+            Future<Integer> second = executor.submit(resetCall);
+            ready.await();
+            start.countDown();
+
+            List<Integer> statuses = List.of(first.get(), second.get());
+            assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(1L);
+            assertThat(statuses.stream().filter(s -> s == 400).count()).isEqualTo(1L);
+        }
     }
 
     @Test
@@ -424,6 +498,14 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
         mockMvc.perform(post("/api/auth/staff/" + disabledA.getUserId() + "/unlock").cookie(cashierCookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(post("/api/auth/staff/" + cashierA.getUserId() + "/reset-password")
+                        .cookie(managerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("temporaryPassword", "TempCashier@123"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.confirmTemporaryPassword").exists());
 
         // Manager resets cashier password -> revokes active cashier session & enforces mustChangePassword.
         mockMvc.perform(post("/api/auth/staff/" + cashierA.getUserId() + "/reset-password")
@@ -511,6 +593,53 @@ class AuthRecoveryAndStaffSupportIntegrationTest {
         mockMvc.perform(post("/api/auth/staff/" + ownerA.getUserId() + "/reset-pin").cookie(ownerCookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+    }
+
+    @Test
+    void recoveryResendCooldownSuppressesImmediateDuplicateOtp() throws Exception {
+        TenantEntity tenant = createActiveTenant("0318300088", "Cửa hàng Cooldown");
+        UserEntity owner = createUser(
+                tenant.getTenantId(),
+                RoleCode.OWNER,
+                "Chủ Cooldown",
+                "owner-cooldown@ragpos.vn",
+                "0904888000",
+                "Owner@123",
+                UserStatus.ACTIVE,
+                false,
+                false
+        );
+
+        Class<?> supportClass = Class.forName("com.ragpos.authentication_service.application.service.PasswordCredentialSupport");
+        var ctor = PasswordRecoveryService.class.getConstructor(
+                TenantRepository.class,
+                RecoveryChallengeRepository.class,
+                SecurityPolicyProvider.class,
+                SecretHasher.class,
+                OtpGenerator.class,
+                ObjectProvider.class,
+                AuthAuditLogger.class,
+                supportClass,
+                long.class
+        );
+        PasswordRecoveryUseCase cooldownService = (PasswordRecoveryUseCase) ctor.newInstance(
+                tenantRepository,
+                recoveryChallengeRepository,
+                securityPolicyProvider,
+                secretHasher,
+                otpGenerator,
+                otpDeliveryPortProvider,
+                authAuditLogger,
+                applicationContext.getBean(supportClass),
+                60L
+        );
+
+        cooldownService.requestPasswordRecovery(new PasswordRecoveryUseCase.ForgotPasswordCommand(owner.getEmailNormalized()));
+        cooldownService.requestPasswordRecovery(new PasswordRecoveryUseCase.ForgotPasswordCommand(owner.getEmailNormalized()));
+
+        assertThat(otpLogAppender.list).hasSize(1);
+        assertThat(recoveryChallengeRepository.findByTenantIdAndUserIdAndUsedAtIsNull(tenant.getTenantId(), owner.getUserId()))
+                .hasSize(1);
     }
 
     private String extractLatestLoggedOtp(int expectedIndex) {

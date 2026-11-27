@@ -18,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -36,6 +35,7 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
     private final SecretHasher secretHasher;
     private final AuthAuditLogger authAuditLogger;
     private final AuthSessionSupport sessionSupport;
+    private final PasswordCredentialSupport passwordCredentialSupport;
 
     public PasswordAuthenticationService(
             UserRepository userRepository,
@@ -43,7 +43,8 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
             SecurityPolicyProvider securityPolicyProvider,
             SecretHasher secretHasher,
             AuthAuditLogger authAuditLogger,
-            AuthSessionSupport sessionSupport
+            AuthSessionSupport sessionSupport,
+            PasswordCredentialSupport passwordCredentialSupport
     ) {
         this.userRepository = userRepository;
         this.authSessionRepository = authSessionRepository;
@@ -51,6 +52,7 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
         this.secretHasher = secretHasher;
         this.authAuditLogger = authAuditLogger;
         this.sessionSupport = sessionSupport;
+        this.passwordCredentialSupport = passwordCredentialSupport;
     }
 
     @Override
@@ -62,7 +64,7 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
             throw AuthException.badRequest("VALIDATION_ERROR", "Vui lòng nhập đầy đủ thông tin đăng nhập và mật khẩu.");
         }
 
-        UserEntity user = findUserByIdentifier(rawIdentifier).orElse(null);
+        UserEntity user = passwordCredentialSupport.findUserByIdentifier(rawIdentifier).orElse(null);
         if (user == null) {
             authAuditLogger.log(
                     null,
@@ -141,15 +143,6 @@ public class PasswordAuthenticationService implements AuthenticatePasswordUseCas
                 Map.of("role", savedUser.getRoleCode().name())
         );
         return result;
-    }
-
-    private Optional<UserEntity> findUserByIdentifier(String rawIdentifier) {
-        if (IdentifierNormalizer.looksLikeEmail(rawIdentifier)) {
-            String normalizedEmail = IdentifierNormalizer.normalizeEmail(rawIdentifier);
-            return normalizedEmail == null ? Optional.empty() : userRepository.findByEmailNormalized(normalizedEmail);
-        }
-        String normalizedPhone = IdentifierNormalizer.normalizePhone(rawIdentifier);
-        return normalizedPhone == null ? Optional.empty() : userRepository.findByPhoneNormalized(normalizedPhone);
     }
 
     private boolean matchesOptionalTenantCode(String rawTenantCode, TenantEntity tenant) {

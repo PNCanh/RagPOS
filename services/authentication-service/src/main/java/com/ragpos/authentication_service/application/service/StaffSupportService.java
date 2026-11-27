@@ -104,8 +104,8 @@ public class StaffSupportService implements StaffSupportUseCase {
                     Map.of("temporaryPassword", "Vui lòng nhập mật khẩu tạm cho nhân sự.")
             );
         }
-        if (command.confirmTemporaryPassword() != null
-                && !temporaryPassword.equals(command.confirmTemporaryPassword())) {
+        if (command.confirmTemporaryPassword() == null
+                || !temporaryPassword.equals(command.confirmTemporaryPassword())) {
             throw AuthException.badRequest(
                     "VALIDATION_ERROR",
                     "Xác nhận mật khẩu tạm không khớp.",
@@ -156,22 +156,6 @@ public class StaffSupportService implements StaffSupportUseCase {
         SupportContext context = resolveAuthorizedContext(rawAccessToken, targetUserId, "STAFF_RESET_PIN", now);
         UserEntity caller = context.caller().user();
         UserEntity target = context.target();
-
-        if (!target.getRoleCode().isPinEligible()) {
-            authAuditLogger.log(
-                    caller.getTenantId(),
-                    caller.getUserId(),
-                    target.getUserId(),
-                    "STAFF_RESET_PIN",
-                    SOURCE_SERVICE,
-                    AuditResult.FAILED,
-                    Map.of("reason", "PIN_NOT_SUPPORTED_FOR_ROLE", "targetRole", target.getRoleCode().name())
-            );
-            throw AuthException.badRequest(
-                    "PIN_NOT_SUPPORTED_FOR_ROLE",
-                    "Vai trò của tài khoản này không sử dụng mã PIN nhanh."
-            );
-        }
 
         target.setPinHash(null);
         target.setPinFailCount(0);

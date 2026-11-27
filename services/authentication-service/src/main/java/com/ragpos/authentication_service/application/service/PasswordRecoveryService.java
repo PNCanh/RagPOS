@@ -19,6 +19,8 @@ import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
 import com.ragpos.authentication_service.domain.model.UserStatus;
 import com.ragpos.authentication_service.domain.service.IdentifierNormalizer;
 import com.ragpos.authentication_service.domain.service.PasswordPolicyValidator;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,15 +38,18 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
 
     private static final String SOURCE_SERVICE = "authentication-service";
     private static final Pattern SIX_DIGIT_OTP = Pattern.compile("^[0-9]{6}$");
+    private static final String INVALID_OTP_MESSAGE = "Mã OTP không hợp lệ hoặc đã hết hạn.";
 
     private final TenantRepository tenantRepository;
     private final RecoveryChallengeRepository recoveryChallengeRepository;
     private final SecurityPolicyProvider securityPolicyProvider;
     private final SecretHasher secretHasher;
     private final OtpGenerator otpGenerator;
-    private final OtpDeliveryPort otpDeliveryPort;
+    private final ObjectProvider<OtpDeliveryPort> otpDeliveryPortProvider;
     private final AuthAuditLogger authAuditLogger;
     private final PasswordCredentialSupport passwordCredentialSupport;
+    private final long resendCooldownSeconds;
+    private final String dummySecretHash;
 
     public PasswordRecoveryService(
             TenantRepository tenantRepository,
@@ -52,18 +57,21 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
             SecurityPolicyProvider securityPolicyProvider,
             SecretHasher secretHasher,
             OtpGenerator otpGenerator,
-            OtpDeliveryPort otpDeliveryPort,
+            ObjectProvider<OtpDeliveryPort> otpDeliveryPortProvider,
             AuthAuditLogger authAuditLogger,
-            PasswordCredentialSupport passwordCredentialSupport
+            PasswordCredentialSupport passwordCredentialSupport,
+            @Value("${auth.otp.resend-cooldown-seconds:60}") long resendCooldownSeconds
     ) {
         this.tenantRepository = tenantRepository;
         this.recoveryChallengeRepository = recoveryChallengeRepository;
         this.securityPolicyProvider = securityPolicyProvider;
         this.secretHasher = secretHasher;
         this.otpGenerator = otpGenerator;
-        this.otpDeliveryPort = otpDeliveryPort;
+        this.otpDeliveryPortProvider = otpDeliveryPortProvider;
         this.authAuditLogger = authAuditLogger;
         this.passwordCredentialSupport = passwordCredentialSupport;
+        this.resendCooldownSeconds = Math.max(0L, resendCooldownSeconds);
+        this.dummySecretHash = secretHasher.hash("000000");
     }
 
     @Override
@@ -81,6 +89,7 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
         Instant now = Instant.now();
         UserEntity user = passwordCredentialSupport.findUserByIdentifier(identifier).orElse(null);
         if (!isOwnerEligibleForRecovery(user, now)) {
+            secretHasher.matches("000000", dummySecretHash);
             authAuditLogger.log(
                     user == null ? null : user.getTenantId(),
                     user == null ? null : user.getUserId(),
@@ -93,9 +102,28 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
             return;
         }
 
-        // BR-FR03-04: invalidate any prior unused OTP challenges for this user before issuing a new one.
         List<RecoveryChallengeEntity> priorUnused = recoveryChallengeRepository
                 .findByTenantIdAndUserIdAndUsedAtIsNull(user.getTenantId(), user.getUserId());
+        if (resendCooldownSeconds > 0 && isWithinResendCooldown(priorUnused, now)) {
+            secretHasher.matches("000000", dummySecretHash);
+            authAuditLogger.log(
+                    user.getTenantId(),
+                    user.getUserId(),
+                    user.getUserId(),
+                    "PASSWORD_RECOVERY_REQUEST",
+                    SOURCE_SERVICE,
+                    AuditResult.FAILED,
+                    Map.of("reason", "OTP_COOLDOWN")
+            );
+            return;
+        }
+
+        OtpDeliveryPort otpDeliveryPort = otpDeliveryPortProvider.getIfAvailable();
+        if (otpDeliveryPort == null) {
+            throw new IllegalStateException("No OtpDeliveryPort bean is configured for the active profile.");
+        }
+
+        // BR-FR03-04: invalidate any prior unused OTP challenges for this user before issuing a new one.
         if (!priorUnused.isEmpty()) {
             priorUnused.forEach(challenge -> challenge.setUsedAt(now));
             recoveryChallengeRepository.saveAll(priorUnused);
@@ -177,6 +205,7 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
         Instant now = Instant.now();
         UserEntity user = passwordCredentialSupport.findUserByIdentifier(identifier).orElse(null);
         if (!isOwnerEligibleForRecovery(user, now)) {
+            secretHasher.matches(otp, dummySecretHash);
             authAuditLogger.log(
                     user == null ? null : user.getTenantId(),
                     user == null ? null : user.getUserId(),
@@ -186,33 +215,32 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                     AuditResult.FAILED,
                     Map.of("reason", "INVALID_OR_EXPIRED_OTP")
             );
-            throw AuthException.badRequest(
-                    "INVALID_OR_EXPIRED_OTP",
-                    "Thông tin xác thực OTP không hợp lệ hoặc đã hết hạn."
-            );
+            throw invalidOrExpiredOtp();
         }
 
         RecoveryChallengeEntity challenge = recoveryChallengeRepository
-                .findFirstByTenantIdAndUserIdAndUsedAtIsNullOrderByCreatedAtDesc(user.getTenantId(), user.getUserId())
-                .orElseThrow(() -> {
-                    authAuditLogger.log(
-                            user.getTenantId(),
-                            user.getUserId(),
-                            user.getUserId(),
-                            "PASSWORD_RECOVERY_RESET",
-                            SOURCE_SERVICE,
-                            AuditResult.FAILED,
-                            Map.of("reason", "NO_ACTIVE_CHALLENGE")
-                    );
-                    return AuthException.badRequest(
-                            "INVALID_OR_EXPIRED_OTP",
-                            "Không tìm thấy mã OTP khôi phục còn hiệu lực. Vui lòng yêu cầu mã mới."
-                    );
-                });
+                .findActiveChallengesForUpdate(user.getTenantId(), user.getUserId())
+                .stream()
+                .findFirst()
+                .orElse(null);
+        if (challenge == null) {
+            secretHasher.matches(otp, dummySecretHash);
+            authAuditLogger.log(
+                    user.getTenantId(),
+                    user.getUserId(),
+                    user.getUserId(),
+                    "PASSWORD_RECOVERY_RESET",
+                    SOURCE_SERVICE,
+                    AuditResult.FAILED,
+                    Map.of("reason", "NO_ACTIVE_CHALLENGE")
+            );
+            throw invalidOrExpiredOtp();
+        }
 
         if (!challenge.getExpiresAt().isAfter(now)) {
             challenge.setUsedAt(now);
             recoveryChallengeRepository.save(challenge);
+            secretHasher.matches(otp, dummySecretHash);
             authAuditLogger.log(
                     user.getTenantId(),
                     user.getUserId(),
@@ -222,13 +250,14 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                     AuditResult.FAILED,
                     Map.of("reason", "OTP_EXPIRED")
             );
-            throw AuthException.badRequest("OTP_EXPIRED", "Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.");
+            throw invalidOrExpiredOtp();
         }
 
         SecurityPolicySet policy = securityPolicyProvider.loadPolicies();
         if (challenge.getAttemptCount() >= policy.otpMaxAttempts()) {
             challenge.setUsedAt(now);
             recoveryChallengeRepository.save(challenge);
+            secretHasher.matches(otp, dummySecretHash);
             authAuditLogger.log(
                     user.getTenantId(),
                     user.getUserId(),
@@ -238,34 +267,18 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                     AuditResult.FAILED,
                     Map.of("reason", "OTP_MAX_ATTEMPTS")
             );
-            throw AuthException.badRequest(
-                    "OTP_MAX_ATTEMPTS",
-                    "Mã OTP đã vượt quá số lần thử cho phép. Vui lòng yêu cầu mã mới."
-            );
+            throw invalidOrExpiredOtp();
         }
 
         if (!secretHasher.matches(otp, challenge.getCodeHash())) {
             int nextAttempts = challenge.getAttemptCount() + 1;
             challenge.setAttemptCount(nextAttempts);
+            String reason = "INVALID_OTP";
             if (nextAttempts >= policy.otpMaxAttempts()) {
                 challenge.setUsedAt(now);
-                recoveryChallengeRepository.save(challenge);
-                authAuditLogger.log(
-                        user.getTenantId(),
-                        user.getUserId(),
-                        user.getUserId(),
-                        "PASSWORD_RECOVERY_RESET",
-                        SOURCE_SERVICE,
-                        AuditResult.FAILED,
-                        Map.of("reason", "OTP_MAX_ATTEMPTS", "attemptCount", nextAttempts)
-                );
-                throw AuthException.badRequest(
-                        "OTP_MAX_ATTEMPTS",
-                        "Bạn đã nhập sai mã OTP quá số lần quy định. Vui lòng yêu cầu mã mới."
-                );
+                reason = "OTP_MAX_ATTEMPTS";
             }
-
-            recoveryChallengeRepository.save(challenge);
+            recoveryChallengeRepository.saveAndFlush(challenge);
             authAuditLogger.log(
                     user.getTenantId(),
                     user.getUserId(),
@@ -273,13 +286,9 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                     "PASSWORD_RECOVERY_RESET",
                     SOURCE_SERVICE,
                     AuditResult.FAILED,
-                    Map.of("reason", "INVALID_OTP", "attemptCount", nextAttempts)
+                    Map.of("reason", reason, "attemptCount", nextAttempts)
             );
-            throw AuthException.badRequest(
-                    "INVALID_OTP",
-                    "Mã OTP không chính xác.",
-                    Map.of("otp", "Mã OTP không chính xác.")
-            );
+            throw invalidOrExpiredOtp();
         }
 
         PasswordPolicyValidator.requireValidPassword(newPassword, policy);
@@ -291,8 +300,23 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                 "PASSWORD_RECOVERY_RESET"
         );
 
-        challenge.setUsedAt(now);
-        recoveryChallengeRepository.save(challenge);
+        int consumed = recoveryChallengeRepository.consumeChallengeIfActive(
+                challenge.getChallengeId(),
+                now,
+                policy.otpMaxAttempts()
+        );
+        if (consumed == 0) {
+            authAuditLogger.log(
+                    user.getTenantId(),
+                    user.getUserId(),
+                    user.getUserId(),
+                    "PASSWORD_RECOVERY_RESET",
+                    SOURCE_SERVICE,
+                    AuditResult.FAILED,
+                    Map.of("reason", "OTP_CONCURRENT_REPLAY")
+            );
+            throw invalidOrExpiredOtp();
+        }
 
         UserEntity savedUser = passwordCredentialSupport.applyPasswordUpdate(
                 user,
@@ -315,6 +339,16 @@ public class PasswordRecoveryService implements PasswordRecoveryUseCase {
                         "authVersion", savedUser.getAuthVersion()
                 )
         );
+    }
+
+    private boolean isWithinResendCooldown(List<RecoveryChallengeEntity> priorUnused, Instant now) {
+        Instant cooldownCutoff = now.minusSeconds(resendCooldownSeconds);
+        return priorUnused.stream()
+                .anyMatch(challenge -> challenge.getCreatedAt() != null && challenge.getCreatedAt().isAfter(cooldownCutoff));
+    }
+
+    private static AuthException invalidOrExpiredOtp() {
+        return AuthException.badRequest("INVALID_OR_EXPIRED_OTP", INVALID_OTP_MESSAGE);
     }
 
     private boolean isOwnerEligibleForRecovery(UserEntity user, Instant now) {
