@@ -43,6 +43,32 @@ public class AuthAuditPersistenceAdapter implements AuthAuditLogger {
             AuditResult result,
             Map<String, Object> details
     ) {
+        persistAuditEntry(tenantId, actorUserId, targetUserId, action, sourceService, result, details);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void logWithinTransaction(
+            UUID tenantId,
+            UUID actorUserId,
+            UUID targetUserId,
+            String action,
+            String sourceService,
+            AuditResult result,
+            Map<String, Object> details
+    ) {
+        persistAuditEntry(tenantId, actorUserId, targetUserId, action, sourceService, result, details);
+    }
+
+    private void persistAuditEntry(
+            UUID tenantId,
+            UUID actorUserId,
+            UUID targetUserId,
+            String action,
+            String sourceService,
+            AuditResult result,
+            Map<String, Object> details
+    ) {
         AuthAuditLogEntity entity = new AuthAuditLogEntity();
         entity.setTenantId(tenantId);
         entity.setActorUserId(actorUserId);

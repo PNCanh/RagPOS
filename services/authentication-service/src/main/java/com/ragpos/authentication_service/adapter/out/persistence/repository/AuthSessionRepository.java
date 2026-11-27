@@ -14,6 +14,21 @@ public interface AuthSessionRepository extends JpaRepository<AuthSessionEntity, 
 
     Optional<AuthSessionEntity> findByRefreshTokenHash(String refreshTokenHash);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE AuthSessionEntity s
+               SET s.revokedAt = :revokedAt,
+                   s.revokeReason = :reason,
+                   s.lastUsedAt = :revokedAt
+             WHERE s.sessionId = :sessionId
+               AND s.revokedAt IS NULL
+            """)
+    int revokeIfActive(
+            @Param("sessionId") UUID sessionId,
+            @Param("revokedAt") Instant revokedAt,
+            @Param("reason") String reason
+    );
+
     @Modifying
     @Query("""
             UPDATE AuthSessionEntity s

@@ -63,4 +63,8 @@ public class AuthException extends RuntimeException {
     public static AuthException conflict(String errorCode, String message) {
         return new AuthException(errorCode, 409, message);
     }
+
+    public static AuthException conflict(String errorCode, String message, Map<String, String> fieldErrors) {
+        return new AuthException(errorCode, 409, message, fieldErrors);
+    }
 }

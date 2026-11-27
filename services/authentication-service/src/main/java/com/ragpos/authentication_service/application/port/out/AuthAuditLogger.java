@@ -19,4 +19,14 @@ public interface AuthAuditLogger {
             AuditResult result,
             Map<String, Object> details
     );
+
+    void logWithinTransaction(
+            UUID tenantId,
+            UUID actorUserId,
+            UUID targetUserId,
+            String action,
+            String sourceService,
+            AuditResult result,
+            Map<String, Object> details
+    );
 }
