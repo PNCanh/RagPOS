@@ -10,6 +10,8 @@ import {
   PageHeading,
   SearchInput,
   StatCard,
+  StatusBadge,
+  Table,
 } from "@/components/ui";
 import { useDemo } from "@/features/demo/provider";
 import { downloadExcel, formatMoney, normalizeText } from "@/lib/format";
@@ -191,8 +193,7 @@ export function InventoryScreen() {
             {exporting ? "Đang xuất…" : "Xuất Excel"}
           </Button>
         </div>
-        <div className="table-scroll">
-          <table>
+        <Table zebra>
             <thead>
               <tr>
                 <th>Mã SKU</th>
@@ -220,21 +221,7 @@ export function InventoryScreen() {
                   <td>{product.reserved}</td>
                   <td>{product.stock - product.reserved}</td>
                   <td>
-                    <Badge
-                      tone={
-                        productStatus(product) === "empty"
-                          ? "red"
-                          : productStatus(product) === "low"
-                            ? "amber"
-                            : "green"
-                      }
-                    >
-                      {productStatus(product) === "empty"
-                        ? "Hết hàng"
-                        : productStatus(product) === "low"
-                          ? "Sắp hết hàng"
-                          : "Còn hàng"}
-                    </Badge>
+                    <StatusBadge status={productStatus(product)} />
                   </td>
                   <td>
                     <div className="table-actions">
@@ -251,8 +238,7 @@ export function InventoryScreen() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </Table>
         {!rows.length && <EmptyState />}
         <div className="pagination">
           <span>

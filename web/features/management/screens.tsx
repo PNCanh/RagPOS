@@ -9,6 +9,7 @@ import {
   Modal,
   PageHeading,
   SearchInput,
+  StatusBadge,
 } from "@/components/ui";
 import { useDemo } from "@/features/demo/provider";
 import { ROLE_LABELS } from "@/features/demo/data";
@@ -458,21 +459,7 @@ export function AdminScreen() {
                   <td>{item.owner}</td>
                   <td>{formatDate(item.joined)}</td>
                   <td>
-                    <Badge
-                      tone={
-                        item.status === "pending"
-                          ? "amber"
-                          : item.status === "locked"
-                            ? "red"
-                            : "green"
-                      }
-                    >
-                      {item.status === "pending"
-                        ? "Chờ phê duyệt"
-                        : item.status === "locked"
-                          ? "Bị khóa"
-                          : "Hoạt động"}
-                    </Badge>
+                    <StatusBadge status={item.status} />
                   </td>
                   <td>
                     <div className="table-actions">
