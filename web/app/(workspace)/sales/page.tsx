@@ -3,7 +3,7 @@ import { Access } from "@/components/access";
 export const metadata = { title: "Bán lẻ" };
 export default function Page() {
   return (
-    <Access roles={["owner", "manager", "cashier"]}>
+    <Access permissions={["sales.order.create", "sales.order.read.all"]}>
       <SalesScreen />
     </Access>
   );

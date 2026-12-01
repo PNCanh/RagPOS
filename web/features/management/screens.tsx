@@ -12,6 +12,8 @@ import {
 } from "@/components/ui";
 import { useDemo } from "@/features/demo/provider";
 import { ROLE_LABELS } from "@/features/demo/data";
+import { useSession } from "@/features/session/provider";
+import { ROLE_LABELS as AUTH_ROLE_LABELS } from "@/types/auth";
 import { formatDate, normalizeText } from "@/lib/format";
 import type { Staff, Tenant } from "@/types/ragpos";
 function PersonnelTabs({ stores = false }: { stores?: boolean }) {
@@ -21,7 +23,7 @@ function PersonnelTabs({ stores = false }: { stores?: boolean }) {
         Danh sách nhân viên
       </Link>
       <Link className={stores ? "selected" : ""} href="/stores">
-        Danh sách chi nhánh
+        Hộ kinh doanh
       </Link>
     </div>
   );
@@ -296,59 +298,65 @@ export function StaffScreen({
     </>
   );
 }
+const TENANT_STATUS: Record<string, { label: string; tone: "green" | "amber" | "red" | "gray" }> = {
+  ACTIVE: { label: "Đang hoạt động", tone: "green" },
+  PENDING: { label: "Chờ Admin phê duyệt", tone: "amber" },
+  LOCKED: { label: "Bị khóa", tone: "red" },
+  EXPIRED: { label: "Hết hạn dịch vụ", tone: "gray" },
+};
+
+/** Read-only profile of the signed-in user's hộ kinh doanh (MVP has no branches, SRS 2.4.2). */
 export function StoresScreen() {
-  const { stores } = useDemo();
-  const [search, setSearch] = useState("");
-  const matches = stores.filter((store) =>
-    normalizeText(`${store.name} ${store.address}`).includes(
-      normalizeText(search),
-    ),
-  );
+  const { user } = useSession();
+  const tenant = user?.tenant;
+  const status = tenant ? TENANT_STATUS[tenant.status] : undefined;
   return (
     <>
       <PageHeading
-        title="Danh sách chi nhánh"
-        description="Thông tin các cửa hàng thuộc hộ kinh doanh."
+        title="Thông tin hộ kinh doanh"
+        description="Thông tin đăng ký và trạng thái hoạt động của hộ kinh doanh."
       />
       <PersonnelTabs stores />
-      <section className="panel">
-        <div className="panel-toolbar">
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder="Tìm tên hoặc địa chỉ chi nhánh..."
-          />
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Chi nhánh</th>
-                <th>Địa chỉ</th>
-                <th>Số điện thoại</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((store) => (
-                <tr key={store.id}>
-                  <td>
-                    <strong>{store.name}</strong>
-                  </td>
-                  <td>{store.address}</td>
-                  <td>{store.phone}</td>
-                  <td>
-                    <Badge tone={store.active ? "green" : "gray"}>
-                      {store.active ? "Hoạt động" : "Ngừng hoạt động"}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!matches.length && <EmptyState />}
-        <div className="pagination">Hiển thị {matches.length} chi nhánh</div>
+      <section className="panel panel-body stack" style={{ maxWidth: 720 }}>
+        {tenant ? (
+          <dl className="detail-grid">
+            <div>
+              <dt>Tên hộ kinh doanh</dt>
+              <dd>
+                <strong>{tenant.businessName}</strong>
+              </dd>
+            </div>
+            <div>
+              <dt>Mã số thuế</dt>
+              <dd>{tenant.taxCode}</dd>
+            </div>
+            <div>
+              <dt>Số điện thoại</dt>
+              <dd>{tenant.phone}</dd>
+            </div>
+            <div>
+              <dt>Địa chỉ</dt>
+              <dd>{tenant.address}</dd>
+            </div>
+            <div>
+              <dt>Múi giờ · Tiền tệ</dt>
+              <dd>
+                {tenant.timeZone} · {tenant.currency}
+              </dd>
+            </div>
+            <div>
+              <dt>Trạng thái</dt>
+              <dd>
+                <Badge tone={status?.tone ?? "gray"}>{status?.label ?? tenant.status}</Badge>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <EmptyState text="Tài khoản này không thuộc hộ kinh doanh nào." />
+        )}
+        <p className="subtle">
+          Thay đổi thông tin đăng ký cần Admin hệ thống xác nhận. MVP chưa hỗ trợ nhiều chi nhánh.
+        </p>
       </section>
     </>
   );
@@ -587,7 +595,9 @@ export function AdminScreen() {
   );
 }
 export function AccountScreen() {
-  const { role, stores, storeId } = useDemo();
+  const { user, hasPermission } = useSession();
+  if (!user) return null;
+  const canUsePin = user.role === "MANAGER" || user.role === "SALES_STAFF" || user.role === "WAREHOUSE_STAFF";
   return (
     <>
       <PageHeading
@@ -597,40 +607,48 @@ export function AccountScreen() {
       <section className="panel panel-body stack" style={{ maxWidth: 700 }}>
         <dl className="detail-grid">
           <div>
-            <dt>Vai trò đang xem</dt>
-            <dd>{ROLE_LABELS[role]}</dd>
+            <dt>Họ và tên</dt>
+            <dd>{user.fullName}</dd>
+          </div>
+          <div>
+            <dt>Vai trò</dt>
+            <dd>{AUTH_ROLE_LABELS[user.role]}</dd>
+          </div>
+          <div>
+            <dt>Email</dt>
+            <dd>{user.email ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Số điện thoại</dt>
+            <dd>{user.phone ?? "—"}</dd>
           </div>
           <div>
             <dt>Hộ kinh doanh</dt>
-            <dd>RagPOS Demo</dd>
+            <dd>{user.tenant?.businessName ?? "Toàn hệ thống"}</dd>
           </div>
           <div>
-            <dt>Chi nhánh</dt>
+            <dt>Thiết lập bắt buộc</dt>
             <dd>
-              {stores.find((item) => item.id === storeId)?.name ??
-                "Tất cả cửa hàng"}
-            </dd>
-          </div>
-          <div>
-            <dt>Trạng thái</dt>
-            <dd>
-              <Badge>Hoạt động</Badge>
+              {user.mustChangePassword ? (
+                <Badge tone="amber">Cần đổi mật khẩu</Badge>
+              ) : user.mustSetupPin ? (
+                <Badge tone="amber">Cần thiết lập PIN</Badge>
+              ) : (
+                <Badge>Hoàn tất</Badge>
+              )}
             </dd>
           </div>
         </dl>
         <div className="row wrap">
-          <Link
-            className="button button-primary"
-            href="/account/change-password"
-          >
+          <Link className="button button-primary" href="/account/change-password">
             Đổi mật khẩu
           </Link>
-          {role !== "owner" && role !== "admin" && (
+          {canUsePin && (
             <Link className="button button-secondary" href="/setup-pin">
               Thiết lập PIN
             </Link>
           )}
-          {(role === "owner" || role === "manager") && (
+          {hasPermission("staff.support") && (
             <Link className="button button-secondary" href="/staff/support">
               Hỗ trợ tài khoản nhân viên
             </Link>
