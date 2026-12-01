@@ -5,17 +5,10 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.vectorstore.neo4j.autoconfigure.Neo4jVectorStoreAutoConfiguration
-  neo4j:
-    uri: ${SPRING_NEO4J_URI}
-    authentication:
-      username: ${SPRING_NEO4J_AUTHENTICATION_USERNAME}
-      password: ${SPRING_NEO4J_AUTHENTICATION_PASSWORD}
-  data:
-    neo4j:
-      database: ${SPRING_NEO4J_DATABASE:neo4j}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
 server:
   port: ${SERVER_PORT:8084}
 management:
@@ -29,4 +22,9 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,neo4j
+          include: readinessState,db
+ragpos:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    jwt-issuer: ${JWT_ISSUER:ragpos-auth}
+    internal-secret: ${INTERNAL_AUTH_SECRET}

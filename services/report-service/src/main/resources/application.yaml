@@ -5,6 +5,10 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
 server:
   port: ${SERVER_PORT:8085}
 management:
@@ -19,3 +23,8 @@ management:
       group:
         readiness:
           include: readinessState,db
+ragpos:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    jwt-issuer: ${JWT_ISSUER:ragpos-auth}
+    internal-secret: ${INTERNAL_AUTH_SECRET}

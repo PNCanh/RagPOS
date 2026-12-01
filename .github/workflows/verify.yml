@@ -18,18 +18,20 @@ jobs:
       PAYMENT_DB_PASSWORD: ci-only-payment-password-32-chars
       REPORT_DB_PASSWORD: ci-only-report-password-32-characters
       KNOWLEDGE_DB_PASSWORD: ci-only-knowledge-password-32-chars
-      NEO4J_PASSWORD: ci-only-neo4j-password-32-characters
       JWT_SECRET: ci-only-jwt-secret-not-used-for-authentication
+      INTERNAL_AUTH_SECRET: ci-only-internal-secret-not-used-anywhere
     steps:
       - uses: actions/checkout@v4
       - name: Initialize a fresh PostgreSQL only
         run: docker compose --env-file .env.example -f compose.local.yaml up -d --wait --wait-timeout 180 postgres
-      - name: Verify Word schema and constraints
+      - name: Verify schema and constraints
         run: |
           docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
           docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/smoke.psql
-      - name: Verify repeated bootstrap
-        run: docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/bootstrap.psql
+      - name: Verify repeated bootstrap and migrations
+        run: |
+          docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/bootstrap.psql
+          docker compose --env-file .env.example -f compose.local.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-ragpos.sh
       - name: Show logs on failure
         if: failure()
         run: docker compose --env-file .env.example -f compose.local.yaml logs postgres
@@ -41,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api-gateway, authentication-service, inventory-service, order-service, rag-service, report-service]
+        service: [api-gateway, authentication-service, product-service, customer-service, inventory-service, order-service, payment-service, report-service, rag-service]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -52,8 +54,24 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Install shared library
+        run: bash ../ragpos-common/mvnw -B -ntp -f ../ragpos-common/pom.xml install -DskipTests
       - name: Build and test service
-        run: bash ./mvnw -B verify
+        run: bash ./mvnw -B -ntp verify
+  common:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ragpos-common
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test shared library
+        run: bash ./mvnw -B -ntp verify
   frontend:
     runs-on: ubuntu-latest
     defaults:
