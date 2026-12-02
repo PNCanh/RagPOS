@@ -5,6 +5,7 @@ import type {
   MovementType,
   PageResult,
   ReservationHistory,
+  StockMovementResult,
   StockTransaction,
 } from "@/types/inventory";
 
@@ -32,6 +33,11 @@ export const inventoryApi = {
     page?: number;
     size?: number;
   }) => api.get<PageResult<StockTransaction>>(`/api/inventory/transactions${query(params)}`),
+  /** `idempotencyKey` must stay the same when the same movement is retried. */
+  stockIn: (body: { productId: string; quantity: number; reason?: string }, idempotencyKey: string) =>
+    api.post<StockMovementResult>("/api/inventory/stock-in", body, { idempotencyKey }),
+  stockOut: (body: { productId: string; quantity: number; reason: string }, idempotencyKey: string) =>
+    api.post<StockMovementResult>("/api/inventory/stock-out", body, { idempotencyKey }),
   reservationHistory: (params: { productId?: string; from?: string; to?: string; page?: number; size?: number }) =>
     api.get<PageResult<ReservationHistory>>(`/api/inventory/reservations/history${query(params)}`),
 };
