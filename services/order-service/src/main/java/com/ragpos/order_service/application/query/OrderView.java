@@ -19,6 +19,8 @@ public record OrderView(
         String currency,
         UUID paymentId,
         UUID reservationId,
+        /** When the stock hold lapses; only while AWAITING_PAYMENT. */
+        Instant reservationExpiresAt,
         Instant confirmedAt,
         Instant paidAt,
         Instant completedAt,

@@ -17,6 +17,7 @@ import com.ragpos.order_service.application.port.out.CustomerPort;
 import com.ragpos.order_service.application.port.out.ProductPort;
 import com.ragpos.order_service.application.port.out.ProductPort.ProductSnapshot;
 import com.ragpos.order_service.application.query.OrderView;
+import com.ragpos.order_service.application.query.OrderViewAssembler;
 import com.ragpos.order_service.application.query.PageResult;
 import com.ragpos.order_service.domain.model.DiscountType;
 import com.ragpos.order_service.domain.model.OrderStatus;
@@ -50,10 +51,11 @@ public class OrderDraftService implements OrderDraftUseCase {
     private final ProductPort products;
     private final CustomerPort customers;
     private final IdempotencyService idempotency;
+    private final OrderViewAssembler views;
 
     public OrderDraftService(OrderRepository orders, OrderItemRepository items, OrderHistoryRepository history,
                              DiscountPolicyRepository policies, ProductPort products, CustomerPort customers,
-                             IdempotencyService idempotency) {
+                             IdempotencyService idempotency, OrderViewAssembler views) {
         this.orders = orders;
         this.items = items;
         this.history = history;
@@ -61,6 +63,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         this.products = products;
         this.customers = customers;
         this.idempotency = idempotency;
+        this.views = views;
     }
 
     public record CreatedOrder(UUID orderId) {
@@ -91,7 +94,7 @@ public class OrderDraftService implements OrderDraftUseCase {
     @Transactional(readOnly = true)
     public OrderView getOrder(AuthenticatedPrincipal actor, UUID orderId) {
         OrderEntity order = requireVisible(actor, orderId);
-        return toView(order, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(order.getTenantId(), orderId));
+        return views.view(order, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(order.getTenantId(), orderId));
     }
 
     @Override
@@ -103,7 +106,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         var result = actor.hasPermission(PERMISSION_READ_ALL)
                 ? orders.findByTenantIdAndStatus(tenantId, filter, pageable)
                 : orders.findByTenantIdAndCreatedByAndStatus(tenantId, actor.userId(), filter, pageable);
-        return PageResult.from(result, o -> toView(o, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(tenantId, o.getOrderId())));
+        return PageResult.from(result, o -> views.view(o, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(tenantId, o.getOrderId())));
     }
 
     @Override
@@ -143,7 +146,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         orders.saveAndFlush(order);
         history.save(OrderHistoryEntity.of(order, "ITEM_ADDED", order.getStatus(), actor.userId(),
                 Map.of("productId", productId.toString(), "quantity", qty.toPlainString())));
-        return toView(order, lines);
+        return views.view(order, lines);
     }
 
     @Override
@@ -159,7 +162,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         orders.saveAndFlush(order);
         history.save(OrderHistoryEntity.of(order, "ITEM_UPDATED", order.getStatus(), actor.userId(),
                 Map.of("orderItemId", orderItemId.toString(), "quantity", line.getQuantity().toPlainString())));
-        return toView(order, lines);
+        return views.view(order, lines);
     }
 
     @Override
@@ -176,7 +179,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         orders.saveAndFlush(order);
         history.save(OrderHistoryEntity.of(order, "ITEM_REMOVED", order.getStatus(), actor.userId(),
                 Map.of("orderItemId", orderItemId.toString())));
-        return toView(order, lines);
+        return views.view(order, lines);
     }
 
     @Override
@@ -210,7 +213,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         details.put("value", value.toPlainString());
         details.put("discountAmount", amount.toPlainString());
         history.save(OrderHistoryEntity.of(order, "DISCOUNT_APPLIED", order.getStatus(), actor.userId(), details));
-        return toView(order, lines);
+        return views.view(order, lines);
     }
 
     @Override
@@ -225,7 +228,7 @@ public class OrderDraftService implements OrderDraftUseCase {
         orders.saveAndFlush(order);
         history.save(OrderHistoryEntity.of(order, "CUSTOMER_SET", order.getStatus(), actor.userId(),
                 Map.of("customerId", customerId == null ? "" : customerId.toString())));
-        return toView(order, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(order.getTenantId(), orderId));
+        return views.view(order, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(order.getTenantId(), orderId));
     }
 
     private void enforcePolicy(UUID tenantId, BigDecimal gross, BigDecimal amount) {
@@ -282,16 +285,5 @@ public class OrderDraftService implements OrderDraftUseCase {
         String prefix = "HD-" + LocalDate.now(ORDER_NUMBER_ZONE).format(DAY) + "-";
         long next = orders.countByTenantIdAndOrderNumberStartingWith(tenantId, prefix) + 1;
         return prefix + String.format("%04d", next);
-    }
-
-    static OrderView toView(OrderEntity o, List<OrderItemEntity> lines) {
-        List<OrderView.OrderItemView> views = lines.stream().map(l -> new OrderView.OrderItemView(
-                l.getOrderItemId(), l.getProductId(), l.getSkuSnapshot(), l.getProductNameSnapshot(), l.getUnitSnapshot(),
-                l.getQuantityScaleSnapshot(), l.getQuantity(), l.getUnitPrice(), l.getGrossLineAmount(),
-                l.getLineDiscountAmount(), l.getLineTotalAmount())).toList();
-        return new OrderView(o.getOrderId(), o.getOrderNumber(), o.getStatus(), o.getCustomerId(), o.getCreatedBy(),
-                o.getGrossAmount(), o.getDiscountAmount(), o.getTotalAmount(), o.getCurrency(), o.getPaymentId(),
-                o.getReservationId(), o.getConfirmedAt(), o.getPaidAt(), o.getCompletedAt(), o.getCancelledAt(),
-                o.getCancellationReason(), o.getCreatedAt(), o.getUpdatedAt(), views);
     }
 }

@@ -4,9 +4,11 @@ import com.ragpos.common.security.AuthenticatedPrincipal;
 import com.ragpos.common.security.RequirePermission;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.AddItem;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.ApplyDiscount;
+import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.Confirm;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.SetCustomer;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.UpdateItem;
 import com.ragpos.order_service.application.port.in.OrderDraftUseCase;
+import com.ragpos.order_service.application.port.in.OrderLifecycleUseCase;
 import com.ragpos.order_service.application.query.OrderView;
 import com.ragpos.order_service.application.query.PageResult;
 import com.ragpos.order_service.domain.model.OrderStatus;
@@ -26,15 +28,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** FR-POS01..05: draft orders at the POS. */
+/** FR-POS01..06: draft orders at the POS and the confirm step. */
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
 
     private final OrderDraftUseCase drafts;
+    private final OrderLifecycleUseCase lifecycle;
 
-    public OrderController(OrderDraftUseCase drafts) {
+    public OrderController(OrderDraftUseCase drafts, OrderLifecycleUseCase lifecycle) {
         this.drafts = drafts;
+        this.lifecycle = lifecycle;
     }
 
     @PostMapping
@@ -88,5 +92,20 @@ public class OrderController {
     @RequirePermission("sales.order.create")
     public OrderView customer(AuthenticatedPrincipal principal, @PathVariable UUID orderId, @RequestBody SetCustomer body) {
         return drafts.setCustomer(principal, orderId, body.customerId());
+    }
+
+    /** Holds stock and moves the order to AWAITING_PAYMENT; expectedTotal guards against a stale screen. */
+    @PostMapping("/{orderId}/confirm")
+    @RequirePermission("sales.order.create")
+    public OrderView confirm(AuthenticatedPrincipal principal, @PathVariable UUID orderId,
+                             @RequestBody(required = false) Confirm body) {
+        return lifecycle.confirm(principal, orderId, body == null ? null : body.expectedTotal());
+    }
+
+    /** Back to DRAFT for editing while nothing has been collected; releases the stock hold. */
+    @PostMapping("/{orderId}/reopen")
+    @RequirePermission("sales.order.create")
+    public OrderView reopen(AuthenticatedPrincipal principal, @PathVariable UUID orderId) {
+        return lifecycle.reopen(principal, orderId);
     }
 }
