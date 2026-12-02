@@ -28,3 +28,5 @@ ragpos:
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET}
+  clients:
+    inventory-url: ${INVENTORY_SERVICE_URL:http://inventory-service:8082}
