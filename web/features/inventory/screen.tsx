@@ -1,410 +1,546 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Badge,
   Button,
   EmptyState,
   Field,
-  Icon,
   Modal,
   PageHeading,
   SearchInput,
   StatCard,
 } from "@/components/ui";
-import { useDemo } from "@/features/demo/provider";
-import { downloadExcel, formatMoney, normalizeText } from "@/lib/format";
-import type { Product } from "@/types/ragpos";
+import { useSession } from "@/features/session/provider";
+import { errorMessage } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
+import {
+  MOVEMENT_LABELS,
+  RESERVATION_LABELS,
+  type Balance,
+  type MovementType,
+  type ReservationHistory,
+  type StockTransaction,
+} from "@/types/inventory";
+import { inventoryApi } from "./api";
+
+const PAGE_SIZE = 20;
+
+function shortId(id: string) {
+  return id.slice(0, 8).toUpperCase();
+}
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
+}
+
+function qty(value: number, scale: number) {
+  return new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits: scale }).format(value);
+}
+
+function stockStatus(balance: Balance): { label: string; tone: "green" | "amber" | "red" } {
+  if (balance.availableQuantity <= 0) return { label: "Hết hàng", tone: "red" };
+  if (balance.lowStock) return { label: "Sắp hết hàng", tone: "amber" };
+  return { label: "Còn hàng", tone: "green" };
+}
+
 export function InventoryScreen() {
-  const { products, setProducts, notify, role } = useDemo();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
-  const [dialog, setDialog] = useState<"add" | "edit" | "detail" | null>(null);
-  const [selected, setSelected] = useState<Product | null>(null);
-  const [error, setError] = useState("");
-  const [exporting, setExporting] = useState(false);
-  function productStatus(product: Product) {
-    return product.stock - product.reserved <= 0
-      ? "empty"
-      : product.stock - product.reserved < product.minimum
-        ? "low"
-        : "available";
-  }
-  const matches = products.filter(
-    (product) =>
-      normalizeText(`${product.name} ${product.sku}`).includes(
-        normalizeText(search),
-      ) &&
-      (status === "all" || productStatus(product) === status),
-  );
-  const pages = Math.max(1, Math.ceil(matches.length / 20));
-  const current = Math.min(page, pages);
-  const rows = matches.slice((current - 1) * 20, current * 20);
-  async function exportProducts() {
-    if (exporting || !matches.length) return;
-    setExporting(true);
-    try {
-      await downloadExcel(
-        "danh-sach-san-pham.xlsx",
-        [
-          [
-            "Mã SKU",
-            "Tên sản phẩm",
-            "Tồn kho",
-            "Đang giữ",
-            "Khả dụng",
-            "Giá bán",
-          ],
-          ...matches.map((item) => [
-            item.sku,
-            item.name,
-            item.stock,
-            item.reserved,
-            item.stock - item.reserved,
-            item.price,
-          ]),
-        ],
-        { sheetName: "Danh sach san pham", moneyColumns: [5] },
-      );
-    } catch {
-      notify("Không thể xuất file Excel. Vui lòng thử lại.");
-    } finally {
-      setExporting(false);
-    }
-  }
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const sku = String(data.get("sku")).trim();
-    if (
-      products.some(
-        (product) =>
-          product.id !== selected?.id &&
-          normalizeText(product.sku) === normalizeText(sku),
-      )
-    ) {
-      setError("Mã SKU đã tồn tại.");
-      return;
-    }
-    const item: Product = {
-      id: selected?.id ?? `new-${products.length + 1}`,
-      sku,
-      name: String(data.get("name")).trim(),
-      price: Number(data.get("price")),
-      stock: selected?.stock ?? Number(data.get("stock")),
-      reserved: selected?.reserved ?? 0,
-      minimum: selected?.minimum ?? 10,
-    };
-    if (
-      !item.name ||
-      !item.sku ||
-      !Number.isFinite(item.price) ||
-      item.price < 0 ||
-      !Number.isFinite(item.stock) ||
-      item.stock < 0
-    ) {
-      setError("Vui lòng kiểm tra tên, mã SKU, giá và tồn kho.");
-      return;
-    }
-    setProducts((items) =>
-      selected
-        ? items.map((product) => (product.id === selected.id ? item : product))
-        : [...items, item],
-    );
-    setDialog(null);
-    notify("Đã cập nhật sản phẩm trong dữ liệu mẫu.");
-  }
-  function open(mode: "add" | "edit" | "detail", item: Product | null = null) {
-    setSelected(item);
-    setError("");
-    setDialog(mode);
-  }
+  const [tab, setTab] = useState<"balances" | "history">("balances");
   return (
     <>
       <PageHeading
         title="Quản lý kho"
-        description="Theo dõi tồn kho và trạng thái của từng sản phẩm."
-        actions={
-          <Button onClick={() => open("add")}>
-            <Icon name="plus" size={16} />
-            Thêm sản phẩm
-          </Button>
-        }
+        description="Tồn thực tế (S), lượng đang giữ cho đơn (R) và khả dụng A = S − R của từng sản phẩm."
       />
+      <div className="tabs">
+        <button className={tab === "balances" ? "selected" : ""} onClick={() => setTab("balances")}>
+          Tồn kho
+        </button>
+        <button className={tab === "history" ? "selected" : ""} onClick={() => setTab("history")}>
+          Lịch sử kho
+        </button>
+      </div>
+      {tab === "balances" ? <BalancesTab /> : <HistoryTab />}
+    </>
+  );
+}
+
+function BalancesTab() {
+  const { notify, hasPermission } = useSession();
+  const canSetThreshold = hasPermission("inventory.threshold.manage");
+  const [summary, setSummary] = useState<{ productCount: number; reservedTotal: number; lowStockCount: number } | null>(null);
+  const [rows, setRows] = useState<Balance[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [lowOnly, setLowOnly] = useState(false);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<Balance | null>(null);
+  const [editing, setEditing] = useState<Balance | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    setReloadKey((key) => key + 1);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([inventoryApi.summary(), inventoryApi.balances({ page, size: PAGE_SIZE, lowStock: lowOnly })])
+      .then(([sum, pageResult]) => {
+        if (cancelled) return;
+        setSummary(sum);
+        setRows(pageResult.items);
+        setTotal(pageResult.totalItems);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, lowOnly, reloadKey]);
+
+  const visible = search
+    ? rows.filter((row) => row.productId.toLowerCase().includes(search.toLowerCase()))
+    : rows;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <>
       <div className="stat-grid">
         <StatCard
-          label="Sản phẩm đang quản lý"
-          value={String(products.length)}
-          note="Danh mục sản phẩm hiện tại"
+          label="Sản phẩm đang theo dõi"
+          value={summary ? formatNumber(summary.productCount) : "—"}
+          note="Có số dư tồn kho trong hộ kinh doanh"
           icon="box"
         />
         <StatCard
           label="Số lượng đang giữ"
-          value={String(products.reduce((sum, item) => sum + item.reserved, 0))}
-          note="Số lượng trong đơn chưa hoàn tất"
+          value={summary ? formatNumber(summary.reservedTotal) : "—"}
+          note="Trong các đơn chưa hoàn tất"
           icon="cart"
         />
         <StatCard
-          label="Cảnh báo tồn kho"
-          value={String(
-            products.filter((item) => productStatus(item) !== "available")
-              .length,
-          )}
-          note="Dựa trên tồn khả dụng và ngưỡng"
+          label="Sắp hết hàng"
+          value={summary ? formatNumber(summary.lowStockCount) : "—"}
+          note="Khả dụng thấp hơn mức tồn tối thiểu"
           icon="bell"
         />
       </div>
       <section className="panel">
         <div className="panel-heading">
-          <h2>Danh sách sản phẩm</h2>
-          <span className="subtle">{matches.length} sản phẩm</span>
+          <h2>Số dư tồn kho</h2>
+          <span className="subtle">{formatNumber(total)} sản phẩm</span>
         </div>
         <div className="panel-toolbar">
-          <SearchInput
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setPage(1);
-            }}
-            placeholder="Tìm tên sản phẩm, mã SKU..."
-          />
+          <SearchInput value={search} onChange={setSearch} placeholder="Lọc theo mã sản phẩm trong trang..." />
           <select
-            aria-label="Trạng thái tồn kho"
-            value={status}
+            aria-label="Lọc tồn kho"
+            value={lowOnly ? "low" : "all"}
             onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
+              setLowOnly(e.target.value === "low");
+              setPage(0);
+              setLoading(true);
             }}
           >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="available">Còn hàng</option>
+            <option value="all">Tất cả sản phẩm</option>
             <option value="low">Sắp hết hàng</option>
-            <option value="empty">Hết hàng</option>
           </select>
-          <Button
-            variant="secondary"
-            onClick={exportProducts}
-            disabled={exporting || !matches.length}
-            aria-busy={exporting}
-          >
-            <Icon name="download" size={16} />
-            {exporting ? "Đang xuất…" : "Xuất Excel"}
+          <Button variant="secondary" onClick={load} disabled={loading}>
+            Tải lại
           </Button>
         </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Mã SKU</th>
-                <th>Tên SP</th>
-                <th>Tồn kho</th>
-                <th>Đang giữ</th>
-                <th>Khả dụng</th>
+                <th>Mã sản phẩm</th>
+                <th>Đơn vị</th>
+                <th>Tồn (S)</th>
+                <th>Đang giữ (R)</th>
+                <th>Khả dụng (A)</th>
+                <th>Tối thiểu</th>
                 <th>Trạng thái</th>
                 <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((product) => (
-                <tr key={product.id}>
-                  <td>{product.sku}</td>
-                  <td>
-                    <button
-                      className="text-link"
-                      onClick={() => open("detail", product)}
-                    >
-                      {product.name}
-                    </button>
-                  </td>
-                  <td>{product.stock}</td>
-                  <td>{product.reserved}</td>
-                  <td>{product.stock - product.reserved}</td>
-                  <td>
-                    <Badge
-                      tone={
-                        productStatus(product) === "empty"
-                          ? "red"
-                          : productStatus(product) === "low"
-                            ? "amber"
-                            : "green"
-                      }
-                    >
-                      {productStatus(product) === "empty"
-                        ? "Hết hàng"
-                        : productStatus(product) === "low"
-                          ? "Sắp hết hàng"
-                          : "Còn hàng"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <div className="table-actions">
-                      <button onClick={() => open("detail", product)}>
-                        Chi tiết
+              {visible.map((row) => {
+                const status = stockStatus(row);
+                return (
+                  <tr key={row.productId}>
+                    <td>
+                      <button className="text-link" onClick={() => setSelected(row)} title={row.productId}>
+                        {shortId(row.productId)}
                       </button>
-                      {role !== "stock" && (
-                        <button onClick={() => open("edit", product)}>
-                          Sửa
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>{row.unitCode}</td>
+                    <td>{qty(row.onHandQuantity, row.quantityScale)}</td>
+                    <td>{qty(row.reservedQuantity, row.quantityScale)}</td>
+                    <td>
+                      <strong>{qty(row.availableQuantity, row.quantityScale)}</strong>
+                    </td>
+                    <td>{row.minimumQuantity === null ? <span className="muted">Chưa đặt</span> : qty(row.minimumQuantity, row.quantityScale)}</td>
+                    <td>
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                    </td>
+                    <td>
+                      <div className="table-actions">
+                        <button onClick={() => setSelected(row)}>Chi tiết</button>
+                        {canSetThreshold && <button onClick={() => setEditing(row)}>Ngưỡng</button>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        {!rows.length && <EmptyState />}
+        {!loading && !visible.length && (
+          <EmptyState text={lowOnly ? "Không có sản phẩm nào sắp hết hàng." : "Chưa có số dư tồn kho. Tạo sản phẩm để bắt đầu theo dõi."} />
+        )}
         <div className="pagination">
           <span>
-            20 sản phẩm/trang · Hiển thị{" "}
-            {matches.length ? (current - 1) * 20 + 1 : 0}–
-            {Math.min(current * 20, matches.length)} trong {matches.length} sản
-            phẩm
+            {PAGE_SIZE} sản phẩm/trang · Trang {page + 1} / {pages}
           </span>
           <div className="row">
-            <Button
-              variant="ghost"
-              disabled={current <= 1}
-              onClick={() => setPage(current - 1)}
-            >
+            <Button variant="ghost" disabled={page <= 0} onClick={() => setPage(page - 1)}>
               Trước
             </Button>
-            <span>
-              {current} / {pages}
-            </span>
-            <Button
-              variant="ghost"
-              disabled={current >= pages}
-              onClick={() => setPage(current + 1)}
-            >
+            <Button variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
               Sau
             </Button>
           </div>
         </div>
       </section>
       <p className="subtle">
-        Đang giữ: số lượng trong đơn chưa hoàn tất. Khả dụng = tồn kho − đang
-        giữ.
+        Tên và SKU sản phẩm sẽ hiển thị khi danh mục sản phẩm được nối (Product Service). Mức tồn tối thiểu bằng 0 hoặc chưa đặt không tạo cảnh báo.
       </p>
-      {dialog && (
-        <Modal
-          drawer
-          title={
-            dialog === "detail"
-              ? "Chi tiết sản phẩm"
-              : dialog === "edit"
-                ? "Sửa sản phẩm"
-                : "Thêm sản phẩm"
-          }
-          onClose={() => setDialog(null)}
-        >
-          {dialog === "detail" && selected ? (
-            <>
-              <p className="muted">
-                {selected.sku} · {selected.name}
-              </p>
-              <dl className="detail-grid">
-                <div>
-                  <dt>Mã SKU</dt>
-                  <dd>{selected.sku}</dd>
-                </div>
-                <div>
-                  <dt>Tên sản phẩm</dt>
-                  <dd>{selected.name}</dd>
-                </div>
-                <div>
-                  <dt>Số lượng tồn kho</dt>
-                  <dd>{selected.stock}</dd>
-                </div>
-                <div>
-                  <dt>Giá bán</dt>
-                  <dd>{formatMoney(selected.price)}</dd>
-                </div>
-                <div>
-                  <dt>Đang giữ</dt>
-                  <dd>{selected.reserved}</dd>
-                </div>
-                <div>
-                  <dt>Tồn khả dụng</dt>
-                  <dd>{selected.stock - selected.reserved}</dd>
-                </div>
-              </dl>
-              <h3>Lịch sử bán/nhập gần đây</h3>
-              <div className="history-entry">
-                <div className="row between">
-                  <strong>12/10/2026 09:15</strong>
-                  <Badge>Nhập hàng</Badge>
-                </div>
-                <p className="muted">Số lượng: +50 · Chứng từ: NH-2026-1012</p>
-              </div>
-              <div className="history-entry">
-                <div className="row between">
-                  <strong>11/10/2026 18:40</strong>
-                  <Badge tone="gray">Bán hàng</Badge>
-                </div>
-                <p className="muted">Số lượng: −12 · Chứng từ: HD-2026-1011</p>
-              </div>
-              <p className="form-note">
-                Lịch sử trên là ví dụ giao diện, chưa lấy từ Inventory Service.
-              </p>
-            </>
-          ) : (
-            <form className="stack" onSubmit={save}>
-              <p className="muted">Nhập thông tin cơ bản cho sản phẩm.</p>
-              <Field
-                label="Tên sản phẩm"
-                name="name"
-                defaultValue={selected?.name}
-                placeholder="Nhập tên sản phẩm..."
-                required
-              />
-              <Field
-                label="Mã SKU"
-                name="sku"
-                defaultValue={selected?.sku}
-                placeholder="Nhập mã SKU..."
-                required
-              />
-              <Field
-                label="Giá bán"
-                name="price"
-                type="number"
-                min="0"
-                step="1000"
-                defaultValue={selected?.price}
-                placeholder="Nhập giá bán..."
-                required
-              />
-              {!selected && (
-                <Field
-                  label="Tồn kho ban đầu"
-                  name="stock"
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder="Nhập số lượng..."
-                  required
-                />
-              )}
-              {error && (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="form-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setDialog(null)}
-                >
-                  Hủy
-                </Button>
-                <Button>Lưu</Button>
-              </div>
-            </form>
-          )}
-        </Modal>
+      {selected && <BalanceDetail balance={selected} onClose={() => setSelected(null)} />}
+      {editing && (
+        <ThresholdDialog
+          balance={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(updated) => {
+            setRows((items) => items.map((item) => (item.productId === updated.productId ? updated : item)));
+            setEditing(null);
+            notify("Đã cập nhật mức tồn tối thiểu.");
+            load();
+          }}
+        />
       )}
     </>
+  );
+}
+
+function ThresholdDialog({
+  balance,
+  onClose,
+  onSaved,
+}: {
+  balance: Balance;
+  onClose: () => void;
+  onSaved: (updated: Balance) => void;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const raw = String(new FormData(event.currentTarget).get("minimum") ?? "").trim();
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await inventoryApi.setMinimum(balance.productId, raw === "" ? null : Number(raw));
+      onSaved(updated);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Mức tồn tối thiểu" onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted">
+          Sản phẩm {shortId(balance.productId)} · khả dụng hiện tại {qty(balance.availableQuantity, balance.quantityScale)} {balance.unitCode}
+        </p>
+        <Field
+          label="Ngưỡng cảnh báo (để trống để bỏ ngưỡng)"
+          name="minimum"
+          type="number"
+          min="0"
+          step={balance.quantityScale > 0 ? String(1 / 10 ** balance.quantityScale) : "1"}
+          defaultValue={balance.minimumQuantity ?? ""}
+        />
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button disabled={busy}>{busy ? "Đang lưu…" : "Lưu"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function BalanceDetail({ balance, onClose }: { balance: Balance; onClose: () => void }) {
+  const [history, setHistory] = useState<StockTransaction[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    inventoryApi
+      .transactions({ productId: balance.productId, size: 10 })
+      .then((res) => setHistory(res.items))
+      .catch((err) => setError(errorMessage(err)));
+  }, [balance.productId]);
+  const status = stockStatus(balance);
+  return (
+    <Modal drawer title="Chi tiết tồn kho" onClose={onClose}>
+      <p className="muted">Mã sản phẩm: {balance.productId}</p>
+      <dl className="detail-grid">
+        <div>
+          <dt>Tồn thực tế (S)</dt>
+          <dd>{qty(balance.onHandQuantity, balance.quantityScale)} {balance.unitCode}</dd>
+        </div>
+        <div>
+          <dt>Đang giữ (R)</dt>
+          <dd>{qty(balance.reservedQuantity, balance.quantityScale)} {balance.unitCode}</dd>
+        </div>
+        <div>
+          <dt>Khả dụng (A)</dt>
+          <dd>
+            <strong>{qty(balance.availableQuantity, balance.quantityScale)} {balance.unitCode}</strong>
+          </dd>
+        </div>
+        <div>
+          <dt>Mức tồn tối thiểu</dt>
+          <dd>{balance.minimumQuantity === null ? "Chưa đặt" : qty(balance.minimumQuantity, balance.quantityScale)}</dd>
+        </div>
+        <div>
+          <dt>Trạng thái</dt>
+          <dd>
+            <Badge tone={status.tone}>{status.label}</Badge>
+          </dd>
+        </div>
+        <div>
+          <dt>Cập nhật</dt>
+          <dd>{formatDateTime(balance.updatedAt)}</dd>
+        </div>
+      </dl>
+      <h3>Biến động gần đây</h3>
+      {error && <p className="form-error">{error}</p>}
+      {!history.length && !error && <p className="muted">Chưa có giao dịch kho cho sản phẩm này.</p>}
+      {history.map((item) => (
+        <div className="history-entry" key={item.transactionId}>
+          <div className="row between">
+            <strong>{formatDateTime(item.occurredAt)}</strong>
+            <Badge tone={item.quantityDelta > 0 ? "green" : "gray"}>{MOVEMENT_LABELS[item.movementType]}</Badge>
+          </div>
+          <p className="muted">
+            {item.quantityDelta > 0 ? "+" : ""}
+            {qty(item.quantityDelta, balance.quantityScale)} · S {qty(item.onHandBefore, balance.quantityScale)} → {qty(item.onHandAfter, balance.quantityScale)} · {item.reason}
+          </p>
+        </div>
+      ))}
+    </Modal>
+  );
+}
+
+function HistoryTab() {
+  const [kind, setKind] = useState<"stock" | "reservation">("stock");
+  const [type, setType] = useState<MovementType | "">("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(0);
+  const [stock, setStock] = useState<StockTransaction[]>([]);
+  const [reservations, setReservations] = useState<ReservationHistory[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    const range = {
+      from: from ? new Date(from).toISOString() : undefined,
+      to: to ? new Date(new Date(to).getTime() + 86_400_000).toISOString() : undefined,
+    };
+    const request =
+      kind === "stock"
+        ? inventoryApi.transactions({ type, ...range, page, size: PAGE_SIZE }).then((res) => {
+            if (cancelled) return;
+            setStock(res.items);
+            setTotal(res.totalItems);
+          })
+        : inventoryApi.reservationHistory({ ...range, page, size: PAGE_SIZE }).then((res) => {
+            if (cancelled) return;
+            setReservations(res.items);
+            setTotal(res.totalItems);
+          });
+    request
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, type, from, to, page]);
+
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const count = kind === "stock" ? stock.length : reservations.length;
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>{kind === "stock" ? "Biến động tồn (S)" : "Giữ và giải phóng hàng (R)"}</h2>
+        <span className="subtle">{formatNumber(total)} bản ghi</span>
+      </div>
+      <div className="panel-toolbar">
+        <select
+          aria-label="Loại lịch sử"
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value as "stock" | "reservation");
+            setPage(0);
+          }}
+        >
+          <option value="stock">Nhập / xuất / điều chỉnh</option>
+          <option value="reservation">Giữ hàng theo đơn</option>
+        </select>
+        {kind === "stock" && (
+          <select
+            aria-label="Loại biến động"
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value as MovementType | "");
+              setPage(0);
+            }}
+          >
+            <option value="">Mọi loại</option>
+            {(Object.keys(MOVEMENT_LABELS) as MovementType[]).map((key) => (
+              <option key={key} value={key}>
+                {MOVEMENT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        )}
+        <label className="field">
+          Từ ngày
+          <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} />
+        </label>
+        <label className="field">
+          Đến ngày
+          <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} />
+        </label>
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="table-scroll">
+        {kind === "stock" ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Thời điểm</th>
+                <th>Sản phẩm</th>
+                <th>Loại</th>
+                <th>Thay đổi</th>
+                <th>S trước → sau</th>
+                <th>Người / dịch vụ</th>
+                <th>Lý do</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stock.map((item) => (
+                <tr key={item.transactionId}>
+                  <td>{formatDateTime(item.occurredAt)}</td>
+                  <td title={item.productId}>{shortId(item.productId)}</td>
+                  <td>
+                    <Badge tone={item.quantityDelta > 0 ? "green" : item.movementType === "ADJUSTMENT" ? "amber" : "gray"}>
+                      {MOVEMENT_LABELS[item.movementType]}
+                    </Badge>
+                  </td>
+                  <td>
+                    {item.quantityDelta > 0 ? "+" : ""}
+                    {formatNumber(item.quantityDelta)}
+                  </td>
+                  <td>
+                    {formatNumber(item.onHandBefore)} → {formatNumber(item.onHandAfter)}
+                  </td>
+                  <td>{item.actorUserId ? shortId(item.actorUserId) : (item.sourceService ?? "—")}</td>
+                  <td>{item.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Thời điểm</th>
+                <th>Sản phẩm</th>
+                <th>Thao tác</th>
+                <th>Thay đổi R</th>
+                <th>R trước → sau</th>
+                <th>Phần giữ</th>
+                <th>Lý do</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reservations.map((item) => (
+                <tr key={item.historyId}>
+                  <td>{formatDateTime(item.occurredAt)}</td>
+                  <td title={item.productId}>{shortId(item.productId)}</td>
+                  <td>
+                    <Badge tone={item.action === "RESERVE" ? "blue" : "gray"}>{RESERVATION_LABELS[item.action]}</Badge>
+                  </td>
+                  <td>
+                    {item.quantityDelta > 0 ? "+" : ""}
+                    {formatNumber(item.quantityDelta)}
+                  </td>
+                  <td>
+                    {formatNumber(item.reservedBefore)} → {formatNumber(item.reservedAfter)}
+                  </td>
+                  <td title={item.reservationId}>{shortId(item.reservationId)}</td>
+                  <td>{item.reason ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {!loading && !count && <EmptyState text="Không có bản ghi trong khoảng đã chọn." />}
+      <div className="pagination">
+        <span>
+          Trang {page + 1} / {pages}
+        </span>
+        <div className="row">
+          <Button variant="ghost" disabled={page <= 0} onClick={() => setPage(page - 1)}>
+            Trước
+          </Button>
+          <Button variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+            Sau
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }
