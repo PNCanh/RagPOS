@@ -8,7 +8,7 @@ export default async function Page({
 }) {
   const { id } = await params;
   return (
-    <Access roles={["owner", "manager", "cashier"]}>
+    <Access permissions={["sales.order.create", "sales.order.read.all"]}>
       <InvoiceDetailScreen id={id} />
     </Access>
   );

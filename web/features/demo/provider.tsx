@@ -24,6 +24,17 @@ import {
   INITIAL_STORES,
   INITIAL_TENANTS,
 } from "./data";
+import { useSession } from "@/features/session/provider";
+import type { RoleCode } from "@/types/auth";
+
+/** Maps the backend role onto the legacy demo role used by screens not yet wired to an API. */
+const DEMO_ROLE: Record<RoleCode, Role> = {
+  SYSTEM_ADMIN: "admin",
+  OWNER: "owner",
+  MANAGER: "manager",
+  SALES_STAFF: "cashier",
+  WAREHOUSE_STAFF: "stock",
+};
 type DemoState = {
   role: Role;
   setRole: Dispatch<SetStateAction<Role>>;
@@ -45,7 +56,9 @@ type DemoState = {
 };
 const Context = createContext<DemoState | null>(null);
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<Role>("owner");
+  const { user } = useSession();
+  const [fallbackRole, setRole] = useState<Role>("owner");
+  const role: Role = user ? DEMO_ROLE[user.role] : fallbackRole;
   const [storeId, setStoreId] = useState("central");
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
   const [orders, setOrders] = useState(INITIAL_ORDERS);

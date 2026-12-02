@@ -3,7 +3,7 @@ import { Access } from "@/components/access";
 export const metadata = { title: "Quản lý kho" };
 export default function Page() {
   return (
-    <Access roles={["owner", "manager", "stock"]}>
+    <Access permissions={["inventory.read"]}>
       <InventoryScreen />
     </Access>
   );

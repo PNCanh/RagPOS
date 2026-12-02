@@ -8,6 +8,7 @@ import com.ragpos.authentication_service.adapter.out.persistence.repository.Tena
 import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedSessionResult;
 import com.ragpos.authentication_service.application.port.in.AuthenticatedUserView;
+import com.ragpos.authentication_service.application.port.in.TenantProfileView;
 import com.ragpos.authentication_service.application.port.out.EffectivePermissionResolver;
 import com.ragpos.authentication_service.application.port.out.JwtTokenProvider;
 import com.ragpos.authentication_service.application.port.out.JwtTokenProvider.AccessTokenClaims;
@@ -162,7 +163,24 @@ public class AuthSessionSupport {
                 user.getRoleCode(),
                 permissions,
                 user.isMustChangePassword(),
-                user.isMustSetupPin()
+                user.isMustSetupPin(),
+                toTenantView(tenant)
+        );
+    }
+
+    public static TenantProfileView toTenantView(TenantEntity tenant) {
+        if (tenant == null) {
+            return null;
+        }
+        return new TenantProfileView(
+                tenant.getTenantId(),
+                tenant.getBusinessName(),
+                tenant.getTaxCode(),
+                tenant.getPhone(),
+                tenant.getAddress(),
+                tenant.getTimeZone(),
+                tenant.getCurrency(),
+                tenant.getStatus()
         );
     }
 

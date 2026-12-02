@@ -3,7 +3,7 @@ import { Access } from "@/components/access";
 export const metadata = { title: "Tra cứu luật" };
 export default function Page() {
   return (
-    <Access roles={["owner", "manager", "cashier", "stock"]}>
+    <Access permissions={["law.access"]}>
       <LawScreen />
     </Access>
   );

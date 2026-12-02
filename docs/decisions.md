@@ -1,0 +1,42 @@
+# Quyết định kỹ thuật và nghiệp vụ (so với SRS SE214_Gr9 bản 2)
+
+Tài liệu này ghi các điểm SRS để mở hoặc mâu thuẫn và cách nhóm đã chốt khi triển khai. Khi cập nhật SRS, dùng danh sách này làm nguồn.
+
+## Kiến trúc
+
+| Chủ đề | Quyết định | Lý do / ghi chú |
+| --- | --- | --- |
+| Số service | 9 backend: api-gateway, authentication, product, customer, inventory, order (Sales), payment, report, rag (KnowledgeGraph) | SRS chương 5 mô tả 8 database riêng; mỗi DB một service. |
+| Số database | 8 DB như chương 5 (auth, product, customer, inventory, sales, payment, reporting, knowledge) | SRS 6.5 ghi "5 DB độc lập" là mâu thuẫn nội bộ; giữ theo chương 5 vì schema đã có. |
+| Kho vector cho trợ lý luật | PostgreSQL + pgvector trong `knowledge_db`, graph nhẹ lưu bảng SQL (`legal_nodes.parent_id`, `legal_relations`) | Theo SRS 3.5 và 5.5. Neo4j đã bị gỡ khỏi repo. |
+| Giao tiếp giữa service | REST đồng bộ (RestClient) cho yêu cầu nghiệp vụ; sự kiện `OrderCompleted`, `RefundSucceeded` qua bảng `outbox_events` của service phát và scheduler POST sang `/internal/events` của Report (`inbox_events` chống lặp). Không dùng message broker. | SRS 2.4.1 cho phép REST hoặc broker. Ít container hơn cho demo local. Có thể thay bộ gửi bằng RabbitMQ sau vì đích đã tách. |
+| Xác thực giữa service | Header `X-Internal-Token` = `INTERNAL_AUTH_SECRET`, kèm `X-Tenant-Id`, `X-Actor-User-Id`, `X-Source-Service`. Đường `/internal/**` không đi qua gateway. | Thư viện `services/ragpos-common`. |
+| Xác thực người dùng ở service khác Auth | Mỗi service tự xác minh JWT HS256 (chung `JWT_SECRET`, `JWT_ISSUER`) và đọc `permissions` trong token. Không gọi Auth mỗi request. | Phiên bị thu hồi vẫn hợp lệ đến khi access token hết hạn (TTL ngắn theo `security_policies`). Nợ kỹ thuật: thêm endpoint xác minh `sid` nếu cần thu hồi tức thời. |
+| Idempotency | Mọi API tạo đơn, thanh toán, nhập/xuất kho nhận header `Idempotency-Key`; service lưu `operation_requests` (cùng key cùng nội dung → trả kết quả cũ, khác nội dung → 409). Biến động kho luôn tham chiếu `operation_id`. | SRS 5.3.10.1, 6.3. |
+| Cổng thanh toán QR | Mock provider nội bộ sinh payload VietQR (EMVCo) và webhook có chữ ký HMAC; endpoint giả lập khách đã thanh toán chỉ bật khi `PAYMENT_MOCK_ENABLED=true`. Interface `PaymentProviderPort` để cắm VNPay/NAPAS sau. | SRS nhắc VietQR (1.1) và VNPay (6.4) nhưng chưa chốt nhà cung cấp. |
+| LLM | Spring AI, API tương thích OpenAI (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL`). Không có key: tìm kiếm full-text và trả điều khoản + trích dẫn theo mẫu, không sinh văn bản. | Demo chạy được offline. |
+| Đa chi nhánh | Không có trong MVP (SRS 2.4.2). Màn hình "Danh sách chi nhánh" đổi thành "Thông tin hộ kinh doanh". | |
+| Chạy demo | `docker compose --env-file .env.local-db -f compose.local.yaml up -d --build --wait`; mỗi JVM giới hạn `-Xmx256m`. | SRS 2.3, 6.5. |
+
+## Nghiệp vụ (các điểm SRS yêu cầu nhóm chốt)
+
+| Điểm mở trong SRS | Quyết định |
+| --- | --- |
+| Trả hàng một phần (3.2.21.2, 3.4.15) | Có. `return_items` ghi số lượng yêu cầu/duyệt/nhận/hoàn theo từng dòng. |
+| Phạm vi giảm giá (3.2.21.2) | Giảm giá toàn đơn theo % hoặc số tiền, giới hạn bởi `discount_policies` của tenant (Chủ hộ cấu hình). Phân bổ xuống dòng theo tỷ lệ `gross_line_amount`, làm tròn 2 chữ số, phần dư dồn vào dòng cuối để tổng dòng = tổng đơn. Không có khuyến mãi nhiều điều kiện. |
+| Thanh toán chưa xác định khi hết hạn giữ hàng 10 phút (3.3.21) | Không giải phóng. Reservation đánh `requires_reconciliation = true`, Sales/Inventory đối chiếu định kỳ với Payment; chỉ giải phóng khi Payment xác nhận FAILED/EXPIRED hoặc chưa có giao dịch. |
+| Thanh toán thành công sau khi đã giải phóng | Không xảy ra vì không giải phóng khi còn PENDING; nếu Payment báo SUCCEEDED mà reservation đã EXPIRED (lỗi vận hành), đơn vào `PAID_PENDING_STOCK` để Chủ hộ xử lý. |
+| Quyền của Quản lý cửa hàng | Mặc định chỉ bán hàng, tiếp nhận trả, hỗ trợ nhân viên. Chủ hộ có thể cấp thêm `sales.order.cancel`, `sales.return.approve`, `report.view`, `report.export`, `sales.order.read.all`, `product.manage`, `customer.manage` qua `user_permissions`. Không bao giờ được `inventory.adjust.approve`. |
+| Đơn vị số lượng (3.3.21) | Số lượng theo `quantity_scale` của sản phẩm (0–3 chữ số thập phân); hỗ trợ bán theo cân. Không đổi đơn vị sau khi đã có giao dịch. |
+| Kiểm kê chồng nhau | Chỉ một yêu cầu điều chỉnh `PENDING` cho mỗi sản phẩm; yêu cầu sửa sai tạo bản mới với `supersedes_id`. Người duyệt phải khác người yêu cầu (ràng buộc DB). |
+| Múi giờ, tuần, tiền tệ | `Asia/Ho_Chi_Minh` (mặc định tenant), tuần ISO bắt đầu thứ Hai, `VND`. |
+| Sự kiện hoàn tiền | Payment phát `RefundSucceeded` (kèm dòng phân bổ do Sales cung cấp khi tạo refund). |
+| Chu kỳ đối chiếu Report | 5 phút; mốc an toàn chỉ tiến khi đợt xử lý đầy đủ. |
+| Hủy QR đang chờ | Payment không có trạng thái CANCELLED; hủy đơn khi QR còn PENDING chuyển giao dịch sang `EXPIRED`. |
+| Tài khoản Chủ hộ mỗi tenant | Một OWNER cho mỗi tenant (unique index có điều kiện). |
+
+## Nợ kỹ thuật đã biết
+
+- Auth service tự cài kiểm tra quyền trong use case, chưa dùng `ragpos-common`.
+- Thu hồi phiên không tức thời ở các service ngoài Auth (xem trên).
+- Dữ liệu luật trong `rag-service` là bộ demo trích từ văn bản công khai; nhóm cần rà soát trước khi trình bày.
