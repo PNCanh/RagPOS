@@ -155,8 +155,13 @@ SELECT 'customer_db: 1 tables and Word column definitions OK' AS result;
 \connect sales_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 7 THEN RAISE EXCEPTION 'sales_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 8 THEN RAISE EXCEPTION 'sales_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='orders') <> 20 THEN RAISE EXCEPTION 'sales_db.orders: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='discount_policies') <> 5 THEN RAISE EXCEPTION 'sales_db.discount_policies: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='discount_policies' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.discount_policies.tenant_id: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='discount_policies' AND column_name='max_percent' AND data_type='numeric' AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.discount_policies.max_percent: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='discount_policies' AND column_name='max_amount' AND data_type='numeric') THEN RAISE EXCEPTION 'sales_db.discount_policies.max_amount: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='discount_policies' AND column_name='updated_by' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.discount_policies.updated_by: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='order_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.orders.order_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.orders.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='order_number' AND data_type='character varying' AND character_maximum_length=60 AND is_nullable='NO') THEN RAISE EXCEPTION 'sales_db.orders.order_number: type/nullability mismatch'; END IF;
@@ -699,4 +704,4 @@ BEGIN
  END LOOP;
 END;
 $isolation$;
-SELECT 'PASS: 8 databases, 44 business + 7 infrastructure = 51 public tables' AS result;
+SELECT 'PASS: 8 databases, 45 business + 7 infrastructure = 52 public tables' AS result;

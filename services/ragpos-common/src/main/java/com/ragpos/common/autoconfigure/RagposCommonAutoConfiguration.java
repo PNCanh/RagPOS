@@ -13,6 +13,8 @@ import com.ragpos.common.security.SecurityProperties;
 import com.ragpos.common.web.GlobalExceptionHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -37,7 +39,7 @@ import java.util.List;
  * Registers the shared security filter, permission interceptor, principal argument resolver, error handler,
  * internal REST client factory, idempotency service and (optionally) the outbox relay.
  */
-@AutoConfiguration
+@AutoConfiguration(after = {JdbcTemplateAutoConfiguration.class, JacksonAutoConfiguration.class})
 @EnableConfigurationProperties({SecurityProperties.class, OutboxProperties.class})
 public class RagposCommonAutoConfiguration {
 

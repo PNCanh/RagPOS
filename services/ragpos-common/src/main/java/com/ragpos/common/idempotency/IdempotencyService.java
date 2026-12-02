@@ -1,7 +1,6 @@
 package com.ragpos.common.idempotency;
 
 import com.ragpos.common.web.DomainException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
@@ -40,15 +39,17 @@ public class IdempotencyService {
             throw new IllegalStateException("IdempotencyService.execute must run inside a transaction");
         }
         UUID operationId = UUID.randomUUID();
-        try {
-            jdbc.update("""
-                    INSERT INTO operation_requests
-                      (operation_id, tenant_id, operation_type, request_key, request_hash, actor_user_id, source_service, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING')
-                    """,
-                    operationId, request.tenantId(), request.operationType(), request.requestKey(),
-                    request.requestHash(), request.actorUserId(), request.sourceService());
-        } catch (DuplicateKeyException duplicate) {
+        // ON CONFLICT keeps the caller's transaction usable: a failed INSERT would abort it in PostgreSQL,
+        // and the replay SELECT below must run in that same transaction.
+        int inserted = jdbc.update("""
+                INSERT INTO operation_requests
+                  (operation_id, tenant_id, operation_type, request_key, request_hash, actor_user_id, source_service, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING')
+                ON CONFLICT (tenant_id, operation_type, request_key) DO NOTHING
+                """,
+                operationId, request.tenantId(), request.operationType(), request.requestKey(),
+                request.requestHash(), request.actorUserId(), request.sourceService());
+        if (inserted == 0) {
             return replay(request, resultType);
         }
         T result = work.apply(operationId);

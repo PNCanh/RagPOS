@@ -14,11 +14,11 @@ Dự án RagPOS đầu vào khác bộ Starter database đã cung cấp trước
 | Product | `product_db` | `ragpos_product_app` | 2 | 0 | 2 |
 | Customer | `customer_db` | `ragpos_customer_app` | 1 | 0 | 1 |
 | Inventory | `inventory_db` | `ragpos_inventory_app` | 9 | 2 | 11 |
-| Sales | `sales_db` | `ragpos_sales_app` | 5 | 2 | 7 |
+| Sales | `sales_db` | `ragpos_sales_app` | 6 | 2 | 8 |
 | Payment | `payment_db` | `ragpos_payment_app` | 4 | 2 | 6 |
 | Reporting | `reporting_db` | `ragpos_report_app` | 10 | 1 | 11 |
 | Ngữ cảnh KnowledgeGraph SQL | `knowledge_db` | `ragpos_knowledge_app` | 2 | 0 | 2 |
-| **Tổng** | **8 database** | **8 role** | **44** | **7** | **51** |
+| **Tổng** | **8 database** | **8 role** | **45** | **7** | **52** |
 
 Inventory, Sales và Payment có bản riêng của `operation_requests` và `outbox_events`; Reporting có `inbox_events`. Mỗi database còn có `ragpos_meta.schema_migrations`, không tính vào bảng nghiệp vụ `public`.
 
