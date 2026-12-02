@@ -160,7 +160,9 @@ public class StaffManagementService implements StaffManagementUseCase {
         history.setPasswordHash(encoded);
         passwordHistoryRepository.save(history);
 
-        audit(caller, saved.getUserId(), "STAFF_CREATE", AuditResult.SUCCEEDED,
+        // Same transaction as the insert: the audit row references the new user (auth_audit_logs FK).
+        authAuditLogger.logWithinTransaction(caller.tenantId(), caller.userId(), saved.getUserId(), "STAFF_CREATE",
+                SOURCE_SERVICE, AuditResult.SUCCEEDED,
                 Map.of("role", role.name(), "mustChangePassword", true, "mustSetupPin", role.isPinEligible()));
         return toView(saved);
     }
