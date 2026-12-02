@@ -28,3 +28,11 @@ ragpos:
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET}
+    # Provider callbacks carry an HMAC signature instead of a session.
+    public-paths: ["/actuator/**", "/error", "/api/payments/webhooks/**"]
+  payment:
+    # Mock VietQR provider: "customer paid" simulation endpoints exist only when true.
+    mock-enabled: ${PAYMENT_MOCK_ENABLED:true}
+    # Shared secret used to sign provider webhooks (the mock signs with the same key).
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:${INTERNAL_AUTH_SECRET}}
+    qr-expiry-minutes: ${PAYMENT_QR_EXPIRY_MINUTES:10}

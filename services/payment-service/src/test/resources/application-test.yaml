@@ -1,0 +1,21 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState
+ragpos:
+  security:
+    jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    jwt-issuer: ragpos-auth
+    internal-secret: test-internal-secret
+    public-paths: ["/actuator/**", "/error", "/api/payments/webhooks/**"]
+  payment:
+    mock-enabled: true
+    webhook-secret: test-webhook-secret
+    qr-expiry-minutes: 10
