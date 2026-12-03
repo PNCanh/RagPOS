@@ -8,6 +8,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -39,7 +40,7 @@ public class InventoryBalanceEntity {
     @Column(name = "reserved_quantity", nullable = false, precision = 18, scale = 3)
     private BigDecimal reservedQuantity = new BigDecimal("0.000");
 
-    @Generated
+    @Generated(event = {EventType.INSERT, EventType.UPDATE})
     @Column(name = "available_quantity", insertable = false, updatable = false, precision = 18, scale = 3)
     private BigDecimal availableQuantity;
 

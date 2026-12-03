@@ -14,3 +14,8 @@ ragpos:
     jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
     jwt-issuer: ragpos-auth
     internal-secret: test-internal-secret
+  clients:
+    order-url: http://order-service.test
+  reservation:
+    hold-minutes: 10
+    expiry-check-ms: 3600000
