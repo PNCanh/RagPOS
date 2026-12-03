@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.out.client;
 
 import com.ragpos.common.client.InternalRestClientFactory;
+import com.ragpos.common.web.ApiErrorResponse;
 import com.ragpos.common.web.DomainException;
 import com.ragpos.order_service.application.port.out.PaymentPort;
 import org.springframework.core.ParameterizedTypeReference;
@@ -12,6 +13,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -57,6 +59,63 @@ public class PaymentClient implements PaymentPort {
         } catch (ResourceAccessException ex) {
             throw unavailable(0);
         }
+    }
+
+    @Override
+    public PaymentSnapshot create(UUID tenantId, UUID actorUserId, PaymentRequest request, String idempotencyKey) {
+        try {
+            PaymentSnapshot created = paymentRestClient.post()
+                    .uri("/internal/payments")
+                    .headers(h -> {
+                        tenantHeaders(h, tenantId, actorUserId);
+                        h.set("Idempotency-Key", idempotencyKey);
+                    })
+                    .body(request)
+                    .retrieve()
+                    .body(PaymentSnapshot.class);
+            if (created == null || created.paymentId() == null) {
+                throw unavailable(0);
+            }
+            return created;
+        } catch (HttpStatusCodeException ex) {
+            throw translate(ex);
+        } catch (ResourceAccessException ex) {
+            throw unavailable(0);
+        }
+    }
+
+    @Override
+    public void expire(UUID tenantId, UUID actorUserId, UUID paymentId) {
+        try {
+            paymentRestClient.post()
+                    .uri("/internal/payments/{id}/expire", paymentId)
+                    .headers(h -> tenantHeaders(h, tenantId, actorUserId))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpStatusCodeException ex) {
+            if (ex.getStatusCode() == HttpStatus.CONFLICT || ex.getStatusCode() == HttpStatus.NOT_FOUND) {
+                return;
+            }
+            throw translate(ex);
+        } catch (ResourceAccessException ex) {
+            throw unavailable(0);
+        }
+    }
+
+    /** Payment's 4xx answers keep their code and message (the cashier must see CASH_INSUFFICIENT as-is). */
+    private static DomainException translate(HttpStatusCodeException ex) {
+        ApiErrorResponse body = null;
+        try {
+            body = ex.getResponseBodyAs(ApiErrorResponse.class);
+        } catch (RuntimeException ignored) {
+            // non-JSON body
+        }
+        if (ex.getStatusCode().is4xxClientError() && body != null && body.errorCode() != null) {
+            HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+            return new DomainException(status == null ? HttpStatus.CONFLICT : status, body.errorCode(), body.message(),
+                    body.fieldErrors() == null ? Map.of() : body.fieldErrors());
+        }
+        return unavailable(ex.getStatusCode().value());
     }
 
     private static DomainException unavailable(int status) {

@@ -28,6 +28,13 @@ public final class OrderRequests {
     public record Confirm(BigDecimal expectedTotal) {
     }
 
+    public record StartPayment(@NotNull(message = "Thiếu phương thức thanh toán.") String method, BigDecimal cashReceived) {
+    }
+
+    public record PaymentResult(@NotNull(message = "Thiếu mã thanh toán.") UUID paymentId,
+                                @NotNull(message = "Thiếu trạng thái thanh toán.") String status) {
+    }
+
     public record SetPolicy(@NotNull(message = "Thiếu tỷ lệ giảm tối đa.") BigDecimal maxPercent, BigDecimal maxAmount) {
     }
 }

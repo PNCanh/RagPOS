@@ -6,9 +6,12 @@ import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.AddItem;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.ApplyDiscount;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.Confirm;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.SetCustomer;
+import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.StartPayment;
 import com.ragpos.order_service.adapter.in.web.dto.OrderRequests.UpdateItem;
+import com.ragpos.order_service.application.port.in.OrderCheckoutUseCase;
 import com.ragpos.order_service.application.port.in.OrderDraftUseCase;
 import com.ragpos.order_service.application.port.in.OrderLifecycleUseCase;
+import com.ragpos.order_service.application.query.CheckoutView;
 import com.ragpos.order_service.application.query.OrderView;
 import com.ragpos.order_service.application.query.PageResult;
 import com.ragpos.order_service.domain.model.OrderStatus;
@@ -28,17 +31,19 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** FR-POS01..06: draft orders at the POS and the confirm step. */
+/** FR-POS01..08: draft orders at the POS, the confirm step and checkout. */
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
 
     private final OrderDraftUseCase drafts;
     private final OrderLifecycleUseCase lifecycle;
+    private final OrderCheckoutUseCase checkout;
 
-    public OrderController(OrderDraftUseCase drafts, OrderLifecycleUseCase lifecycle) {
+    public OrderController(OrderDraftUseCase drafts, OrderLifecycleUseCase lifecycle, OrderCheckoutUseCase checkout) {
         this.drafts = drafts;
         this.lifecycle = lifecycle;
+        this.checkout = checkout;
     }
 
     @PostMapping
@@ -107,5 +112,20 @@ public class OrderController {
     @RequirePermission("sales.order.create")
     public OrderView reopen(AuthenticatedPrincipal principal, @PathVariable UUID orderId) {
         return lifecycle.reopen(principal, orderId);
+    }
+
+    /** Starts collecting: CASH settles and completes the order now, QR answers PENDING with the payload to show. */
+    @PostMapping("/{orderId}/payments")
+    @RequirePermission("sales.order.create")
+    public ResponseEntity<CheckoutView> startPayment(AuthenticatedPrincipal principal, @PathVariable UUID orderId,
+                                                     @Valid @RequestBody StartPayment body) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(checkout.startPayment(principal, orderId, body.method(), body.cashReceived()));
+    }
+
+    /** Polled while a QR is pending; applies a settled payment and finishes the order when it can. */
+    @GetMapping("/{orderId}/payment-status")
+    @RequirePermission({"sales.order.create", "sales.order.read.own", "sales.order.read.all"})
+    public CheckoutView paymentStatus(AuthenticatedPrincipal principal, @PathVariable UUID orderId) {
+        return checkout.paymentStatus(principal, orderId);
     }
 }

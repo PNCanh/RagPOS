@@ -38,15 +38,18 @@ public class PaymentService {
     private final IdempotencyService idempotency;
     private final PaymentProperties properties;
     private final ObjectMapper objectMapper;
+    private final SalesNotifier salesNotifier;
 
     public PaymentService(PaymentRepository payments, PaymentNotificationRepository notifications, PaymentProviderPort provider,
-                          IdempotencyService idempotency, PaymentProperties properties, ObjectMapper objectMapper) {
+                          IdempotencyService idempotency, PaymentProperties properties, ObjectMapper objectMapper,
+                          SalesNotifier salesNotifier) {
         this.payments = payments;
         this.notifications = notifications;
         this.provider = provider;
         this.idempotency = idempotency;
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.salesNotifier = salesNotifier;
     }
 
     public record CreatedPayment(UUID paymentId) {
@@ -100,6 +103,7 @@ public class PaymentService {
                 payment.setConfirmedBy(actorId);
                 payment.setStatus(PaymentStatus.SUCCEEDED);
                 payment.setPaidAt(Instant.now());
+                salesNotifier.afterCommit(payment);
             } else {
                 PaymentProviderPort.QrSession session = provider.createQrSession(payment.getPaymentId(), request.orderId(), amount, currency);
                 payment.setProviderName(provider.name());
@@ -121,6 +125,7 @@ public class PaymentService {
         if (payment.getStatus() == PaymentStatus.PENDING && payment.getExpiresAt() != null && payment.getExpiresAt().isBefore(Instant.now())) {
             payment.setStatus(PaymentStatus.EXPIRED);
             payments.saveAndFlush(payment);
+            salesNotifier.afterCommit(payment);
         }
         return PaymentView.of(payment);
     }
@@ -138,6 +143,7 @@ public class PaymentService {
         if (payment.getStatus() == PaymentStatus.PENDING) {
             payment.setStatus(PaymentStatus.EXPIRED);
             payments.saveAndFlush(payment);
+            salesNotifier.afterCommit(payment);
         } else if (payment.getStatus() != PaymentStatus.EXPIRED) {
             throw DomainException.conflict("PAYMENT_NOT_PENDING", "Giao dịch đã kết thúc (" + payment.getStatus() + "), không thể hủy.");
         }
@@ -149,6 +155,7 @@ public class PaymentService {
         List<PaymentEntity> overdue = payments.findByStatusAndExpiresAtBefore(PaymentStatus.PENDING, Instant.now());
         overdue.forEach(p -> p.setStatus(PaymentStatus.EXPIRED));
         payments.saveAllAndFlush(overdue);
+        overdue.forEach(salesNotifier::afterCommit);
         return overdue.size();
     }
 
@@ -221,6 +228,7 @@ public class PaymentService {
             payment.setPaidAt(paidAt);
         }
         payments.saveAndFlush(payment);
+        salesNotifier.afterCommit(payment);
         notification.finish("APPLIED", null);
         notifications.saveAndFlush(notification);
         return new WebhookResult(200, "APPLIED", payment.getPaymentId(), payment.getStatus().name());

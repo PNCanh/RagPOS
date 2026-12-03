@@ -30,6 +30,8 @@ ragpos:
     internal-secret: ${INTERNAL_AUTH_SECRET}
     # Provider callbacks carry an HMAC signature instead of a session.
     public-paths: ["/actuator/**", "/error", "/api/payments/webhooks/**"]
+  clients:
+    order-url: ${ORDER_SERVICE_URL:http://order-service:8083}
   payment:
     # Mock VietQR provider: "customer paid" simulation endpoints exist only when true.
     mock-enabled: ${PAYMENT_MOCK_ENABLED:true}

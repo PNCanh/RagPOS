@@ -33,6 +33,8 @@ Tài liệu này ghi các điểm SRS để mở hoặc mâu thuẫn và cách n
 | Sự kiện hoàn tiền | Payment phát `RefundSucceeded` (kèm dòng phân bổ do Sales cung cấp khi tạo refund). |
 | Chu kỳ đối chiếu Report | 5 phút; mốc an toàn chỉ tiến khi đợt xử lý đầy đủ. |
 | Hủy QR đang chờ | Payment không có trạng thái CANCELLED; hủy đơn khi QR còn PENDING chuyển giao dịch sang `EXPIRED`. |
+| Thanh toán thất bại / QR hết hạn (FR-POS07) | Đơn giữ `AWAITING_PAYMENT` và giữ nguyên phiếu giữ hàng (không tự về DRAFT) để thu ngân chọn lại phương thức ngay; hết hạn giữ hàng thì Inventory giải phóng theo lịch, Sales báo `409 RESERVATION_EXPIRED` khi thu tiền và thu ngân bấm "Quay lại sửa" rồi xác nhận lại. Khi thu tiền mà phiếu giữ đã hết hạn nhưng tiền đã vào, Sales tự giữ lại rồi trừ kho; thiếu hàng lúc đó → `PAID_PENDING_STOCK`. |
+| Sự kiện bán hàng | Sales phát `OrderCompleted` (schema 1, aggregate `Order`) trong cùng transaction với việc chuyển `COMPLETED`; payload gồm tenant, đơn, tổng tiền, `paymentId`, `stockOperationId` và các dòng (snapshot tên/SKU/đơn vị, số lượng, thành tiền). |
 | Tài khoản Chủ hộ mỗi tenant | Một OWNER cho mỗi tenant (unique index có điều kiện). |
 
 ## Nợ kỹ thuật đã biết

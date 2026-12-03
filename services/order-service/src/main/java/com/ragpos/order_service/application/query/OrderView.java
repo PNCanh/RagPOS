@@ -18,6 +18,8 @@ public record OrderView(
         BigDecimal totalAmount,
         String currency,
         UUID paymentId,
+        /** Inventory operation_requests id of the SALE_OUT; set when COMPLETED. */
+        UUID stockOperationId,
         UUID reservationId,
         /** When the stock hold lapses; only while AWAITING_PAYMENT. */
         Instant reservationExpiresAt,

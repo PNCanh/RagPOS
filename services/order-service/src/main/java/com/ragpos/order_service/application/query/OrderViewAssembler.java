@@ -27,7 +27,7 @@ public class OrderViewAssembler {
                 l.getQuantityScaleSnapshot(), l.getQuantity(), l.getUnitPrice(), l.getGrossLineAmount(),
                 l.getLineDiscountAmount(), l.getLineTotalAmount())).toList();
         return new OrderView(o.getOrderId(), o.getOrderNumber(), o.getStatus(), o.getCustomerId(), o.getCreatedBy(),
-                o.getGrossAmount(), o.getDiscountAmount(), o.getTotalAmount(), o.getCurrency(), o.getPaymentId(),
+                o.getGrossAmount(), o.getDiscountAmount(), o.getTotalAmount(), o.getCurrency(), o.getPaymentId(), o.getStockOperationId(),
                 o.getReservationId(), reservationExpiry(o), o.getConfirmedAt(), o.getPaidAt(), o.getCompletedAt(),
                 o.getCancelledAt(), o.getCancellationReason(), o.getCreatedAt(), o.getUpdatedAt(), views);
     }
