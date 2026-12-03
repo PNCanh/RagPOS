@@ -35,6 +35,7 @@ Tài liệu này ghi các điểm SRS để mở hoặc mâu thuẫn và cách n
 | Hủy QR đang chờ | Payment không có trạng thái CANCELLED; hủy đơn khi QR còn PENDING chuyển giao dịch sang `EXPIRED`. |
 | Thanh toán thất bại / QR hết hạn (FR-POS07) | Đơn giữ `AWAITING_PAYMENT` và giữ nguyên phiếu giữ hàng (không tự về DRAFT) để thu ngân chọn lại phương thức ngay; hết hạn giữ hàng thì Inventory giải phóng theo lịch, Sales báo `409 RESERVATION_EXPIRED` khi thu tiền và thu ngân bấm "Quay lại sửa" rồi xác nhận lại. Khi thu tiền mà phiếu giữ đã hết hạn nhưng tiền đã vào, Sales tự giữ lại rồi trừ kho; thiếu hàng lúc đó → `PAID_PENDING_STOCK`. |
 | Sự kiện bán hàng | Sales phát `OrderCompleted` (schema 1, aggregate `Order`) trong cùng transaction với việc chuyển `COMPLETED`; payload gồm tenant, đơn, tổng tiền, `paymentId`, `stockOperationId` và các dòng (snapshot tên/SKU/đơn vị, số lượng, thành tiền). |
+| Hủy đơn (FR-POS10) | Chỉ `DRAFT` và `AWAITING_PAYMENT` chưa thu tiền; cần quyền `sales.order.cancel` và lý do. QR đang `PENDING` bị hủy (`expire`) trước, rồi giải phóng giữ hàng, đơn sang `CANCELLED` (giữ lịch sử, không xóa). Đơn đã thu tiền → `409 ORDER_PAID`, phải đi luồng trả hàng. Người có `sales.order.read.own` chỉ hủy và tra cứu được đơn của mình; `read.all` thấy toàn hộ và lọc được theo thu ngân. |
 | Tài khoản Chủ hộ mỗi tenant | Một OWNER cho mỗi tenant (unique index có điều kiện). |
 
 ## Nợ kỹ thuật đã biết

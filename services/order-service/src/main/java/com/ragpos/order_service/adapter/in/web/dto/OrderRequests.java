@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.in.web.dto;
 
 import com.ragpos.order_service.domain.model.DiscountType;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -33,6 +34,9 @@ public final class OrderRequests {
 
     public record PaymentResult(@NotNull(message = "Thiếu mã thanh toán.") UUID paymentId,
                                 @NotNull(message = "Thiếu trạng thái thanh toán.") String status) {
+    }
+
+    public record Cancel(@NotBlank(message = "Nhập lý do hủy đơn.") String reason) {
     }
 
     public record SetPolicy(@NotNull(message = "Thiếu tỷ lệ giảm tối đa.") BigDecimal maxPercent, BigDecimal maxAmount) {
