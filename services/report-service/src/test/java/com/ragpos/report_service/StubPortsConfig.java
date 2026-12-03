@@ -26,7 +26,7 @@ public class StubPortsConfig {
 
         @Override
         public Optional<TenantInfo> find(UUID tenantId) {
-            return Optional.of(new TenantInfo(timeZone, currency));
+            return Optional.of(new TenantInfo("Tap hoa Hoa Mai", timeZone, currency));
         }
     }
 

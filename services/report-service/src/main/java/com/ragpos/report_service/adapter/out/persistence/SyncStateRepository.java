@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,13 +14,15 @@ import java.util.UUID;
 @Repository
 public class SyncStateRepository {
 
-    public record SyncState(UUID tenantId, String timeZone, String currency, long dataVersion, String syncStatus, String safeSourceCursors) {
+    public record SyncState(UUID tenantId, String timeZone, String currency, long dataVersion, String syncStatus, String safeSourceCursors,
+                            Instant lastDataAppliedAt, Instant lastSuccessfulReconcileAt) {
     }
 
     private static final RowMapper<SyncState> ROW = (rs, i) -> new SyncState(rs.getObject("tenant_id", UUID.class), rs.getString("time_zone"),
-            rs.getString("currency"), rs.getLong("data_version"), rs.getString("sync_status"), rs.getString("cursors"));
+            rs.getString("currency"), rs.getLong("data_version"), rs.getString("sync_status"), rs.getString("cursors"),
+            instant(rs.getObject("last_data_applied_at", OffsetDateTime.class)), instant(rs.getObject("last_successful_reconcile_at", OffsetDateTime.class)));
 
-    private static final String SELECT = "SELECT tenant_id, time_zone, currency, data_version, sync_status, safe_source_cursors::text AS cursors FROM report_sync_state";
+    private static final String SELECT = "SELECT tenant_id, time_zone, currency, data_version, sync_status, safe_source_cursors::text AS cursors, last_data_applied_at, last_successful_reconcile_at FROM report_sync_state";
 
     private final JdbcTemplate jdbc;
 
@@ -71,6 +75,10 @@ public class SyncStateRepository {
                     error_details = ?::jsonb, finished_at = now()
                 WHERE run_id = ?
                 """, status, safeToCursors, addedOrders, addedRefunds, unresolved, errorDetails, runId);
+    }
+
+    private static Instant instant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
     }
 
     public void afterRun(UUID tenantId, UUID runId, String syncStatus, String safeCursors, boolean successful) {
