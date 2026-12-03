@@ -28,6 +28,11 @@ ragpos:
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET}
+  outbox:
+    # Relays OrderCompleted / RefundSucceeded to Report's inbox (SRS 5.3.10.2).
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    target-url: ${REPORT_SERVICE_URL:http://report-service:8085}/internal/events
+    source-service: order-service
   clients:
     product-url: ${PRODUCT_SERVICE_URL:http://product-service:8086}
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer-service:8087}
