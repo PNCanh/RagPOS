@@ -3,10 +3,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Icon, Modal, PageHeading, SearchInput } from "@/components/ui";
 import { useSession } from "@/features/session/provider";
 import { productApi } from "@/features/products/api";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, fieldErrors } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { Product } from "@/types/product";
-import type { DiscountPolicy, DiscountType, Order, OrderItem } from "@/types/order";
+import { ORDER_STATUS_LABELS, type DiscountPolicy, type DiscountType, type Order, type OrderItem } from "@/types/order";
 import { discountPolicyApi, orderApi } from "./api";
 
 function qty(value: number, scale: number) {
@@ -17,11 +17,15 @@ function stepFor(scale: number) {
   return scale > 0 ? Number((1 / 10 ** scale).toFixed(scale)) : 1;
 }
 
-/** FR-POS01..05: cashiers keep several draft orders open, pick products, apply the basic discount and attach a customer. */
+function byNewest(a: Order, b: Order) {
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
+/** FR-POS01..06: cashiers keep several orders open, build the draft, then confirm it to hold stock while awaiting payment. */
 export function SalesScreen() {
   const { notify, hasPermission } = useSession();
   const canManagePolicy = hasPermission("sales.discount.manage");
-  const [drafts, setDrafts] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -32,11 +36,16 @@ export function SalesScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([orderApi.list({ status: "DRAFT", size: 50 }), discountPolicyApi.get()])
-      .then(([page, currentPolicy]) => {
+    Promise.all([
+      orderApi.list({ status: "DRAFT", size: 50 }),
+      orderApi.list({ status: "AWAITING_PAYMENT", size: 50 }),
+      discountPolicyApi.get(),
+    ])
+      .then(([drafts, awaiting, currentPolicy]) => {
         if (cancelled) return;
-        setDrafts(page.items);
-        setActiveId(page.items[0]?.orderId ?? null);
+        const open = [...drafts.items, ...awaiting.items].sort(byNewest);
+        setOrders(open);
+        setActiveId(open[0]?.orderId ?? null);
         setPolicy(currentPolicy);
       })
       .catch((err: unknown) => {
@@ -50,16 +59,17 @@ export function SalesScreen() {
     };
   }, []);
 
-  const draft = drafts.find((item) => item.orderId === activeId) ?? null;
+  const order = orders.find((item) => item.orderId === activeId) ?? null;
+  const editable = order?.status === "DRAFT";
 
-  function replaceDraft(updated: Order) {
-    setDrafts((items) => items.map((item) => (item.orderId === updated.orderId ? updated : item)));
+  function replaceOrder(updated: Order) {
+    setOrders((items) => items.map((item) => (item.orderId === updated.orderId ? updated : item)));
   }
 
   async function run(action: () => Promise<Order>, successMessage?: string) {
     setBusy(true);
     try {
-      replaceDraft(await action());
+      replaceOrder(await action());
       if (successMessage) notify(successMessage);
       return true;
     } catch (err) {
@@ -74,7 +84,7 @@ export function SalesScreen() {
     setBusy(true);
     try {
       const created = await orderApi.createDraft();
-      setDrafts((items) => [created, ...items]);
+      setOrders((items) => [created, ...items]);
       setActiveId(created.orderId);
     } catch (err) {
       notify(errorMessage(err));
@@ -84,16 +94,38 @@ export function SalesScreen() {
   }
 
   async function addProduct(product: Product) {
-    if (!draft) return;
-    const ok = await run(() => orderApi.addItem(draft.orderId, product.productId, stepFor(product.quantityScale)));
+    if (!order) return;
+    const ok = await run(() => orderApi.addItem(order.orderId, product.productId, stepFor(product.quantityScale)));
     if (ok) setPicker(false);
+  }
+
+  /** Sends the total the cashier sees; a stale screen gets a TOTAL_MISMATCH and the fresh order is reloaded. */
+  async function confirm(current: Order) {
+    setBusy(true);
+    try {
+      replaceOrder(await orderApi.confirm(current.orderId, current.totalAmount));
+      notify("Đã giữ hàng. Đơn chờ thanh toán.");
+    } catch (err) {
+      const shortages = fieldErrors(err);
+      const names = Object.keys(shortages).map((productId) => {
+        const line = current.items.find((item) => item.productId === productId);
+        return `${line?.productName ?? productId}: ${shortages[productId]}`;
+      });
+      notify(names.length ? `${errorMessage(err)} ${names.join("; ")}` : errorMessage(err));
+      orderApi
+        .get(current.orderId)
+        .then(replaceOrder)
+        .catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <>
       <PageHeading
         title="Bán lẻ"
-        description="Tạo đơn nháp, thêm sản phẩm theo giá hiện hành, áp dụng giảm giá trong hạn mức và gắn khách hàng."
+        description="Tạo đơn nháp, thêm sản phẩm theo giá hiện hành, áp dụng giảm giá trong hạn mức, gắn khách hàng và xác nhận để giữ hàng."
         actions={
           canManagePolicy ? (
             <Button variant="secondary" onClick={() => setPolicyModal(true)}>
@@ -109,12 +141,14 @@ export function SalesScreen() {
         </p>
       )}
       <div className="order-tabs">
-        {drafts.map((item) => (
+        {orders.map((item) => (
           <button
             key={item.orderId}
             className={`order-tab ${activeId === item.orderId ? "active" : ""}`}
             onClick={() => setActiveId(item.orderId)}
+            title={ORDER_STATUS_LABELS[item.status]}
           >
+            {item.status === "AWAITING_PAYMENT" ? "⏳ " : ""}
             {item.orderNumber}
           </button>
         ))}
@@ -124,10 +158,10 @@ export function SalesScreen() {
         </button>
       </div>
       {loading ? (
-        <p className="muted">Đang tải đơn nháp...</p>
-      ) : !draft ? (
+        <p className="muted">Đang tải đơn đang mở...</p>
+      ) : !order ? (
         <EmptyState
-          text="Chưa có đơn nháp nào. Tạo đơn mới để bắt đầu bán hàng."
+          text="Chưa có đơn nào đang mở. Tạo đơn mới để bắt đầu bán hàng."
           action={
             <Button onClick={newDraft} disabled={busy}>
               <Icon name="plus" size={16} />
@@ -139,26 +173,31 @@ export function SalesScreen() {
         <div className="sales-layout">
           <div className="stack">
             <div className="row">
-              <Button variant="secondary" onClick={() => setPicker(true)} disabled={busy}>
-                <Icon name="plus" size={16} />
-                Thêm sản phẩm
-              </Button>
+              {editable && (
+                <Button variant="secondary" onClick={() => setPicker(true)} disabled={busy}>
+                  <Icon name="plus" size={16} />
+                  Thêm sản phẩm
+                </Button>
+              )}
               <span className="subtle">
-                {draft.orderNumber} · <Badge tone="gray">Nháp</Badge>
+                {order.orderNumber} ·{" "}
+                <Badge tone={editable ? "gray" : "amber"}>{ORDER_STATUS_LABELS[order.status]}</Badge>
               </span>
             </div>
             <section className="panel">
               <div className="panel-heading">
                 <h2>Sản phẩm trong đơn</h2>
+                {!editable && <span className="subtle">Đơn đã xác nhận, bấm “Quay lại sửa” để thay đổi.</span>}
               </div>
-              {draft.items.length ? (
-                draft.items.map((line) => (
+              {order.items.length ? (
+                order.items.map((line) => (
                   <OrderLine
                     key={line.orderItemId}
                     line={line}
                     busy={busy}
-                    onQuantity={(quantity) => run(() => orderApi.updateItem(draft.orderId, line.orderItemId, quantity))}
-                    onRemove={() => run(() => orderApi.removeItem(draft.orderId, line.orderItemId))}
+                    readOnly={!editable}
+                    onQuantity={(quantity) => run(() => orderApi.updateItem(order.orderId, line.orderItemId, quantity))}
+                    onRemove={() => run(() => orderApi.removeItem(order.orderId, line.orderItemId))}
                   />
                 ))
               ) : (
@@ -174,15 +213,18 @@ export function SalesScreen() {
             </section>
           </div>
           <Summary
-            draft={draft}
+            order={order}
             policy={policy}
             busy={busy}
-            onDiscount={(type, value) => run(() => orderApi.applyDiscount(draft.orderId, type, value), "Đã áp dụng giảm giá.")}
-            onCustomer={(customerId) => run(() => orderApi.setCustomer(draft.orderId, customerId))}
+            editable={editable}
+            onDiscount={(type, value) => run(() => orderApi.applyDiscount(order.orderId, type, value), "Đã áp dụng giảm giá.")}
+            onCustomer={(customerId) => run(() => orderApi.setCustomer(order.orderId, customerId))}
+            onConfirm={() => confirm(order)}
+            onReopen={() => run(() => orderApi.reopen(order.orderId), "Đã giải phóng hàng giữ, đơn về trạng thái nháp.")}
           />
         </div>
       )}
-      {picker && draft && <ProductPicker onPick={addProduct} onClose={() => setPicker(false)} busy={busy} />}
+      {picker && order && editable && <ProductPicker onPick={addProduct} onClose={() => setPicker(false)} busy={busy} />}
       {policyModal && (
         <PolicyModal
           policy={policy}
@@ -201,11 +243,13 @@ export function SalesScreen() {
 function OrderLine({
   line,
   busy,
+  readOnly,
   onQuantity,
   onRemove,
 }: {
   line: OrderItem;
   busy: boolean;
+  readOnly: boolean;
   onQuantity: (quantity: number) => Promise<boolean>;
   onRemove: () => void;
 }) {
@@ -233,64 +277,100 @@ function OrderLine({
           {line.lineDiscountAmount > 0 && <> · giảm {formatMoney(line.lineDiscountAmount)}</>}
         </p>
       </div>
-      <div className="quantity-control">
-        <button
-          aria-label={`Giảm số lượng ${line.productName}`}
-          disabled={busy || line.quantity <= step}
-          onClick={() => onQuantity(Number((line.quantity - step).toFixed(line.quantityScale)))}
-        >
-          −
-        </button>
-        <input
-          type="number"
-          aria-label={`Số lượng ${line.productName}`}
-          min={step}
-          step={step}
-          value={shown}
-          disabled={busy}
-          onFocus={() => {
-            setText(String(line.quantity));
-            setEditing(true);
-          }}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          }}
-        />
-        <button
-          aria-label={`Tăng số lượng ${line.productName}`}
-          disabled={busy}
-          onClick={() => onQuantity(Number((line.quantity + step).toFixed(line.quantityScale)))}
-        >
-          +
-        </button>
-      </div>
+      {readOnly ? (
+        <span className="subtle">
+          {qty(line.quantity, line.quantityScale)} {line.unitCode}
+        </span>
+      ) : (
+        <div className="quantity-control">
+          <button
+            aria-label={`Giảm số lượng ${line.productName}`}
+            disabled={busy || line.quantity <= step}
+            onClick={() => onQuantity(Number((line.quantity - step).toFixed(line.quantityScale)))}
+          >
+            −
+          </button>
+          <input
+            type="number"
+            aria-label={`Số lượng ${line.productName}`}
+            min={step}
+            step={step}
+            value={shown}
+            disabled={busy}
+            onFocus={() => {
+              setText(String(line.quantity));
+              setEditing(true);
+            }}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+          />
+          <button
+            aria-label={`Tăng số lượng ${line.productName}`}
+            disabled={busy}
+            onClick={() => onQuantity(Number((line.quantity + step).toFixed(line.quantityScale)))}
+          >
+            +
+          </button>
+        </div>
+      )}
       <strong title={`${qty(line.quantity, line.quantityScale)} ${line.unitCode}`}>{formatMoney(line.lineTotalAmount)}</strong>
-      <button className="icon-button" aria-label={`Xóa ${line.productName} khỏi đơn`} disabled={busy} onClick={onRemove}>
-        <Icon name="trash" size={16} />
-      </button>
+      {!readOnly && (
+        <button className="icon-button" aria-label={`Xóa ${line.productName} khỏi đơn`} disabled={busy} onClick={onRemove}>
+          <Icon name="trash" size={16} />
+        </button>
+      )}
     </div>
   );
 }
 
+/** Live countdown to the moment Inventory lets the hold lapse. */
+function HoldCountdown({ expiresAt }: { expiresAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const handle = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(handle);
+  }, []);
+
+  const left = Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000));
+  if (left === 0) {
+    return <Badge tone="red">Hết hạn giữ hàng, kho có thể đã giải phóng</Badge>;
+  }
+  const minutes = String(Math.floor(left / 60)).padStart(2, "0");
+  const seconds = String(left % 60).padStart(2, "0");
+  return (
+    <Badge tone={left < 60 ? "red" : "amber"}>
+      Giữ hàng còn {minutes}:{seconds}
+    </Badge>
+  );
+}
+
 function Summary({
-  draft,
+  order,
   policy,
   busy,
+  editable,
   onDiscount,
   onCustomer,
+  onConfirm,
+  onReopen,
 }: {
-  draft: Order;
+  order: Order;
   policy: DiscountPolicy | null;
   busy: boolean;
+  editable: boolean;
   onDiscount: (type: DiscountType, value: number) => Promise<boolean>;
   onCustomer: (customerId: string | null) => Promise<boolean>;
+  onConfirm: () => void;
+  onReopen: () => void;
 }) {
   const [type, setType] = useState<DiscountType>("AMOUNT");
   const [value, setValue] = useState("");
   const [customer, setCustomer] = useState("");
-  const canDiscount = Boolean(policy?.configured && policy.maxPercent > 0);
+  const canDiscount = Boolean(policy?.configured && policy.maxPercent > 0) && editable;
 
   function submitDiscount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -305,7 +385,7 @@ function Summary({
     <section className="panel summary-panel">
       <div className="row between">
         <h2>Tóm tắt hóa đơn</h2>
-        <Badge tone="gray">{draft.items.length} sản phẩm</Badge>
+        <Badge tone="gray">{order.items.length} sản phẩm</Badge>
       </div>
       <div className="stack">
         <div className="row">
@@ -314,23 +394,25 @@ function Summary({
             placeholder="Khách vãng lai"
             value={customer}
             onChange={(e) => setCustomer(e.target.value)}
-            disabled={busy}
+            disabled={busy || !editable}
           />
           <Button
             type="button"
             variant="secondary"
-            disabled={busy || !customer.trim()}
+            disabled={busy || !editable || !customer.trim()}
             onClick={() => onCustomer(customer.trim()).then((ok) => ok && setCustomer(""))}
           >
             Gắn
           </Button>
         </div>
-        {draft.customerId && (
+        {order.customerId && (
           <p className="subtle row between">
-            <span>Khách: {draft.customerId.slice(0, 8).toUpperCase()}</span>
-            <button className="text-link" type="button" disabled={busy} onClick={() => onCustomer(null)}>
-              Bỏ gắn
-            </button>
+            <span>Khách: {order.customerId.slice(0, 8).toUpperCase()}</span>
+            {editable && (
+              <button className="text-link" type="button" disabled={busy} onClick={() => onCustomer(null)}>
+                Bỏ gắn
+              </button>
+            )}
           </p>
         )}
       </div>
@@ -345,20 +427,20 @@ function Summary({
             type="number"
             min="0"
             step={type === "PERCENT" ? "0.5" : "1000"}
-            max={type === "PERCENT" ? 100 : draft.grossAmount}
+            max={type === "PERCENT" ? 100 : order.grossAmount}
             placeholder={type === "PERCENT" ? "%" : "VND"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            disabled={busy || !canDiscount || !draft.items.length}
+            disabled={busy || !canDiscount || !order.items.length}
           />
-          <Button type="submit" variant="secondary" disabled={busy || !canDiscount || !draft.items.length || value === ""}>
+          <Button type="submit" variant="secondary" disabled={busy || !canDiscount || !order.items.length || value === ""}>
             Áp dụng
           </Button>
         </div>
         <p className="form-note">
           {policy === null
             ? "Đang tải chính sách giảm giá..."
-            : !canDiscount
+            : !policy.configured || policy.maxPercent <= 0
               ? "Chủ hộ chưa cho phép giảm giá tại quầy."
               : `Tối đa ${policy.maxPercent}% tiền hàng${policy.maxAmount !== null ? ` và không quá ${formatMoney(policy.maxAmount)}` : ""}.`}
         </p>
@@ -366,22 +448,43 @@ function Summary({
       <div className="summary-lines">
         <div className="row between">
           <span className="muted">Tiền hàng</span>
-          <strong>{formatMoney(draft.grossAmount)}</strong>
+          <strong>{formatMoney(order.grossAmount)}</strong>
         </div>
         <div className="row between">
           <span className="muted">Giảm giá</span>
-          <strong>−{formatMoney(draft.discountAmount)}</strong>
+          <strong>−{formatMoney(order.discountAmount)}</strong>
         </div>
         <div className="row between total-line">
           <strong>Tổng</strong>
-          <strong>{formatMoney(draft.totalAmount)}</strong>
+          <strong>{formatMoney(order.totalAmount)}</strong>
         </div>
       </div>
-      <Button className="button-full" disabled title="Xác nhận và thanh toán được nối ở bước tiếp theo của dự án.">
-        <Icon name="payment" />
-        Xác nhận đơn
-      </Button>
-      <p className="form-note">Tổng tiền do máy chủ tính; giảm giá được chia theo tỷ lệ từng dòng để phục vụ trả hàng và báo cáo.</p>
+      {editable ? (
+        <>
+          <Button className="button-full" disabled={busy || !order.items.length} onClick={onConfirm}>
+            <Icon name="payment" />
+            Xác nhận đơn
+          </Button>
+          <p className="form-note">Xác nhận sẽ giữ hàng trong kho 10 phút để chờ thanh toán; tổng tiền do máy chủ tính.</p>
+        </>
+      ) : (
+        <>
+          {order.reservationExpiresAt && (
+            <div className="row between">
+              <span className="muted">Giữ hàng</span>
+              <HoldCountdown expiresAt={order.reservationExpiresAt} />
+            </div>
+          )}
+          <Button className="button-full" disabled title="Thu tiền được nối ở bước tiếp theo của dự án.">
+            <Icon name="payment" />
+            Thanh toán
+          </Button>
+          <Button className="button-full" variant="secondary" disabled={busy} onClick={onReopen}>
+            Quay lại sửa
+          </Button>
+          <p className="form-note">Quay lại sửa sẽ giải phóng hàng đang giữ; không mở lại được khi đã thu tiền hoặc đang có mã QR chờ.</p>
+        </>
+      )}
     </section>
   );
 }
