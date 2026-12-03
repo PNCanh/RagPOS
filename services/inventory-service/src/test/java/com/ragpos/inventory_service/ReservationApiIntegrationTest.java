@@ -177,8 +177,9 @@ class ReservationApiIntegrationTest extends InventoryDatabaseTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("RESERVATION_NOT_ACTIVE"));
         assertThat(column("on_hand_quantity", coffee)).isEqualByComparingTo("10");
 
-        // the order can be held again after a release
-        reserve(orderId, UUID.randomUUID().toString(), 201, line(coffee, "4"));
+        // the order can be held again after a release, even with the same key Sales always sends (its order id)
+        String second = body(reserve(orderId, orderId.toString(), 201, line(coffee, "4"))).get("reservationId").asText();
+        assertThat(second).isNotEqualTo(reservationId);
         assertThat(column("reserved_quantity", coffee)).isEqualByComparingTo("4");
     }
 

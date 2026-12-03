@@ -52,7 +52,6 @@ public class ReservationService implements ReservationUseCase {
 
     private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
     private static final String SOURCE_SERVICE = "inventory-service";
-    private static final String OP_RESERVE = "RESERVE";
     private static final String OP_SALE_OUT = "SALE_OUT";
 
     private final StockReservationRepository reservations;
@@ -81,7 +80,6 @@ public class ReservationService implements ReservationUseCase {
     @Override
     @Transactional
     public ReservationView reserve(UUID tenantId, UUID actorUserId, String idempotencyKey, ReserveCommand command) {
-        requireKey(idempotencyKey);
         if (command.orderId() == null) {
             throw DomainException.badRequest("ORDER_ID_REQUIRED", "Thiếu orderId.");
         }
@@ -102,57 +100,60 @@ public class ReservationService implements ReservationUseCase {
                 throw DomainException.badRequest("DUPLICATE_PRODUCT", "Một sản phẩm chỉ được xuất hiện một dòng trong đơn.");
             }
         }
-        List<HashLine> hashLines = lines.stream()
-                .map(l -> new HashLine(l.orderItemId(), l.productId(), l.quantity().stripTrailingZeros().toPlainString())).toList();
-        IdempotentRequest request = new IdempotentRequest(tenantId, OP_RESERVE, idempotencyKey.trim(),
-                idempotency.hash(actorUserId, new ReserveHash(command.orderId(), hashLines)), actorUserId, SOURCE_SERVICE);
-
-        return idempotency.execute(request, ReservationView.class, operationId -> {
-            Optional<StockReservationEntity> active = reservations.findByTenantIdAndOrderIdAndStatus(tenantId, command.orderId(), ReservationStatus.ACTIVE);
-            if (active.isPresent()) {
-                // Same order confirmed again under a different key (e.g. after reopen+confirm within the hold): reuse the hold.
-                return view(active.get());
+        // Retries are safe without operation_requests: the ACTIVE hold of an order is reused while it lasts, and a hold
+        // that was released or expired must NOT be replayed, so the order can be confirmed again after a reopen.
+        Map<UUID, InventoryBalanceEntity> locked = new LinkedHashMap<>();
+        Map<String, String> shortages = new LinkedHashMap<>();
+        for (ReserveCommand.Line line : lines) {
+            InventoryBalanceEntity balance = balances.lockByTenantIdAndProductId(tenantId, line.productId())
+                    .orElse(null);
+            if (balance == null) {
+                shortages.put(line.productId().toString(), "Sản phẩm chưa có số dư tồn kho");
+                continue;
             }
-            Map<UUID, InventoryBalanceEntity> locked = new LinkedHashMap<>();
-            Map<String, String> shortages = new LinkedHashMap<>();
-            for (ReserveCommand.Line line : lines) {
-                InventoryBalanceEntity balance = balances.lockByTenantIdAndProductId(tenantId, line.productId())
-                        .orElse(null);
-                if (balance == null) {
-                    shortages.put(line.productId().toString(), "Sản phẩm chưa có số dư tồn kho");
-                    continue;
-                }
-                BigDecimal quantity = MoneyMath.quantity(line.quantity(), balance.getQuantityScale());
-                if (quantity.compareTo(line.quantity()) != 0) {
-                    throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng vượt quá độ chính xác của đơn vị tính ("
-                            + balance.getQuantityScale() + " chữ số thập phân).");
-                }
-                BigDecimal available = balance.getOnHandQuantity().subtract(balance.getReservedQuantity());
-                if (available.compareTo(quantity) < 0) {
-                    shortages.put(line.productId().toString(), "Khả dụng " + available.stripTrailingZeros().toPlainString()
-                            + " " + balance.getUnitCode() + ", cần " + quantity.stripTrailingZeros().toPlainString());
-                }
-                locked.put(line.productId(), balance);
+            BigDecimal quantity = MoneyMath.quantity(line.quantity(), balance.getQuantityScale());
+            if (quantity.compareTo(line.quantity()) != 0) {
+                throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng vượt quá độ chính xác của đơn vị tính ("
+                        + balance.getQuantityScale() + " chữ số thập phân).");
             }
-            if (!shortages.isEmpty()) {
-                throw new DomainException(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK", "Không đủ hàng khả dụng để giữ cho đơn.", shortages);
+            locked.put(line.productId(), balance);
+        }
+        // Checked after the balance locks: two concurrent confirms of one order serialise on its products' rows,
+        // so the second one sees the first hold instead of tripping the one-ACTIVE-per-order index.
+        Optional<StockReservationEntity> active = reservations.findByTenantIdAndOrderIdAndStatus(tenantId, command.orderId(), ReservationStatus.ACTIVE);
+        if (active.isPresent()) {
+            return view(active.get());
+        }
+        for (ReserveCommand.Line line : lines) {
+            InventoryBalanceEntity balance = locked.get(line.productId());
+            if (balance == null) {
+                continue;
             }
-            Instant now = Instant.now();
-            StockReservationEntity reservation = new StockReservationEntity();
-            reservation.setTenantId(tenantId);
-            reservation.setOrderId(command.orderId());
-            reservation.setStatus(ReservationStatus.ACTIVE);
-            reservation.setExpiresAt(now.plus(holdDuration));
-            reservation = reservations.saveAndFlush(reservation);
-            List<StockReservationItemEntity> saved = new ArrayList<>();
-            for (ReserveCommand.Line line : lines) {
-                InventoryBalanceEntity balance = locked.get(line.productId());
-                BigDecimal quantity = MoneyMath.quantity(line.quantity(), balance.getQuantityScale());
-                saved.add(items.saveAndFlush(StockReservationItemEntity.of(reservation, line.orderItemId(), line.productId(), quantity)));
-                moveReserved(balance, reservation, quantity, ReservationAction.RESERVE, actorUserId, "Giữ hàng cho đơn " + command.orderId(), now);
+            BigDecimal quantity = MoneyMath.quantity(line.quantity(), balance.getQuantityScale());
+            BigDecimal available = balance.getOnHandQuantity().subtract(balance.getReservedQuantity());
+            if (available.compareTo(quantity) < 0) {
+                shortages.put(line.productId().toString(), "Khả dụng " + available.stripTrailingZeros().toPlainString()
+                        + " " + balance.getUnitCode() + ", cần " + quantity.stripTrailingZeros().toPlainString());
             }
-            return ReservationView.of(reservation, saved);
-        });
+        }
+        if (!shortages.isEmpty()) {
+            throw new DomainException(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK", "Không đủ hàng khả dụng để giữ cho đơn.", shortages);
+        }
+        Instant now = Instant.now();
+        StockReservationEntity reservation = new StockReservationEntity();
+        reservation.setTenantId(tenantId);
+        reservation.setOrderId(command.orderId());
+        reservation.setStatus(ReservationStatus.ACTIVE);
+        reservation.setExpiresAt(now.plus(holdDuration));
+        reservation = reservations.saveAndFlush(reservation);
+        List<StockReservationItemEntity> saved = new ArrayList<>();
+        for (ReserveCommand.Line line : lines) {
+            InventoryBalanceEntity balance = locked.get(line.productId());
+            BigDecimal quantity = MoneyMath.quantity(line.quantity(), balance.getQuantityScale());
+            saved.add(items.saveAndFlush(StockReservationItemEntity.of(reservation, line.orderItemId(), line.productId(), quantity)));
+            moveReserved(balance, reservation, quantity, ReservationAction.RESERVE, actorUserId, "Giữ hàng cho đơn " + command.orderId(), now);
+        }
+        return ReservationView.of(reservation, saved);
     }
 
     @Override
@@ -333,12 +334,6 @@ public class ReservationService implements ReservationUseCase {
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw DomainException.badRequest("IDEMPOTENCY_KEY_REQUIRED", "Thiếu hoặc sai header Idempotency-Key.");
         }
-    }
-
-    private record HashLine(UUID orderItemId, UUID productId, String quantity) {
-    }
-
-    private record ReserveHash(UUID orderId, List<HashLine> lines) {
     }
 
     private record CommitHash(UUID reservationId, UUID orderId) {

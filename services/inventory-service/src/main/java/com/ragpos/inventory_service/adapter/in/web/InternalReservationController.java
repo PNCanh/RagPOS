@@ -22,8 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /**
- * Sales ⇄ Inventory hold contract (docs/api-contracts.md). Internal token only; Sales sends the order id as
- * Idempotency-Key for reserve and commit so a retried confirm or completion never holds or deducts twice.
+ * Sales ⇄ Inventory hold contract (docs/api-contracts.md). Internal token only. A retried reserve for the same
+ * order gets its ACTIVE hold back; commit is idempotent on the Idempotency-Key (Sales sends the order id).
  */
 @RestController
 @RequestMapping("/internal/reservations")
@@ -37,7 +37,7 @@ public class InternalReservationController {
 
     @PostMapping
     public ResponseEntity<ReservationView> reserve(AuthenticatedPrincipal principal,
-                                                   @RequestHeader(StockMovementController.IDEMPOTENCY_HEADER) String idempotencyKey,
+                                                   @RequestHeader(value = StockMovementController.IDEMPOTENCY_HEADER, required = false) String idempotencyKey,
                                                    @Valid @RequestBody Reserve body) {
         ReserveCommand command = new ReserveCommand(body.orderId(),
                 body.lines().stream().map(l -> new ReserveCommand.Line(l.orderItemId(), l.productId(), l.quantity())).toList());
