@@ -1,4 +1,4 @@
-import type { Order } from "./order";
+import type { Order, OrderHistoryEntry } from "./order";
 
 /** Shapes returned by payment-service, as relayed through `/api/orders/{id}/payments`. */
 export type PaymentMethod = "CASH" | "QR";
@@ -29,3 +29,10 @@ export type Checkout = {
 };
 
 export const MOCK_PROVIDER = "MOCK_VIETQR";
+
+/** `GET /api/orders/{id}/detail`: the order, its audit trail and the settling payment. */
+export type OrderDetail = {
+  order: Order;
+  history: OrderHistoryEntry[];
+  payment: Payment | null;
+};
