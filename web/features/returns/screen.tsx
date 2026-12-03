@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
+import { inventoryApi } from "@/features/inventory/api";
 import { returnApi } from "@/features/returns/api";
 import { orderApi } from "@/features/sales/api";
 import { useSession } from "@/features/session/provider";
 import { errorMessage, fieldErrors } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import type { PageResult } from "@/types/inventory";
+import type { PageResult, ReturnReceipt } from "@/types/inventory";
 import { ORDER_STATUS_LABELS, type Order, type OrderStatus } from "@/types/order";
 import {
   REFUND_STATUS_LABELS,
@@ -52,17 +53,24 @@ function stockTone(status: StockReturnStatus): "green" | "amber" | "gray" {
   return status === "RECEIVED" ? "green" : status === "PARTIAL" ? "amber" : "gray";
 }
 
-/** FR-POS11: file a return against a sold order, decide it, and follow the refund and the goods separately. */
+/** Goods are still expected back: the return is approved and not every line has been received. */
+function receivable(request: ReturnRequest) {
+  return (request.status === "APPROVED" || request.status === "PROCESSING") && request.stockReturnStatus !== "RECEIVED";
+}
+
+/** FR-POS11 / FR-INV10: file a return against a sold order, decide it, refund it and receive the goods back. */
 export function ReturnsScreen() {
   const { hasPermission, notify } = useSession();
   const canCreate = hasPermission("sales.return.create");
   const canApprove = hasPermission("sales.return.approve");
+  const canReceive = hasPermission("inventory.return.receive");
   const [status, setStatus] = useState<ReturnStatus | "">("");
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<PageResult<ReturnRequest> | null>(null);
   const [error, setError] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [deciding, setDeciding] = useState<{ request: ReturnRequest; mode: "approve" | "reject" } | null>(null);
+  const [receiving, setReceiving] = useState<ReturnRequest | null>(null);
   const [viewing, setViewing] = useState<ReturnRequest | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -188,6 +196,7 @@ export function ReturnsScreen() {
                             <button onClick={() => setDeciding({ request, mode: "reject" })}>Từ chối</button>
                           </>
                         )}
+                        {canReceive && receivable(request) && <button onClick={() => setReceiving(request)}>Nhận hàng về kho</button>}
                       </div>
                     </td>
                   </tr>
@@ -239,6 +248,22 @@ export function ReturnsScreen() {
                 : updated.refundStatus === "SUCCEEDED"
                   ? `Đã duyệt và hoàn ${formatMoney(updated.refundAmount)}. Kho sẽ nhận hàng về.`
                   : "Đã duyệt; hoàn tiền đang được xử lý.",
+            );
+          }}
+        />
+      )}
+      {receiving && (
+        <ReceiveModal
+          request={receiving}
+          onClose={() => setReceiving(null)}
+          onReceived={(updated, receipt) => {
+            setReceiving(null);
+            replace(updated);
+            const stocked = receipt.items.reduce((sum, item) => sum + item.sellableQuantity, 0);
+            notify(
+              stocked > 0
+                ? `Đã nhận hàng về kho; ${stocked} đơn vị còn bán được đã nhập lại tồn.`
+                : "Đã ghi nhận hàng trả về (toàn bộ hư hỏng, không nhập lại tồn).",
             );
           }}
         />
@@ -459,8 +484,7 @@ function DecisionModal({
 
   const approvedAmount = request.items.reduce((sum, item) => {
     const qty = Number(quantities[item.orderItemId] ?? 0);
-    const lineTotal = (item.unitPrice * item.soldQuantity * item.requestedQuantity) / item.soldQuantity; // gross; discount shown by the server
-    return qty > 0 ? sum + (lineTotal * qty) / item.requestedQuantity : sum;
+    return qty > 0 ? sum + item.unitPrice * qty : sum;
   }, 0);
   const nothing = request.items.every((item) => Number(quantities[item.orderItemId] ?? 0) <= 0);
 
@@ -545,6 +569,143 @@ function DecisionModal({
           <Button variant={mode === "approve" ? "primary" : "danger"} disabled={busy || (mode === "approve" ? nothing : !note.trim())}>
             {mode === "approve" ? "Duyệt và hoàn tiền" : "Từ chối"}
           </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * FR-INV10: the warehouse counts what came back per line (sellable vs damaged), drafts a receipt and confirms it in one
+ * go; only the sellable part re-enters stock. `inventory.return.receive` only.
+ */
+function ReceiveModal({
+  request,
+  onClose,
+  onReceived,
+}: {
+  request: ReturnRequest;
+  onClose: () => void;
+  onReceived: (request: ReturnRequest, receipt: ReturnReceipt) => void;
+}) {
+  const pending = request.items.filter((item) => item.approvedQuantity - item.receivedQuantity > 0);
+  const [sellable, setSellable] = useState<Record<string, string>>(() =>
+    Object.fromEntries(pending.map((item) => [item.returnItemId, String(item.approvedQuantity - item.receivedQuantity)])),
+  );
+  const [damaged, setDamaged] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  const lines = pending
+    .map((item) => ({
+      returnItemId: item.returnItemId,
+      sellableQuantity: Number(sellable[item.returnItemId] ?? 0),
+      damagedQuantity: Number(damaged[item.returnItemId] ?? 0),
+      conditionNote: notes[item.returnItemId]?.trim() || undefined,
+    }))
+    .filter((line) => line.sellableQuantity + line.damagedQuantity > 0);
+  const over = pending.some((item) => {
+    const total = Number(sellable[item.returnItemId] ?? 0) + Number(damaged[item.returnItemId] ?? 0);
+    return total > item.approvedQuantity - item.receivedQuantity + 1e-9;
+  });
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setLineErrors({});
+    try {
+      const draft = await inventoryApi.createReturnReceipt(request.returnId, lines, note.trim() || undefined);
+      const receipt = await inventoryApi.confirmReturnReceipt(draft.receiptId);
+      onReceived(await returnApi.get(request.returnId), receipt);
+    } catch (err) {
+      setError(errorMessage(err));
+      setLineErrors(fieldErrors(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Nhận hàng trả · ${request.orderNumber}`} onClose={onClose} wide>
+      <form className="stack" onSubmit={submit}>
+        <p className="subtle">
+          Đếm hàng khách mang về theo từng dòng. Phần còn bán được sẽ nhập lại tồn (RETURN_IN); phần hư hỏng chỉ được ghi nhận.
+        </p>
+        {pending.map((item) => {
+          const left = item.approvedQuantity - item.receivedQuantity;
+          const step = item.quantityScale > 0 ? 1 / 10 ** item.quantityScale : 1;
+          return (
+            <div className="stack" key={item.returnItemId} style={{ gap: 6 }}>
+              <div className="row between">
+                <div>
+                  <strong>{item.productName}</strong>
+                  <p className="subtle">
+                    Được duyệt trả {quantity(item.approvedQuantity, item.quantityScale)} {item.unitCode} · còn phải nhận{" "}
+                    {quantity(left, item.quantityScale)}
+                  </p>
+                  {lineErrors[item.returnItemId] && (
+                    <p role="alert" className="form-error">
+                      {lineErrors[item.returnItemId]}
+                    </p>
+                  )}
+                </div>
+                <div className="row">
+                  <label className="field" style={{ width: 120 }}>
+                    Còn bán được
+                    <input
+                      type="number"
+                      min="0"
+                      max={left}
+                      step={step}
+                      value={sellable[item.returnItemId] ?? ""}
+                      onChange={(e) => setSellable((values) => ({ ...values, [item.returnItemId]: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field" style={{ width: 120 }}>
+                    Hư hỏng
+                    <input
+                      type="number"
+                      min="0"
+                      max={left}
+                      step={step}
+                      value={damaged[item.returnItemId] ?? ""}
+                      placeholder="0"
+                      onChange={(e) => setDamaged((values) => ({ ...values, [item.returnItemId]: e.target.value }))}
+                    />
+                  </label>
+                </div>
+              </div>
+              {Number(damaged[item.returnItemId] ?? 0) > 0 && (
+                <Field
+                  label={`Tình trạng hư hỏng · ${item.productName}`}
+                  value={notes[item.returnItemId] ?? ""}
+                  onChange={(e) => setNotes((values) => ({ ...values, [item.returnItemId]: e.target.value }))}
+                  placeholder="Móp, rách bao bì..."
+                />
+              )}
+            </div>
+          );
+        })}
+        <Field label="Ghi chú phiếu (không bắt buộc)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Khách mang tới quầy lúc 10h..." />
+        {over && (
+          <p role="alert" className="form-error">
+            Tổng nhận (còn bán được + hư hỏng) của một dòng vượt số còn phải nhận.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+            Quay lại
+          </Button>
+          <Button disabled={busy || !lines.length || over}>Xác nhận nhận hàng</Button>
         </div>
       </form>
     </Modal>
