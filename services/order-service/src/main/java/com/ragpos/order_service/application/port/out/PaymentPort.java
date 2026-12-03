@@ -2,6 +2,7 @@ package com.ragpos.order_service.application.port.out;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,4 +39,21 @@ public interface PaymentPort {
 
     /** Closes a pending QR session; a session that already ended is left alone. */
     void expire(UUID tenantId, UUID actorUserId, UUID paymentId);
+
+    record RefundLine(UUID orderItemId, UUID returnItemId, UUID productId, BigDecimal returnedQuantity, BigDecimal allocatedAmount) {
+    }
+
+    record RefundRequest(UUID returnId, BigDecimal amount, String currency, String reason, List<RefundLine> items) {
+    }
+
+    /** Mirror of the fields of Payment's RefundView that Sales acts on. */
+    record RefundSnapshot(UUID refundId, UUID paymentId, UUID returnId, String status, BigDecimal amount, Instant refundedAt) {
+    }
+
+    /**
+     * Refunds part of a collected payment for an approved return. Payment keys it by returnId, so a retry after a lost
+     * answer gets the same refund back. Cash and the mock provider settle at once (SUCCEEDED); Payment's own rules
+     * surface with its codes (REFUND_EXCEEDS_PAYMENT, PAYMENT_NOT_COLLECTED, REFUND_FAILED); unreachable → 503.
+     */
+    RefundSnapshot refund(UUID tenantId, UUID actorUserId, UUID paymentId, RefundRequest request);
 }

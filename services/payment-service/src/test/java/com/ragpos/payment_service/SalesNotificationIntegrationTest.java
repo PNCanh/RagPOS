@@ -41,6 +41,7 @@ class SalesNotificationIntegrationTest extends PaymentDatabaseTest {
         tenant = UUID.randomUUID();
         cashier = UUID.randomUUID();
         sales.sent.clear();
+        sales.refunds.clear();
     }
 
     private MockHttpServletRequestBuilder internal(MockHttpServletRequestBuilder builder) {
@@ -92,5 +93,20 @@ class SalesNotificationIntegrationTest extends PaymentDatabaseTest {
         jdbc.update("update payments set expires_at = now() - interval '1 minute' where payment_id = ?", fourth);
         assertThat(paymentService.expireOverdue()).isGreaterThanOrEqualTo(1);
         assertThat(sales.forOrder(lateOrder)).containsExactly(new Notification(tenant, lateOrder, fourth, "EXPIRED"));
+    }
+
+    @Test
+    void refundOfAReturnIsReportedToSalesOnce() throws Exception {
+        UUID order = UUID.randomUUID();
+        UUID returnId = UUID.randomUUID();
+        UUID paymentId = UUID.fromString(create("r1", "{\"orderId\":\"" + order + "\",\"method\":\"CASH\",\"amount\":80000,\"cashReceived\":80000}", 201)
+                .get("paymentId").asText());
+        String refund = "{\"returnId\":\"" + returnId + "\",\"amount\":30000,\"reason\":\"Khach tra 1 mon\"}";
+        UUID refundId = UUID.fromString(json.readTree(mvc.perform(internal(post("/internal/payments/{id}/refunds", paymentId))
+                        .contentType(MediaType.APPLICATION_JSON).content(refund))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("refundId").asText());
+        mvc.perform(internal(post("/internal/payments/{id}/refunds", paymentId)).contentType(MediaType.APPLICATION_JSON).content(refund))
+                .andExpect(status().isCreated()); // replay
+        assertThat(sales.refunds).containsExactly(new StubSalesConfig.RefundNotification(tenant, returnId, refundId, "SUCCEEDED"));
     }
 }
