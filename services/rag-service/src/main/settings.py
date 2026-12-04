@@ -31,5 +31,7 @@ class RagSettings(Enum):
 
     DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
     GEMINI_TIMEOUT_SECONDS = 30
+    GEMINI_MAX_ATTEMPTS = 2
+    GEMINI_RETRY_DELAY_SECONDS = 1
     MAX_QUESTION_LENGTH = 2000
     NO_ANSWER = 'Hiện tại hệ thống chưa có câu trả lời cho bạn'
