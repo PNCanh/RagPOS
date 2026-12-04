@@ -9,7 +9,7 @@
    .venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
 
-3. Đặt `GEMINI_API_KEY` trong file `.env` (chấp nhận cả tên `GEMIN_API_KEY`). Có thể đặt `GEMINI_MODEL`; mặc định là `gemini-3.5-flash-lite`. Câu hỏi và các đoạn tài liệu được gửi tới Gemini.
+3. Đặt `GEMINI_API_KEY` trong file `.env`. Có thể đặt `GEMINI_MODEL`; mặc định là `gemini-3.5-flash-lite`. Câu hỏi và các đoạn tài liệu được gửi tới Gemini.
 4. Chạy một lệnh để bắt đầu hội thoại liên tục:
 
    ```cmd
@@ -23,4 +23,4 @@
    .venv\Scripts\python.exe -m main index
    ```
 
-Các thiết lập model, ngưỡng truy xuất, trọng số, giới hạn chunk và regex nhận diện tiêu đề đều nằm trong `src\main\settings.py` dưới dạng `RagSettings`.
+Các thiết lập model, số lần thử lại Gemini khi gặp lỗi tạm thời, ngưỡng truy xuất, trọng số, giới hạn chunk và regex nhận diện tiêu đề đều nằm trong `src\main\settings.py` dưới dạng `RagSettings`.

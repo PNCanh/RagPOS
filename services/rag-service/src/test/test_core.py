@@ -86,18 +86,21 @@ def test_gemini_rewrites_query_and_generates_answer(monkeypatch):
     assert 'Tôi phải làm gì để đăng ký?' in requests[0]
     assert 'Hộ kinh doanh cần đăng ký.' in requests[1]
 
-def test_gemini_key_alias_and_query_fallback(monkeypatch):
+def test_gemini_api_key_only_and_query_fallback(monkeypatch):
     import main.service as service
-    monkeypatch.delenv('GEMINI_API_KEY',raising=False)
-    monkeypatch.setenv('GEMIN_API_KEY','test-key')
+    monkeypatch.setenv('GEMINI_API_KEY','test-key')
+    monkeypatch.setenv('GEMIN_API_KEY','ignored-key')
 
     def fail_request(*args):
         raise ValueError('bad response')
 
     monkeypatch.setattr(service,'_gemini_json',fail_request)
-    assert service._gemini_settings()==('test-key',RagSettings.DEFAULT_GEMINI_MODEL.value)
+    gemini=service._gemini_settings()
+    assert gemini==('test-key',RagSettings.DEFAULT_GEMINI_MODEL.value)
+    monkeypatch.delenv('GEMINI_API_KEY')
+    assert service._gemini_settings() is None
     assert RagSettings.DEFAULT_GEMINI_MODEL.value=='gemini-3.5-flash-lite'
-    assert service._query_for_retrieval('câu hỏi',service._gemini_settings())=='câu hỏi'
+    assert service._query_for_retrieval('câu hỏi',gemini)=='câu hỏi'
 
 def test_gemini_http_failure_logs_status_and_redacts_key(monkeypatch,caplog):
     import logging
@@ -119,8 +122,53 @@ def test_gemini_http_failure_logs_status_and_redacts_key(monkeypatch,caplog):
     assert 'PERMISSION_DENIED' in caplog.text
     assert secret not in caplog.text
 
-def test_gemini_empty_segments_logs_no_generated_answer(monkeypatch,caplog):
-    import logging
+def test_gemini_retries_temporary_unavailable(monkeypatch):
+    import httpx
+    import main.service as service
+    from types import SimpleNamespace
+    attempts=[]
+
+    def fake_post(url,**kwargs):
+        attempts.append(url)
+        request=httpx.Request('POST',url)
+        if len(attempts)==1:
+            return httpx.Response(503,json={'error':{'status':'UNAVAILABLE'}},request=request)
+        return httpx.Response(
+            200,
+            json={'candidates':[{'content':{'parts':[{'text':'{"query":"tax filing process"}'}]}}]},
+            request=request,
+        )
+
+    monkeypatch.setattr(service.httpx,'post',fake_post)
+    monkeypatch.setattr(service,'time',SimpleNamespace(sleep=lambda delay:None),raising=False)
+
+    result=service._gemini_json('test-key','gemini-test','prompt')
+
+    assert result=={'query':'tax filing process'}
+    assert len(attempts)==2
+
+def test_gemini_unavailable_after_retries_falls_back_to_original_query(monkeypatch):
+    import httpx
+    import main.service as service
+    from types import SimpleNamespace
+    attempts=[]
+
+    def unavailable(url,**kwargs):
+        attempts.append(url)
+        return httpx.Response(
+            503,
+            json={'error':{'status':'UNAVAILABLE'}},
+            request=httpx.Request('POST',url),
+        )
+
+    monkeypatch.setattr(service.httpx,'post',unavailable)
+    monkeypatch.setattr(service,'time',SimpleNamespace(sleep=lambda delay:None),raising=False)
+
+    question='khai thue nhu the nao'
+    assert service._query_for_retrieval(question,('test-key','gemini-test'))==question
+    assert len(attempts)==RagSettings.GEMINI_MAX_ATTEMPTS.value
+
+def test_gemini_empty_segments_returns_no_answer(monkeypatch):
     import main.service as service
     monkeypatch.setenv('GEMINI_API_KEY','test-key')
 
@@ -142,11 +190,14 @@ def test_gemini_empty_segments_logs_no_generated_answer(monkeypatch,caplog):
             }]
 
     monkeypatch.setattr(service,'_gemini_json',fake_gemini_json)
-    with caplog.at_level(logging.WARNING):
-        result=service.answer('câu hỏi',FakeStore(),None)
+    result=service.answer('câu hỏi',FakeStore(),None)
 
-    assert result['mode']=='extractive'
-    assert 'Gemini answer generation failed: ValueError: No generated segments' in caplog.text
+    assert result=={
+        'status':'no_answer',
+        'mode':'none',
+        'answer':RagSettings.NO_ANSWER.value,
+        'citations':[],
+    }
 
 def test_gemini_query_no_hits_retries_original_question(monkeypatch):
     import main.service as service
