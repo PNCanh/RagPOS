@@ -276,6 +276,41 @@ public class LegalGraphRepository {
                 args.toArray());
     }
 
+    /**
+     * Natural-language variant: each term counts with an IDF-style weight (rare words such as "môn bài" outweigh ones
+     * found in most articles such as "hộ kinh doanh"); a node qualifies when it covers at least half of the total weight
+     * and is ranked by the weight it covers. Terms are matched with plainto_tsquery, so no syntax can break the query.
+     */
+    public List<FullTextHit> fullTextByTerms(List<String> terms, Filters filters, int limit) {
+        if (terms.isEmpty()) return List.of();
+        List<Object> args = new ArrayList<>();
+        args.add(terms.toArray(String[]::new));
+        StringBuilder where = new StringBuilder(" WHERE n.level <> 'CHUONG' AND n.tsv @@ plainto_tsquery('vi', t.term)");
+        appendFilters(where, args, filters);
+        args.add(String.join(" or ", terms));
+        args.add(limit);
+        return jdbc.query("""
+                WITH terms AS (
+                    SELECT term, ln(1 + (SELECT count(*) FROM legal_nodes WHERE level <> 'CHUONG')::float8
+                                     / greatest((SELECT count(*) FROM legal_nodes x WHERE x.tsv @@ plainto_tsquery('vi', term)), 1)) AS weight
+                    FROM unnest(?::text[]) AS term
+                ),
+                matched AS (
+                    SELECT n.node_id, sum(t.weight) AS score
+                    FROM legal_nodes n JOIN legal_documents d ON d.document_id = n.document_id CROSS JOIN terms t
+                """ + where + """
+                    GROUP BY n.node_id
+                    HAVING sum(t.weight) >= 0.5 * (SELECT sum(weight) FROM terms)
+                )
+                SELECT m.node_id, m.score AS rank,
+                       ts_headline('vi', coalesce(n.content, n.heading, ''), websearch_to_tsquery('vi', ?),
+                                   'MaxWords=45, MinWords=25, MaxFragments=1, StartSel=[[, StopSel=]]') AS snippet
+                FROM matched m JOIN legal_nodes n ON n.node_id = m.node_id
+                ORDER BY m.score DESC, n.position LIMIT ?
+                """, (rs, i) -> new FullTextHit(rs.getObject("node_id", UUID.class), rs.getDouble("rank"), rs.getString("snippet")),
+                args.toArray());
+    }
+
     public List<SemanticHit> semantic(float[] vector, Filters filters, double minSimilarity, int limit) {
         String literal = vectorLiteral(vector);
         List<Object> args = new ArrayList<>();

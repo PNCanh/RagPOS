@@ -182,6 +182,7 @@ services:
       LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-gpt-4o-mini}
       LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
       LLM_EMBEDDINGS_PATH: ${LLM_EMBEDDINGS_PATH:-/v1/embeddings}
+      LLM_CHAT_PATH: ${LLM_CHAT_PATH:-/v1/chat/completions}
     ports:
       - "127.0.0.1:${RAG_PORT:-8084}:8084"
     healthcheck:

@@ -9,6 +9,7 @@ public class LlmProperties {
     private String apiKey = "";
     private String baseUrl = "https://api.openai.com";
     private String embeddingsPath = "/v1/embeddings";
+    private String chatPath = "/v1/chat/completions";
     private String embeddingModel = "text-embedding-3-small";
     private int embeddingDimension = 1536;
     private String chatModel = "gpt-4o-mini";
@@ -39,6 +40,14 @@ public class LlmProperties {
 
     public void setEmbeddingsPath(String embeddingsPath) {
         this.embeddingsPath = embeddingsPath;
+    }
+
+    public String getChatPath() {
+        return chatPath;
+    }
+
+    public void setChatPath(String chatPath) {
+        this.chatPath = chatPath;
     }
 
     public String getEmbeddingModel() {
