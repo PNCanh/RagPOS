@@ -1679,3 +1679,54 @@ tfoot {
     max-height: none;
   }
 }
+/* Law assistant (SRS 2.2.5.2): history beside the conversation, citation cards under each answer. */
+.chat-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.chat-history .law-list {
+  max-height: 60svh;
+}
+.chat-text {
+  white-space: pre-wrap;
+}
+.law-citations {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.law-citation {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+.law-citation:hover {
+  border-color: var(--primary, #2563eb);
+}
+.law-citation.stale {
+  opacity: 0.75;
+}
+.law-citation-index {
+  color: var(--primary, #2563eb);
+  font-weight: 600;
+}
+.law-citation-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+@media (max-width: 960px) {
+  .chat-layout {
+    grid-template-columns: 1fr;
+  }
+}

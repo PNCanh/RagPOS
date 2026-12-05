@@ -1,5 +1,13 @@
 import { api } from "@/lib/api";
-import type { DocumentDetail, LegalDocument, NodeDetail, SearchResult } from "@/types/law";
+import type {
+  AskResult,
+  Conversation,
+  ConversationDetail,
+  DocumentDetail,
+  LegalDocument,
+  NodeDetail,
+  SearchResult,
+} from "@/types/law";
 
 export type LawFilters = { type?: string; field?: string; status?: string };
 
@@ -18,4 +26,9 @@ export const lawApi = {
   node: (nodeId: string) => api.get<NodeDetail>(`/api/law/nodes/${nodeId}`),
   search: (q: string, filters: LawFilters, limit = 20) =>
     api.get<SearchResult>(`/api/law/search${query({ q, ...filters, limit })}`),
+  conversations: () => api.get<Conversation[]>("/api/law/conversations"),
+  createConversation: () => api.post<Conversation>("/api/law/conversations"),
+  conversation: (conversationId: string) => api.get<ConversationDetail>(`/api/law/conversations/${conversationId}`),
+  ask: (conversationId: string, content: string) =>
+    api.post<AskResult>(`/api/law/conversations/${conversationId}/messages`, { content }),
 };

@@ -114,3 +114,54 @@ export type SearchResult = {
   total: number;
   hits: SearchHit[];
 };
+
+/** Assistant (`/api/law/conversations`, SRS 2.2.5.2). */
+export type AnswerStatus = "ANSWERED" | "NO_EVIDENCE" | "OUT_OF_SCOPE";
+
+export type Conversation = {
+  conversationId: string;
+  title: string | null;
+  status: "ACTIVE" | "CLOSED";
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** A cited article/clause; `current` is false when the node was re-ingested or removed since the answer. */
+export type Citation = {
+  nodeId: string;
+  documentId: string;
+  docNumber: string;
+  docTitle: string | null;
+  effectiveStatus: EffectiveStatus | null;
+  level: NodeLevel | null;
+  label: string;
+  heading: string | null;
+  path: string;
+  sourceVersion: number;
+  current: boolean;
+};
+
+export type ChatMessage = {
+  messageId: string;
+  sequenceNo: number;
+  role: "USER" | "ASSISTANT";
+  content: string;
+  citations: Citation[];
+  answerStatus: AnswerStatus | null;
+  createdAt: string;
+};
+
+export type ConversationDetail = {
+  conversation: Conversation;
+  messages: ChatMessage[];
+  disclaimer: string;
+};
+
+export type AskResult = {
+  conversation: Conversation;
+  question: ChatMessage;
+  answer: ChatMessage;
+  generator: "LLM" | "TEMPLATE";
+  disclaimer: string;
+};
