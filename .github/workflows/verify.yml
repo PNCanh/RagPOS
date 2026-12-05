@@ -87,3 +87,36 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      COMPOSE_PROJECT_NAME: ragpos-e2e
+      POSTGRES_PASSWORD: ci-only-postgres-password-32-chars
+      AUTH_DB_PASSWORD: ci-only-auth-password-32-characters
+      PRODUCT_DB_PASSWORD: ci-only-product-password-32-chars
+      CUSTOMER_DB_PASSWORD: ci-only-customer-password-32-chars
+      INVENTORY_DB_PASSWORD: ci-only-inventory-password-32-chars
+      SALES_DB_PASSWORD: ci-only-sales-password-32-characters
+      PAYMENT_DB_PASSWORD: ci-only-payment-password-32-chars
+      REPORT_DB_PASSWORD: ci-only-report-password-32-characters
+      KNOWLEDGE_DB_PASSWORD: ci-only-knowledge-password-32-chars
+      JWT_SECRET: ci-only-jwt-secret-with-at-least-32-characters
+      INTERNAL_AUTH_SECRET: ci-only-internal-secret-with-at-least-32-chars
+      BOOTSTRAP_ADMIN_PASSWORD: CiAdmin@12345
+      PAYMENT_MOCK_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and start the nine services and PostgreSQL
+        run: docker compose --env-file .env.example -f compose.local.yaml up -d --build --wait --wait-timeout 600 api-gateway authentication-service product-service customer-service inventory-service order-service payment-service report-service rag-service
+      - name: Run the end-to-end smoke test through the gateway
+        run: node scripts/e2e-smoke.mjs --base-url http://localhost:8080 --env-file .env.example
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example -f compose.local.yaml logs --no-color --tail 200
+      - name: Remove the disposable stack
+        if: always()
+        run: docker compose --env-file .env.example -f compose.local.yaml down -v
