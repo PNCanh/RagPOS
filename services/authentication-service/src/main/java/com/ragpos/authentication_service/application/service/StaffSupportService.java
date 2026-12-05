@@ -13,6 +13,7 @@ import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.SecurityPolicySet;
 import com.ragpos.authentication_service.domain.model.UserStatus;
 import com.ragpos.authentication_service.domain.service.PasswordPolicyValidator;
+import com.ragpos.authentication_service.domain.service.RoleHierarchy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -221,7 +222,7 @@ public class StaffSupportService implements StaffSupportUseCase {
                         "Không tìm thấy tài khoản nhân sự trong hộ kinh doanh."
                 ));
 
-        if (!canManageRole(caller.getRoleCode(), target.getRoleCode())) {
+        if (!RoleHierarchy.canManage(caller.getRoleCode(), target.getRoleCode())) {
             authAuditLogger.log(
                     caller.getTenantId(),
                     caller.getUserId(),
@@ -258,19 +259,6 @@ public class StaffSupportService implements StaffSupportUseCase {
         }
 
         return new SupportContext(callerContext, target);
-    }
-
-    private boolean canManageRole(RoleCode callerRole, RoleCode targetRole) {
-        if (callerRole == RoleCode.OWNER) {
-            return targetRole == RoleCode.MANAGER
-                    || targetRole == RoleCode.SALES_STAFF
-                    || targetRole == RoleCode.WAREHOUSE_STAFF;
-        }
-        if (callerRole == RoleCode.MANAGER) {
-            return targetRole == RoleCode.SALES_STAFF
-                    || targetRole == RoleCode.WAREHOUSE_STAFF;
-        }
-        return false;
     }
 
     private StaffSupportResult toResult(UserEntity user, SecurityPolicySet policy, String message) {
