@@ -1397,6 +1397,42 @@
           "description": "Thời điểm tạo bản ghi; lưu thời điểm có múi giờ."
         }
       ]
+    },
+    {
+      "section": "migration 002",
+      "table": "discount_policies",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "PK; EXT",
+          "description": "Hộ kinh doanh sở hữu chính sách giảm giá."
+        },
+        {
+          "name": "max_percent",
+          "type": "NUMERIC(5,2)",
+          "constraints": "NN; DEFAULT 0; 0..100",
+          "description": "Tỷ lệ giảm tối đa trên tổng tiền hàng của đơn."
+        },
+        {
+          "name": "max_amount",
+          "type": "NUMERIC(18,2)",
+          "constraints": "NULL; >= 0",
+          "description": "Số tiền giảm tối đa cho một đơn; NULL nghĩa là không giới hạn theo số tiền."
+        },
+        {
+          "name": "updated_by",
+          "type": "UUID",
+          "constraints": "NN; EXT",
+          "description": "Chủ hộ cập nhật chính sách. Tham chiếu Auth.users."
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "constraints": "NN; DEFAULT now()",
+          "description": "Thời điểm cập nhật gần nhất."
+        }
+      ]
     }
   ],
   "payment_db": [

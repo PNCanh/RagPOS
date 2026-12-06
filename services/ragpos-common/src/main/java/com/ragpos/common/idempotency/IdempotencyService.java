@@ -39,8 +39,8 @@ public class IdempotencyService {
             throw new IllegalStateException("IdempotencyService.execute must run inside a transaction");
         }
         UUID operationId = UUID.randomUUID();
-        // ON CONFLICT DO NOTHING instead of catching the unique violation: PostgreSQL would otherwise abort the
-        // surrounding transaction and the replay SELECT below could not run.
+        // ON CONFLICT keeps the caller's transaction usable: a failed INSERT would abort it in PostgreSQL,
+        // and the replay SELECT below must run in that same transaction.
         int inserted = jdbc.update("""
                 INSERT INTO operation_requests
                   (operation_id, tenant_id, operation_type, request_key, request_hash, actor_user_id, source_service, status)

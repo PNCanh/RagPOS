@@ -1,0 +1,19 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState
+ragpos:
+  security:
+    jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    jwt-issuer: ragpos-auth
+    internal-secret: test-internal-secret
+  clients:
+    product-url: http://product-service.test
+    customer-url: http://customer-service.test
