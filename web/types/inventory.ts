@@ -117,3 +117,53 @@ export type ReturnReceipt = {
 };
 
 export type ReceiptLine = { returnItemId: string; sellableQuantity: number; damagedQuantity: number; conditionNote?: string };
+
+/** FR-INV04: a physical count against S at `cutoffVersion`; it changes nothing until an adjustment is approved. */
+export type StockCount = {
+  countId: string;
+  productId: string;
+  countSessionId: string;
+  countedAt: string;
+  cutoffVersion: number;
+  systemQuantity: number;
+  actualQuantity: number;
+  deltaQuantity: number;
+  countedBy: string;
+  note: string | null;
+  createdAt: string;
+  /** The adjustment request raised from this count, if any. */
+  adjustmentId: string | null;
+};
+
+/** FR-INV05: requested by the warehouse, decided by someone else (never the requester). */
+export type AdjustmentStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export type StockAdjustment = {
+  adjustmentId: string;
+  productId: string;
+  countId: string;
+  status: AdjustmentStatus;
+  deltaQuantity: number;
+  systemQuantity: number;
+  actualQuantity: number;
+  reason: string;
+  requestedBy: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  supersedesId: string | null;
+  createdAt: string;
+};
+
+/** Result of POST /api/inventory/adjustments/{id}/approve: the ADJUSTMENT ledger row and the balance after it. */
+export type StockAdjustmentResult = {
+  adjustment: StockAdjustment;
+  transaction: StockTransaction | null;
+  balance: Balance;
+};
+
+export const ADJUSTMENT_LABELS: Record<AdjustmentStatus, string> = {
+  PENDING: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  REJECTED: "Đã từ chối",
+};

@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import type {
+  AdjustmentStatus,
   Balance,
   BalanceSummary,
   MovementType,
@@ -7,6 +8,9 @@ import type {
   ReservationHistory,
   ReceiptLine,
   ReturnReceipt,
+  StockAdjustment,
+  StockAdjustmentResult,
+  StockCount,
   StockMovementResult,
   StockTransaction,
 } from "@/types/inventory";
@@ -48,4 +52,18 @@ export const inventoryApi = {
   createReturnReceipt: (returnId: string, items: ReceiptLine[], note?: string) =>
     api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, items, note }),
   confirmReturnReceipt: (receiptId: string) => api.post<ReturnReceipt>(`/api/inventory/return-receipts/${receiptId}/confirm`),
+  /** FR-INV04: a count stores S at its cutoff version and the counted quantity; S itself does not move. */
+  counts: (params: { productId?: string; page?: number; size?: number }) =>
+    api.get<PageResult<StockCount>>(`/api/inventory/counts${query(params)}`),
+  createCount: (body: { productId: string; countedQuantity: number; note?: string }) =>
+    api.post<StockCount>("/api/inventory/counts", body),
+  /** FR-INV05: one PENDING request per product; `supersedesId` replaces the open one. Approval adds the delta to the current S. */
+  adjustments: (params: { status?: AdjustmentStatus | ""; productId?: string; page?: number; size?: number }) =>
+    api.get<PageResult<StockAdjustment>>(`/api/inventory/adjustments${query(params)}`),
+  requestAdjustment: (body: { countId?: string; productId?: string; delta?: number; reason: string; supersedesId?: string }) =>
+    api.post<StockAdjustment>("/api/inventory/adjustments", body),
+  approveAdjustment: (adjustmentId: string, note?: string) =>
+    api.post<StockAdjustmentResult>(`/api/inventory/adjustments/${adjustmentId}/approve`, { note }),
+  rejectAdjustment: (adjustmentId: string, note: string) =>
+    api.post<StockAdjustment>(`/api/inventory/adjustments/${adjustmentId}/reject`, { note }),
 };

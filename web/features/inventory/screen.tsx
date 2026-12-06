@@ -14,11 +14,15 @@ import { useSession } from "@/features/session/provider";
 import { errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import {
+  ADJUSTMENT_LABELS,
   MOVEMENT_LABELS,
   RESERVATION_LABELS,
+  type AdjustmentStatus,
   type Balance,
   type MovementType,
   type ReservationHistory,
+  type StockAdjustment,
+  type StockCount,
   type StockTransaction,
 } from "@/types/inventory";
 import { inventoryApi } from "./api";
@@ -45,7 +49,7 @@ function stockStatus(balance: Balance): { label: string; tone: "green" | "amber"
 }
 
 export function InventoryScreen() {
-  const [tab, setTab] = useState<"balances" | "history">("balances");
+  const [tab, setTab] = useState<"balances" | "history" | "counts">("balances");
   return (
     <>
       <PageHeading
@@ -59,8 +63,11 @@ export function InventoryScreen() {
         <button className={tab === "history" ? "selected" : ""} onClick={() => setTab("history")}>
           Lịch sử kho
         </button>
+        <button className={tab === "counts" ? "selected" : ""} onClick={() => setTab("counts")}>
+          Kiểm kê
+        </button>
       </div>
-      {tab === "balances" ? <BalancesTab /> : <HistoryTab />}
+      {tab === "balances" ? <BalancesTab /> : tab === "history" ? <HistoryTab /> : <CountTab />}
     </>
   );
 }
@@ -661,5 +668,492 @@ function HistoryTab() {
         </div>
       </div>
     </section>
+  );
+}
+
+function deltaTone(delta: number): "green" | "amber" | "gray" {
+  return delta === 0 ? "gray" : delta > 0 ? "green" : "amber";
+}
+
+function signed(value: number, scale: number) {
+  return `${value > 0 ? "+" : ""}${qty(value, scale)}`;
+}
+
+/**
+ * FR-INV04 / FR-INV05: a count records the gap between the counted quantity and S at that moment; the warehouse
+ * then asks for the delta to be applied and someone else (inventory.adjust.approve) approves. Approval adds the
+ * delta to the S current at approval time, so a sale in between is not overwritten.
+ */
+function CountTab() {
+  const { notify, hasPermission, user } = useSession();
+  const canCount = hasPermission("inventory.count");
+  const canApprove = hasPermission("inventory.adjust.approve");
+  const [balances, setBalances] = useState<Balance[]>([]);
+  const [counts, setCounts] = useState<StockCount[]>([]);
+  const [adjustments, setAdjustments] = useState<StockAdjustment[]>([]);
+  const [status, setStatus] = useState<AdjustmentStatus | "">("PENDING");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [lastCount, setLastCount] = useState<StockCount | null>(null);
+  const [requesting, setRequesting] = useState<StockCount | null>(null);
+  const [deciding, setDeciding] = useState<{ adjustment: StockAdjustment; kind: "approve" | "reject" } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = useCallback(() => {
+    setLoading(true);
+    setReloadKey((key) => key + 1);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      inventoryApi.balances({ page: 0, size: 200 }),
+      inventoryApi.counts({ page: 0, size: PAGE_SIZE }),
+      inventoryApi.adjustments({ status, page: 0, size: PAGE_SIZE }),
+    ])
+      .then(([balancePage, countPage, adjustmentPage]) => {
+        if (cancelled) return;
+        setBalances(balancePage.items);
+        setCounts(countPage.items);
+        setAdjustments(adjustmentPage.items);
+        setError("");
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, reloadKey]);
+
+  const products = useProductNames([
+    ...balances.map((b) => b.productId),
+    ...counts.map((c) => c.productId),
+    ...adjustments.map((a) => a.productId),
+  ]);
+  const scaleOf = (productId: string) => balances.find((b) => b.productId === productId)?.quantityScale ?? 3;
+
+  return (
+    <>
+      {canCount && (
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>Kiểm kê sản phẩm</h2>
+            <span className="subtle">Ghi số thực đếm; tồn hệ thống không đổi cho tới khi điều chỉnh được duyệt</span>
+          </div>
+          <CountForm
+            balances={balances}
+            products={products}
+            onCounted={(count) => {
+              setLastCount(count);
+              notify(
+                count.deltaQuantity === 0
+                  ? "Kiểm kê khớp với hệ thống."
+                  : `Kiểm kê lệch ${signed(count.deltaQuantity, scaleOf(count.productId))} so với hệ thống.`,
+              );
+              reload();
+            }}
+          />
+          {lastCount && (
+            <div className="row between">
+              <p className="muted">
+                {productLabel(products, lastCount.productId)} · hệ thống {qty(lastCount.systemQuantity, scaleOf(lastCount.productId))} ·
+                thực đếm {qty(lastCount.actualQuantity, scaleOf(lastCount.productId))} · lệch{" "}
+                <Badge tone={deltaTone(lastCount.deltaQuantity)}>{signed(lastCount.deltaQuantity, scaleOf(lastCount.productId))}</Badge>
+              </p>
+              {lastCount.deltaQuantity !== 0 && !lastCount.adjustmentId && (
+                <Button variant="secondary" onClick={() => setRequesting(lastCount)}>
+                  Gửi yêu cầu điều chỉnh
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Yêu cầu điều chỉnh tồn</h2>
+          <span className="subtle">{formatNumber(adjustments.length)} yêu cầu</span>
+        </div>
+        <div className="panel-toolbar">
+          <select
+            aria-label="Trạng thái yêu cầu"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as AdjustmentStatus | "");
+              setLoading(true);
+            }}
+          >
+            <option value="PENDING">Chờ duyệt</option>
+            <option value="APPROVED">Đã duyệt</option>
+            <option value="REJECTED">Đã từ chối</option>
+            <option value="">Tất cả</option>
+          </select>
+          <Button variant="secondary" onClick={reload} disabled={loading}>
+            Tải lại
+          </Button>
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời điểm</th>
+                <th>Sản phẩm</th>
+                <th>Hệ thống → thực đếm</th>
+                <th>Chênh lệch</th>
+                <th>Lý do</th>
+                <th>Người yêu cầu</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {adjustments.map((item) => {
+                const scale = scaleOf(item.productId);
+                const own = item.requestedBy === user?.userId;
+                return (
+                  <tr key={item.adjustmentId}>
+                    <td>{formatDateTime(item.createdAt)}</td>
+                    <td title={item.productId}>{productLabel(products, item.productId)}</td>
+                    <td>
+                      {qty(item.systemQuantity, scale)} → {qty(item.actualQuantity, scale)}
+                    </td>
+                    <td>
+                      <Badge tone={deltaTone(item.deltaQuantity)}>{signed(item.deltaQuantity, scale)}</Badge>
+                    </td>
+                    <td>{item.reason}</td>
+                    <td title={item.requestedBy}>{own ? "Bạn" : shortId(item.requestedBy)}</td>
+                    <td>
+                      <Badge tone={item.status === "APPROVED" ? "green" : item.status === "REJECTED" ? "gray" : "amber"}>
+                        {ADJUSTMENT_LABELS[item.status]}
+                      </Badge>
+                      {item.decisionReason && <div className="muted">{item.decisionReason}</div>}
+                    </td>
+                    <td>
+                      {canApprove && item.status === "PENDING" && (
+                        <div className="table-actions">
+                          <button onClick={() => setDeciding({ adjustment: item, kind: "approve" })} disabled={own} title={own ? "Người duyệt phải khác người yêu cầu" : undefined}>
+                            Duyệt
+                          </button>
+                          <button onClick={() => setDeciding({ adjustment: item, kind: "reject" })}>Từ chối</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!loading && !adjustments.length && <EmptyState text="Không có yêu cầu điều chỉnh nào ở trạng thái này." />}
+        <p className="subtle">
+          Khi duyệt, chênh lệch được cộng vào tồn hiện tại (không ghi đè bằng số đếm): kiểm kê 100 → 95, bán thêm 10 rồi duyệt thì tồn là 85.
+          Người duyệt phải khác người yêu cầu; tồn sau điều chỉnh không được âm hay thấp hơn lượng đang giữ.
+        </p>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Phiếu kiểm kê gần đây</h2>
+          <span className="subtle">{formatNumber(counts.length)} phiếu</span>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời điểm</th>
+                <th>Sản phẩm</th>
+                <th>Hệ thống</th>
+                <th>Thực đếm</th>
+                <th>Chênh lệch</th>
+                <th>Ghi chú</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {counts.map((item) => {
+                const scale = scaleOf(item.productId);
+                return (
+                  <tr key={item.countId}>
+                    <td>{formatDateTime(item.countedAt)}</td>
+                    <td title={item.productId}>{productLabel(products, item.productId)}</td>
+                    <td>{qty(item.systemQuantity, scale)}</td>
+                    <td>{qty(item.actualQuantity, scale)}</td>
+                    <td>
+                      <Badge tone={deltaTone(item.deltaQuantity)}>{signed(item.deltaQuantity, scale)}</Badge>
+                    </td>
+                    <td>{item.note ?? "—"}</td>
+                    <td>
+                      {item.adjustmentId ? (
+                        <span className="muted">Đã gửi yêu cầu</span>
+                      ) : canCount && item.deltaQuantity !== 0 ? (
+                        <div className="table-actions">
+                          <button onClick={() => setRequesting(item)}>Yêu cầu điều chỉnh</button>
+                        </div>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!loading && !counts.length && <EmptyState text="Chưa có phiếu kiểm kê." />}
+      </section>
+
+      {requesting && (
+        <RequestAdjustmentDialog
+          count={requesting}
+          label={productLabel(products, requesting.productId)}
+          scale={scaleOf(requesting.productId)}
+          pending={adjustments.find((a) => a.productId === requesting.productId && a.status === "PENDING") ?? null}
+          onClose={() => setRequesting(null)}
+          onSaved={() => {
+            setRequesting(null);
+            setLastCount((current) => (current && current.countId === requesting.countId ? { ...current, adjustmentId: "sent" } : current));
+            notify("Đã gửi yêu cầu điều chỉnh, chờ người có quyền duyệt.");
+            reload();
+          }}
+        />
+      )}
+      {deciding && (
+        <DecisionDialog
+          adjustment={deciding.adjustment}
+          kind={deciding.kind}
+          label={productLabel(products, deciding.adjustment.productId)}
+          scale={scaleOf(deciding.adjustment.productId)}
+          onClose={() => setDeciding(null)}
+          onSaved={(message) => {
+            setDeciding(null);
+            notify(message);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CountForm({
+  balances,
+  products,
+  onCounted,
+}: {
+  balances: Balance[];
+  products: ReturnType<typeof useProductNames>;
+  onCounted: (count: StockCount) => void;
+}) {
+  const [productId, setProductId] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const balance = balances.find((b) => b.productId === productId);
+  const step = balance && balance.quantityScale > 0 ? String(1 / 10 ** balance.quantityScale) : "1";
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const counted = Number(String(data.get("counted") ?? "").trim());
+    const note = String(data.get("note") ?? "").trim();
+    if (!productId) {
+      setError("Chọn sản phẩm cần kiểm kê.");
+      return;
+    }
+    if (!Number.isFinite(counted) || counted < 0) {
+      setError("Số lượng thực đếm không được âm.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const count = await inventoryApi.createCount({ productId, countedQuantity: counted, note: note || undefined });
+      form.reset();
+      setProductId("");
+      onCounted(count);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="panel-toolbar" onSubmit={submit}>
+      <label className="field">
+        Sản phẩm
+        <select aria-label="Sản phẩm kiểm kê" value={productId} onChange={(e) => setProductId(e.target.value)} required>
+          <option value="">— Chọn sản phẩm —</option>
+          {balances.map((b) => (
+            <option key={b.productId} value={b.productId}>
+              {productLabel(products, b.productId)} · tồn {qty(b.onHandQuantity, b.quantityScale)} {b.unitCode}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Field label={`Thực đếm${balance ? ` (${balance.unitCode})` : ""}`} name="counted" type="number" min="0" step={step} placeholder="Số lượng đếm được" required />
+      <Field label="Ghi chú (không bắt buộc)" name="note" maxLength={500} placeholder="Ví dụ: kiểm kê cuối ngày, kệ A2..." />
+      <Button disabled={busy}>{busy ? "Đang lưu…" : "Ghi phiếu kiểm kê"}</Button>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function RequestAdjustmentDialog({
+  count,
+  label,
+  scale,
+  pending,
+  onClose,
+  onSaved,
+}: {
+  count: StockCount;
+  label: string;
+  scale: number;
+  /** The product's open request, if any: the new one must replace it explicitly. */
+  pending: StockAdjustment | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const reason = String(data.get("reason") ?? "").trim();
+    const supersede = data.get("supersede") === "on";
+    if (!reason) {
+      setError("Yêu cầu điều chỉnh phải có lý do.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await inventoryApi.requestAdjustment({
+        countId: count.countId,
+        reason,
+        supersedesId: supersede && pending ? pending.adjustmentId : undefined,
+      });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Yêu cầu điều chỉnh tồn" onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted">
+          {label} · hệ thống {qty(count.systemQuantity, scale)} · thực đếm {qty(count.actualQuantity, scale)} · chênh lệch{" "}
+          <strong>{signed(count.deltaQuantity, scale)}</strong>
+        </p>
+        <Field label="Lý do điều chỉnh" name="reason" maxLength={500} placeholder="Ví dụ: hao hụt khi xếp kệ, hàng vỡ, đếm sót..." required />
+        {pending && (
+          <label className="field">
+            <span>
+              <input type="checkbox" name="supersede" /> Thay thế yêu cầu đang chờ duyệt ({signed(pending.deltaQuantity, scale)}, {pending.reason})
+            </span>
+          </label>
+        )}
+        <p className="form-note">Chênh lệch sẽ được cộng vào tồn tại thời điểm duyệt; người duyệt phải khác bạn.</p>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button disabled={busy}>{busy ? "Đang gửi…" : "Gửi yêu cầu"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DecisionDialog({
+  adjustment,
+  kind,
+  label,
+  scale,
+  onClose,
+  onSaved,
+}: {
+  adjustment: StockAdjustment;
+  kind: "approve" | "reject";
+  label: string;
+  scale: number;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const note = String(new FormData(event.currentTarget).get("note") ?? "").trim();
+    if (kind === "reject" && !note) {
+      setError("Từ chối điều chỉnh phải có lý do.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (kind === "approve") {
+        const result = await inventoryApi.approveAdjustment(adjustment.adjustmentId, note || undefined);
+        onSaved(`Đã duyệt điều chỉnh: tồn ${label} nay là ${qty(result.balance.onHandQuantity, scale)}.`);
+      } else {
+        await inventoryApi.rejectAdjustment(adjustment.adjustmentId, note);
+        onSaved("Đã từ chối yêu cầu điều chỉnh.");
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={kind === "approve" ? "Duyệt điều chỉnh tồn" : "Từ chối điều chỉnh tồn"} onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted">
+          {label} · chênh lệch <strong>{signed(adjustment.deltaQuantity, scale)}</strong> · lý do: {adjustment.reason}
+        </p>
+        <Field
+          label={kind === "approve" ? "Ghi chú (không bắt buộc)" : "Lý do từ chối"}
+          name="note"
+          maxLength={500}
+          required={kind === "reject"}
+          placeholder={kind === "approve" ? "Ví dụ: đã đối chiếu với phiếu kiểm kê" : "Ví dụ: cần kiểm kê lại, số liệu chưa khớp"}
+        />
+        {kind === "approve" && (
+          <p className="form-note">Chênh lệch được cộng vào tồn hiện tại; hệ thống từ chối nếu kết quả âm hoặc thấp hơn lượng đang giữ.</p>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button variant={kind === "approve" ? "primary" : "danger"} disabled={busy}>
+            {busy ? "Đang xử lý…" : kind === "approve" ? "Duyệt" : "Từ chối"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
