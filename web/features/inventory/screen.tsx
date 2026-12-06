@@ -11,7 +11,7 @@ import {
   StatCard,
 } from "@/components/ui";
 import { useSession } from "@/features/session/provider";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import {
   MOVEMENT_LABELS,
@@ -68,6 +68,8 @@ export function InventoryScreen() {
 function BalancesTab() {
   const { notify, hasPermission } = useSession();
   const canSetThreshold = hasPermission("inventory.threshold.manage");
+  const canStockIn = hasPermission("inventory.stock_in");
+  const canStockOut = hasPermission("inventory.stock_out");
   const [summary, setSummary] = useState<{ productCount: number; reservedTotal: number; lowStockCount: number } | null>(null);
   const [rows, setRows] = useState<Balance[]>([]);
   const [total, setTotal] = useState(0);
@@ -78,6 +80,7 @@ function BalancesTab() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Balance | null>(null);
   const [editing, setEditing] = useState<Balance | null>(null);
+  const [movement, setMovement] = useState<{ balance: Balance; type: "in" | "out" } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(() => {
@@ -200,6 +203,10 @@ function BalancesTab() {
                       <div className="table-actions">
                         <button onClick={() => setSelected(row)}>Chi tiết</button>
                         {canSetThreshold && <button onClick={() => setEditing(row)}>Ngưỡng</button>}
+                        {canStockIn && <button onClick={() => setMovement({ balance: row, type: "in" })}>Nhập</button>}
+                        {canStockOut && row.availableQuantity > 0 && (
+                          <button onClick={() => setMovement({ balance: row, type: "out" })}>Xuất</button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -229,6 +236,20 @@ function BalancesTab() {
         Mức tồn tối thiểu bằng 0 hoặc chưa đặt không tạo cảnh báo. Thêm sản phẩm mới ở mục Sản phẩm; tồn khởi tạo bằng 0.
       </p>
       {selected && <BalanceDetail balance={selected} onClose={() => setSelected(null)} />}
+      {movement && (
+        <MovementDialog
+          balance={movement.balance}
+          type={movement.type}
+          label={productLabel(products, movement.balance.productId)}
+          onClose={() => setMovement(null)}
+          onSaved={(updated) => {
+            setRows((items) => items.map((item) => (item.productId === updated.productId ? updated : item)));
+            setMovement(null);
+            notify(movement.type === "in" ? "Đã ghi nhận nhập kho." : "Đã ghi nhận xuất kho.");
+            load();
+          }}
+        />
+      )}
       {editing && (
         <ThresholdDialog
           balance={editing}
@@ -242,6 +263,101 @@ function BalancesTab() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * FR-INV02 / FR-INV03: one Idempotency-Key per opened dialog, so a retry after a network error
+ * (same key, same payload) cannot add the quantity twice.
+ */
+function MovementDialog({
+  balance,
+  type,
+  label,
+  onClose,
+  onSaved,
+}: {
+  balance: Balance;
+  type: "in" | "out";
+  label: string;
+  onClose: () => void;
+  onSaved: (updated: Balance) => void;
+}) {
+  const [idempotencyKey] = useState(() => newIdempotencyKey());
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const step = balance.quantityScale > 0 ? String(1 / 10 ** balance.quantityScale) : "1";
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const quantity = Number(String(data.get("quantity") ?? "").trim());
+    const reason = String(data.get("reason") ?? "").trim();
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setError("Số lượng phải lớn hơn 0.");
+      return;
+    }
+    if (type === "out" && !reason) {
+      setError("Xuất kho phải có lý do.");
+      return;
+    }
+    if (type === "out" && quantity > balance.availableQuantity) {
+      setError(`Chỉ còn ${qty(balance.availableQuantity, balance.quantityScale)} ${balance.unitCode} khả dụng.`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const result =
+        type === "in"
+          ? await inventoryApi.stockIn({ productId: balance.productId, quantity, reason: reason || undefined }, idempotencyKey)
+          : await inventoryApi.stockOut({ productId: balance.productId, quantity, reason }, idempotencyKey);
+      onSaved(result.balance);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={type === "in" ? "Nhập kho" : "Xuất kho"} onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted">
+          {label} · tồn {qty(balance.onHandQuantity, balance.quantityScale)} {balance.unitCode}
+          {type === "out" && ` · khả dụng ${qty(balance.availableQuantity, balance.quantityScale)} ${balance.unitCode}`}
+        </p>
+        <Field
+          label={`Số lượng (${balance.unitCode})`}
+          name="quantity"
+          type="number"
+          min={step}
+          step={step}
+          max={type === "out" ? balance.availableQuantity : undefined}
+          placeholder="Nhập số lượng..."
+          required
+        />
+        <Field
+          label={type === "out" ? "Lý do xuất kho" : "Lý do / chứng từ (không bắt buộc)"}
+          name="reason"
+          maxLength={500}
+          placeholder={type === "out" ? "Ví dụ: hàng hỏng, hết hạn, chuyển trả nhà cung cấp..." : "Ví dụ: nhập hàng NCC A, phiếu NH-001..."}
+          required={type === "out"}
+        />
+        {type === "out" && (
+          <p className="form-note">Chỉ xuất được trong phần khả dụng A = S − R; lượng đang giữ cho đơn không bị trừ.</p>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button disabled={busy}>{busy ? "Đang lưu…" : type === "in" ? "Ghi nhận nhập" : "Ghi nhận xuất"}</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

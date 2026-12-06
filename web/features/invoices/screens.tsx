@@ -8,6 +8,8 @@ import {
   Modal,
   PageHeading,
   SearchInput,
+  StatusBadge,
+  Table,
 } from "@/components/ui";
 import { useDemo } from "@/features/demo/provider";
 import { formatDate, formatMoney, normalizeText } from "@/lib/format";
@@ -73,8 +75,7 @@ export function InvoicesScreen() {
             </Button>
           )}
         </div>
-        <div className="table-scroll">
-          <table>
+        <Table zebra>
             <thead>
               <tr>
                 <th>Mã hóa đơn</th>
@@ -102,11 +103,7 @@ export function InvoicesScreen() {
                   <td>{order.method === "cash" ? "Tiền mặt" : "QR"}</td>
                   <td>{formatMoney(order.total)}</td>
                   <td>
-                    <Badge
-                      tone={order.status === "completed" ? "green" : "gray"}
-                    >
-                      {order.status === "completed" ? "Hoàn tất" : "Đã hủy"}
-                    </Badge>
+                    <StatusBadge status={order.status} />
                   </td>
                   <td>
                     <Link className="text-link" href={`/invoices/${order.id}`}>
@@ -116,8 +113,7 @@ export function InvoicesScreen() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </Table>
         {!matches.length && (
           <EmptyState text="Không tìm thấy hóa đơn phù hợp." />
         )}
