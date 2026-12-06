@@ -1,12 +1,51 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button, EmptyState, Icon, Modal, PageHeading } from "@/components/ui";
-import { useDemo } from "@/features/demo/provider";
+import { LookupTab, type Selection } from "@/features/law/lookup";
+import { useSession } from "@/features/session/provider";
+
+type Tab = "lookup" | "chat";
+
+/** SRS 2.2.5: "Tra cứu" reads the legal graph from rag-service; "Hỏi đáp" is wired to the assistant in a later branch. */
+export function LawScreen() {
+  const params = useSearchParams();
+  const initialSelection: Selection = params.get("node")
+    ? { kind: "node", id: params.get("node") as string }
+    : params.get("doc")
+      ? { kind: "doc", id: params.get("doc") as string }
+      : null;
+  const [tab, setTab] = useState<Tab>(params.get("tab") === "chat" ? "chat" : "lookup");
+
+  return (
+    <>
+      <PageHeading
+        title="Tra cứu luật"
+        description="Văn bản, điều khoản và quy định dành cho hộ kinh doanh: thuế, đăng ký kinh doanh, hóa đơn, kế toán, lao động."
+      />
+      <nav className="tabs" aria-label="Chế độ tra cứu" style={{ marginBottom: 16 }}>
+        <button type="button" className={tab === "lookup" ? "selected" : ""} onClick={() => setTab("lookup")}>
+          Tra cứu văn bản
+        </button>
+        <button type="button" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}>
+          Hỏi đáp
+        </button>
+      </nav>
+      {tab === "lookup" ? (
+        <LookupTab initialQuery={params.get("q") ?? ""} initialSelection={initialSelection} />
+      ) : (
+        <ChatTab />
+      )}
+    </>
+  );
+}
+
 type Message = { id: number; role: "user" | "assistant"; text: string };
 const SAMPLE_REPLY =
-  "Đây là câu trả lời mẫu để minh họa bố cục hội thoại. Nội dung pháp luật và nguồn trích dẫn đã kiểm chứng sẽ do dịch vụ tra cứu luật cung cấp khi được kết nối.";
-export function LawScreen() {
-  const { notify } = useDemo();
+  "Đây là câu trả lời mẫu để minh họa bố cục hội thoại. Trợ lý hỏi đáp có trích dẫn sẽ được nối với kho văn bản ở nhánh tiếp theo; trong lúc đó hãy dùng thẻ Tra cứu văn bản.";
+
+function ChatTab() {
+  const { notify } = useSession();
   const [messages, setMessages] = useState<Message[]>([
     { id: 1, role: "user", text: "Cách tính thuế cho hộ kinh doanh?" },
     { id: 2, role: "assistant", text: SAMPLE_REPLY },
@@ -30,10 +69,6 @@ export function LawScreen() {
   }
   return (
     <>
-      <PageHeading
-        title="Tra cứu luật"
-        description="Hỏi đáp về thuế và quy định dành cho hộ kinh doanh."
-      />
       <section className="panel chat-panel">
         <div className="chat-header">
           <div className="row">
@@ -158,10 +193,10 @@ export function LawScreen() {
       {source && (
         <Modal title="Nguồn trích dẫn" onClose={() => setSource(false)}>
           <div className="stack">
-            <p>Chưa kết nối kho văn bản pháp luật.</p>
+            <p>Trợ lý hỏi đáp chưa được nối với kho văn bản.</p>
             <p className="muted">
-              Khi tích hợp dịch vụ RAG, khu vực này sẽ hiển thị văn bản, điều
-              khoản, hiệu lực và liên kết nguồn của câu trả lời.
+              Khi tích hợp xong, khu vực này sẽ hiển thị văn bản, điều
+              khoản, hiệu lực và liên kết nguồn của câu trả lời. Dùng thẻ Tra cứu văn bản để xem kho hiện có.
             </p>
             <Button variant="secondary" onClick={() => setSource(false)}>
               Đóng

@@ -1,0 +1,207 @@
+{
+  "document": {
+    "docNumber": "198/2025/QH15",
+    "title": "Nghị quyết về một số cơ chế, chính sách đặc biệt phát triển kinh tế tư nhân",
+    "docType": "NGHI_QUYET",
+    "field": "THUE",
+    "issuer": "Quốc hội",
+    "issuedDate": "2025-05-17",
+    "effectiveDate": "2025-05-17",
+    "effectiveStatus": "CON_HIEU_LUC",
+    "sourceUrl": "https://luatvietnam.vn/doanh-nghiep/nghi-quyet-198-2025-qh15-co-che-chinh-sach-dac-biet-phat-trien-kinh-te-tu-nhan-400419-d1.html",
+    "summary": "Điều 10 quy định hộ kinh doanh, cá nhân kinh doanh không áp dụng phương pháp khoán thuế từ ngày 01/01/2026 (nộp thuế theo pháp luật về quản lý thuế) và chấm dứt thu, nộp lệ phí môn bài từ 01/01/2026; Điều 3 định nghĩa hộ kinh doanh, cá nhân kinh doanh."
+  },
+  "nodes": [
+    {
+      "key": "c1",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương I",
+      "heading": "QUY ĐỊNH CHUNG",
+      "content": null
+    },
+    {
+      "key": "c4",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương IV",
+      "heading": "HỖ TRỢ TÀI CHÍNH, TÍN DỤNG VÀ MUA SẮM CÔNG",
+      "content": null
+    },
+    {
+      "key": "c7",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương VII",
+      "heading": "ĐIỀU KHOẢN THI HÀNH",
+      "content": null
+    },
+    {
+      "key": "d1",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 1",
+      "heading": "Phạm vi điều chỉnh",
+      "content": "Nghị quyết này quy định một số cơ chế, chính sách đặc biệt phát triển kinh tế tư nhân."
+    },
+    {
+      "key": "d2",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 2",
+      "heading": "Đối tượng áp dụng",
+      "content": "Nghị quyết này áp dụng đối với doanh nghiệp, hộ kinh doanh, cá nhân kinh doanh và tổ chức, cá nhân khác có liên quan."
+    },
+    {
+      "key": "d3",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 3",
+      "heading": "Giải thích từ ngữ",
+      "content": "1. Doanh nghiệp khởi nghiệp sáng tạo là doanh nghiệp được thành lập để thực hiện ý tưởng trên cơ sở khai thác tài sản trí tuệ, công nghệ, mô hình kinh doanh mới và có khả năng tăng trưởng nhanh.\n2. Hộ kinh doanh là loại hình kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập theo quy định của pháp luật và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ kinh doanh.\n3. Cá nhân kinh doanh là cá nhân có thực hiện hoạt động kinh doanh và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh."
+    },
+    {
+      "key": "d3.k1",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Doanh nghiệp khởi nghiệp sáng tạo là doanh nghiệp được thành lập để thực hiện ý tưởng trên cơ sở khai thác tài sản trí tuệ, công nghệ, mô hình kinh doanh mới và có khả năng tăng trưởng nhanh."
+    },
+    {
+      "key": "d3.k2",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh là loại hình kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập theo quy định của pháp luật và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ kinh doanh."
+    },
+    {
+      "key": "d3.k3",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Cá nhân kinh doanh là cá nhân có thực hiện hoạt động kinh doanh và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh."
+    },
+    {
+      "key": "d10",
+      "parent": "c4",
+      "level": "DIEU",
+      "label": "Điều 10",
+      "heading": "Hỗ trợ thuế, phí, lệ phí",
+      "content": "1. Miễn thuế thu nhập doanh nghiệp trong thời hạn 02 năm và giảm 50% số thuế phải nộp trong 04 năm tiếp theo đối với thu nhập từ hoạt động khởi nghiệp đổi mới sáng tạo của doanh nghiệp khởi nghiệp sáng tạo, công ty quản lý quỹ đầu tư khởi nghiệp sáng tạo, tổ chức trung gian hỗ trợ khởi nghiệp đổi mới sáng tạo. Việc xác định thời gian miễn, giảm thuế thực hiện theo quy định của pháp luật về thuế thu nhập doanh nghiệp.\n2. Miễn thuế thu nhập cá nhân, thuế thu nhập doanh nghiệp đối với khoản thu nhập từ chuyển nhượng cổ phần, phần vốn góp, quyền góp vốn, quyền mua cổ phần, quyền mua phần vốn góp vào doanh nghiệp khởi nghiệp sáng tạo.\n3. Miễn thuế thu nhập cá nhân trong thời hạn 02 năm và giảm 50% số thuế phải nộp trong 04 năm tiếp theo đối với thu nhập từ tiền lương, tiền công của chuyên gia, nhà khoa học nhận được từ doanh nghiệp khởi nghiệp sáng tạo, trung tâm nghiên cứu phát triển, trung tâm đổi mới sáng tạo, tổ chức trung gian hỗ trợ khởi nghiệp đổi mới sáng tạo.\n4. Miễn thuế thu nhập doanh nghiệp cho doanh nghiệp nhỏ và vừa trong 03 năm kể từ ngày được cấp Giấy chứng nhận đăng ký doanh nghiệp lần đầu.\n5. Chi phí đào tạo và đào tạo lại nhân lực của doanh nghiệp lớn cho doanh nghiệp nhỏ và vừa tham gia chuỗi được tính vào chi phí được trừ để xác định thu nhập chịu thuế khi tính thuế thu nhập doanh nghiệp.\n6. Hộ kinh doanh, cá nhân kinh doanh không áp dụng phương pháp khoán thuế từ ngày 01 tháng 01 năm 2026. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo pháp luật về quản lý thuế.\n7. Chấm dứt việc thu, nộp lệ phí môn bài từ ngày 01 tháng 01 năm 2026.\n8. Miễn thu phí, lệ phí cho tổ chức, cá nhân, doanh nghiệp đối với các loại giấy tờ nếu phải cấp lại, cấp đổi khi thực hiện sắp xếp, tổ chức lại bộ máy nhà nước theo quy định của pháp luật."
+    },
+    {
+      "key": "d10.k1",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Miễn thuế thu nhập doanh nghiệp trong thời hạn 02 năm và giảm 50% số thuế phải nộp trong 04 năm tiếp theo đối với thu nhập từ hoạt động khởi nghiệp đổi mới sáng tạo của doanh nghiệp khởi nghiệp sáng tạo, công ty quản lý quỹ đầu tư khởi nghiệp sáng tạo, tổ chức trung gian hỗ trợ khởi nghiệp đổi mới sáng tạo. Việc xác định thời gian miễn, giảm thuế thực hiện theo quy định của pháp luật về thuế thu nhập doanh nghiệp."
+    },
+    {
+      "key": "d10.k2",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Miễn thuế thu nhập cá nhân, thuế thu nhập doanh nghiệp đối với khoản thu nhập từ chuyển nhượng cổ phần, phần vốn góp, quyền góp vốn, quyền mua cổ phần, quyền mua phần vốn góp vào doanh nghiệp khởi nghiệp sáng tạo."
+    },
+    {
+      "key": "d10.k3",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Miễn thuế thu nhập cá nhân trong thời hạn 02 năm và giảm 50% số thuế phải nộp trong 04 năm tiếp theo đối với thu nhập từ tiền lương, tiền công của chuyên gia, nhà khoa học nhận được từ doanh nghiệp khởi nghiệp sáng tạo, trung tâm nghiên cứu phát triển, trung tâm đổi mới sáng tạo, tổ chức trung gian hỗ trợ khởi nghiệp đổi mới sáng tạo."
+    },
+    {
+      "key": "d10.k4",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Miễn thuế thu nhập doanh nghiệp cho doanh nghiệp nhỏ và vừa trong 03 năm kể từ ngày được cấp Giấy chứng nhận đăng ký doanh nghiệp lần đầu."
+    },
+    {
+      "key": "d10.k5",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Chi phí đào tạo và đào tạo lại nhân lực của doanh nghiệp lớn cho doanh nghiệp nhỏ và vừa tham gia chuỗi được tính vào chi phí được trừ để xác định thu nhập chịu thuế khi tính thuế thu nhập doanh nghiệp."
+    },
+    {
+      "key": "d10.k6",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 6",
+      "heading": null,
+      "content": "6. Hộ kinh doanh, cá nhân kinh doanh không áp dụng phương pháp khoán thuế từ ngày 01 tháng 01 năm 2026. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo pháp luật về quản lý thuế."
+    },
+    {
+      "key": "d10.k7",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 7",
+      "heading": null,
+      "content": "7. Chấm dứt việc thu, nộp lệ phí môn bài từ ngày 01 tháng 01 năm 2026."
+    },
+    {
+      "key": "d10.k8",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 8",
+      "heading": null,
+      "content": "8. Miễn thu phí, lệ phí cho tổ chức, cá nhân, doanh nghiệp đối với các loại giấy tờ nếu phải cấp lại, cấp đổi khi thực hiện sắp xếp, tổ chức lại bộ máy nhà nước theo quy định của pháp luật."
+    },
+    {
+      "key": "d17",
+      "parent": "c7",
+      "level": "DIEU",
+      "label": "Điều 17",
+      "heading": "Điều khoản thi hành",
+      "content": "1. Nghị quyết này có hiệu lực thi hành từ ngày được Quốc hội thông qua.\n2. Trường hợp có quy định khác nhau về cùng một vấn đề giữa Nghị quyết này với luật, nghị quyết khác của Quốc hội thì áp dụng quy định của Nghị quyết này. Trường hợp văn bản quy phạm pháp luật khác có quy định cơ chế, chính sách ưu đãi hoặc thuận lợi hơn Nghị quyết này thì áp dụng theo quy định tại văn bản quy phạm pháp luật đó."
+    },
+    {
+      "key": "d17.k1",
+      "parent": "d17",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Nghị quyết này có hiệu lực thi hành từ ngày được Quốc hội thông qua."
+    },
+    {
+      "key": "d17.k2",
+      "parent": "d17",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Trường hợp có quy định khác nhau về cùng một vấn đề giữa Nghị quyết này với luật, nghị quyết khác của Quốc hội thì áp dụng quy định của Nghị quyết này. Trường hợp văn bản quy phạm pháp luật khác có quy định cơ chế, chính sách ưu đãi hoặc thuận lợi hơn Nghị quyết này thì áp dụng theo quy định tại văn bản quy phạm pháp luật đó."
+    }
+  ],
+  "relations": [
+    {
+      "fromKey": "d10",
+      "type": "REFERS",
+      "toDocNumber": "108/2025/QH15",
+      "toKey": "d13",
+      "note": "Khoản 6 Điều 10: từ 01/01/2026 hộ kinh doanh, cá nhân kinh doanh nộp thuế theo pháp luật về quản lý thuế (Điều 13 Luật Quản lý thuế 108/2025/QH15)."
+    },
+    {
+      "fromKey": "d10",
+      "type": "REFERS",
+      "toDocNumber": "40/2021/TT-BTC",
+      "toKey": "d7",
+      "note": "Khoản 6 Điều 10 chấm dứt phương pháp khoán thuế (Điều 7 Thông tư 40/2021/TT-BTC) từ 01/01/2026."
+    },
+    {
+      "fromKey": "d10",
+      "type": "REFERS",
+      "toDocNumber": "139/2016/NĐ-CP",
+      "toKey": "d4",
+      "note": "Khoản 7 Điều 10: chấm dứt thu, nộp lệ phí môn bài từ 01/01/2026."
+    }
+  ]
+}

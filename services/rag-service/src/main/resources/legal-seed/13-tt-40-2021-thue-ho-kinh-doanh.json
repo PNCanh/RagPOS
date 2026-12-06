@@ -1,0 +1,534 @@
+{
+  "document": {
+    "docNumber": "40/2021/TT-BTC",
+    "title": "Thông tư hướng dẫn thuế giá trị gia tăng, thuế thu nhập cá nhân và quản lý thuế đối với hộ kinh doanh, cá nhân kinh doanh",
+    "docType": "THONG_TU",
+    "field": "THUE",
+    "issuer": "Bộ Tài chính",
+    "issuedDate": "2021-06-01",
+    "effectiveDate": "2021-08-01",
+    "effectiveStatus": "HET_HIEU_LUC",
+    "sourceUrl": "https://luatvietnam.vn/thue/thong-tu-40-2021-tt-btc-huong-dan-thue-gtgt-thue-tncn-voi-ho-kinh-doanh-203539-d1.html",
+    "summary": "Văn bản hướng dẫn thuế GTGT, TNCN cho hộ kinh doanh giai đoạn 2021-2025 (ba phương pháp: kê khai, từng lần phát sinh, khoán; ngưỡng 100 triệu đồng/năm); đã được sửa đổi bởi Thông tư 100/2021/TT-BTC và hết hiệu lực từ 05/3/2026, bị thay thế bởi Thông tư 18/2026/TT-BTC (khoản 2 Điều 9) cùng Nghị định 68/2026/NĐ-CP; phương pháp khoán chấm dứt từ 01/01/2026 theo Nghị quyết 198/2025/QH15."
+  },
+  "nodes": [
+    {
+      "key": "c1",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương I",
+      "heading": "NHỮNG QUY ĐỊNH CHUNG",
+      "content": null
+    },
+    {
+      "key": "c2",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương II",
+      "heading": "NGUYÊN TẮC, PHƯƠNG PHÁP VÀ CĂN CỨ TÍNH THUẾ ĐỐI VỚI HỘ KINH DOANH, CÁ NHÂN KINH DOANH",
+      "content": null
+    },
+    {
+      "key": "c5",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương V",
+      "heading": "TỔ CHỨC THỰC HIỆN",
+      "content": null
+    },
+    {
+      "key": "d1",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 1",
+      "heading": "Phạm vi điều chỉnh",
+      "content": "Thông tư này hướng dẫn về thuế giá trị gia tăng (GTGT), thuế thu nhập cá nhân (TNCN) và quản lý thuế đối với hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d2",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 2",
+      "heading": "Đối tượng áp dụng",
+      "content": "1. Hộ kinh doanh, cá nhân kinh doanh là cá nhân cư trú có hoạt động sản xuất, kinh doanh hàng hóa, dịch vụ thuộc tất cả các lĩnh vực, ngành nghề sản xuất, kinh doanh theo quy định của pháp luật, bao gồm cả một số trường hợp sau:\na) Hành nghề độc lập trong những lĩnh vực, ngành nghề được cấp giấy phép hoặc chứng chỉ hành nghề theo quy định của pháp luật;\nb) Hoạt động đại lý bán đúng giá đối với đại lý xổ số, đại lý bảo hiểm, đại lý bán hàng đa cấp của cá nhân trực tiếp ký hợp đồng với doanh nghiệp xổ số, doanh nghiệp bảo hiểm, doanh nghiệp bán hàng đa cấp;\nc) Hợp tác kinh doanh với tổ chức;\nd) Sản xuất, kinh doanh nông nghiệp, lâm nghiệp, làm muối, nuôi trồng, đánh bắt thủy sản không đáp ứng điều kiện được miễn thuế theo quy định của pháp luật về thuế GTGT, thuế TNCN;\nđ) Hoạt động thương mại điện tử, bao gồm cả trường hợp cá nhân có thu nhập từ sản phẩm, dịch vụ nội dung thông tin số theo quy định của pháp luật về thương mại điện tử.\n2. Hộ kinh doanh, cá nhân kinh doanh có hoạt động sản xuất, kinh doanh tại chợ biên giới, chợ cửa khẩu, chợ trong khu kinh tế cửa khẩu trên lãnh thổ Việt Nam;\n3. Cá nhân cho thuê tài sản;\n4. Cá nhân chuyển nhượng tên miền internet quốc gia Việt Nam “.vn”;\n5. Tổ chức hợp tác kinh doanh với cá nhân;\n6. Tổ chức, cá nhân khai thuế thay, nộp thuế thay cho cá nhân;\n7. Doanh nghiệp xổ số, doanh nghiệp bảo hiểm, doanh nghiệp bán hàng đa cấp trả thu nhập cho cá nhân trực tiếp ký hợp đồng đại lý bán đúng giá đối với xổ số, bảo hiểm, bán hàng đa cấp;\n8. Cơ quan thuế, cơ quan nhà nước, tổ chức, cá nhân khác có liên quan."
+    },
+    {
+      "key": "d2.k1",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Hộ kinh doanh, cá nhân kinh doanh là cá nhân cư trú có hoạt động sản xuất, kinh doanh hàng hóa, dịch vụ thuộc tất cả các lĩnh vực, ngành nghề sản xuất, kinh doanh theo quy định của pháp luật, bao gồm cả một số trường hợp sau:\na) Hành nghề độc lập trong những lĩnh vực, ngành nghề được cấp giấy phép hoặc chứng chỉ hành nghề theo quy định của pháp luật;\nb) Hoạt động đại lý bán đúng giá đối với đại lý xổ số, đại lý bảo hiểm, đại lý bán hàng đa cấp của cá nhân trực tiếp ký hợp đồng với doanh nghiệp xổ số, doanh nghiệp bảo hiểm, doanh nghiệp bán hàng đa cấp;\nc) Hợp tác kinh doanh với tổ chức;\nd) Sản xuất, kinh doanh nông nghiệp, lâm nghiệp, làm muối, nuôi trồng, đánh bắt thủy sản không đáp ứng điều kiện được miễn thuế theo quy định của pháp luật về thuế GTGT, thuế TNCN;\nđ) Hoạt động thương mại điện tử, bao gồm cả trường hợp cá nhân có thu nhập từ sản phẩm, dịch vụ nội dung thông tin số theo quy định của pháp luật về thương mại điện tử."
+    },
+    {
+      "key": "d2.k2",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh có hoạt động sản xuất, kinh doanh tại chợ biên giới, chợ cửa khẩu, chợ trong khu kinh tế cửa khẩu trên lãnh thổ Việt Nam;"
+    },
+    {
+      "key": "d2.k3",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Cá nhân cho thuê tài sản;"
+    },
+    {
+      "key": "d2.k4",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Cá nhân chuyển nhượng tên miền internet quốc gia Việt Nam “.vn”;"
+    },
+    {
+      "key": "d2.k5",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Tổ chức hợp tác kinh doanh với cá nhân;"
+    },
+    {
+      "key": "d2.k6",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 6",
+      "heading": null,
+      "content": "6. Tổ chức, cá nhân khai thuế thay, nộp thuế thay cho cá nhân;"
+    },
+    {
+      "key": "d2.k7",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 7",
+      "heading": null,
+      "content": "7. Doanh nghiệp xổ số, doanh nghiệp bảo hiểm, doanh nghiệp bán hàng đa cấp trả thu nhập cho cá nhân trực tiếp ký hợp đồng đại lý bán đúng giá đối với xổ số, bảo hiểm, bán hàng đa cấp;"
+    },
+    {
+      "key": "d2.k8",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 8",
+      "heading": null,
+      "content": "8. Cơ quan thuế, cơ quan nhà nước, tổ chức, cá nhân khác có liên quan."
+    },
+    {
+      "key": "d3",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 3",
+      "heading": "Giải thích từ ngữ",
+      "content": "Ngoài các từ ngữ đã được giải thích tại Luật Quản lý thuế, các Luật thuế và các Nghị định quy định liên quan, một số từ ngữ khác trong Thông tư này được hiểu như sau:\n1. “Hộ kinh doanh” là cơ sở sản xuất, kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ theo quy định tại Điều 79 Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 của Chính phủ về đăng ký doanh nghiệp và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có). Trường hợp các thành viên của hộ gia đình đăng ký hộ kinh doanh thì ủy quyền cho một thành viên làm đại diện hộ kinh doanh. Cá nhân đăng ký hộ kinh doanh, người được các thành viên hộ gia đình ủy quyền làm đại diện hộ kinh doanh là chủ hộ kinh doanh. Hộ gia đình sản xuất nông, lâm, ngư nghiệp, làm muối và những người bán hàng rong, quà vặt, buôn chuyến, kinh doanh lưu động, kinh doanh thời vụ, làm dịch vụ có thu nhập thấp không phải đăng ký hộ kinh doanh, trừ trường hợp kinh doanh các ngành, nghề đầu tư kinh doanh có điều kiện, Ủy ban nhân dân tỉnh, thành phố trực thuộc trung ương quy định mức thu nhập thấp áp dụng trên phạm vi địa phương.\n2. “Hộ kinh doanh, cá nhân kinh doanh quy mô lớn” là hộ kinh doanh, cá nhân kinh doanh có quy mô về doanh thu, lao động đáp ứng từ mức cao nhất về tiêu chí của doanh nghiệp siêu nhỏ trở lên, cụ thể như sau: hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực nông nghiệp, lâm nghiệp, thủy sản và lĩnh vực công nghiệp, xây dựng có số lao động tham gia bảo hiểm xã hội bình quân năm từ 10 người trở lên hoặc tổng doanh thu của năm trước liền kề từ 3 tỷ đồng trở lên; hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực thương mại, dịch vụ có số lao động tham gia bảo hiểm xã hội bình quân năm từ 10 người trở lên hoặc tổng doanh thu của năm trước liền kề từ 10 tỷ đồng trở lên.\n3. “Phương pháp kê khai” là phương pháp khai thuế, tính thuế theo tỷ lệ trên doanh thu thực tế phát sinh theo kỳ tháng hoặc quý.\n4. “Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai” là hộ kinh doanh, cá nhân kinh doanh quy mô lớn; hộ kinh doanh, cá nhân kinh doanh chưa đáp ứng quy mô lớn nhưng lựa chọn nộp thuế theo phương pháp kê khai.\n5. “Phương pháp khai thuế theo từng lần phát sinh” là phương pháp khai thuế, tính thuế theo tỷ lệ trên doanh thu thực tế từng lần phát sinh.\n6. “Cá nhân kinh doanh nộp thuế theo từng lần phát sinh” là cá nhân kinh doanh không thường xuyên và không có địa điểm kinh doanh cố định.\n7. “Phương pháp khoán” là phương pháp tính thuế theo tỷ lệ trên doanh thu khoán do cơ quan thuế xác định để tính mức thuế khoán theo quy định tại Điều 51 Luật Quản lý thuế.\n8. “Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán” là hộ kinh doanh, cá nhân kinh doanh không thực hiện hoặc thực hiện không đầy đủ chế độ kế toán, hóa đơn, chứng từ, trừ trường hợp hộ kinh doanh, cá nhân kinh doanh thuộc trường hợp nộp thuế theo phương pháp kê khai và cá nhân kinh doanh thuộc trường hợp nộp thuế theo từng lần phát sinh.\n9. “Mức thuế khoán” là tiền thuế và các khoản thu khác thuộc ngân sách nhà nước phải nộp của hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán do cơ quan thuế xác định theo quy định tại Điều 51 Luật Quản lý thuế.\n10. “Tổ chức hợp tác kinh doanh với cá nhân” là tổ chức thỏa thuận với cá nhân về việc cùng đóng góp tài sản, công sức để thực hiện hoạt động sản xuất, kinh doanh, cùng hưởng lợi, cùng chịu trách nhiệm theo quy định tại Điều 504 Bộ Luật Dân sự ngày 24/11/2015 và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có).\n11. “Hoạt động thương mại điện tử” là việc tiến hành một phần hoặc toàn bộ quy trình của hoạt động thương mại bằng phương tiện điện tử có kết nối với mạng internet, mạng viễn thông di động hoặc các mạng mở khác theo quy định tại khoản 1 Điều 3 Nghị định số 52/2013/NĐ-CP ngày 16/5/2013 của Chính phủ về thương mại điện tử và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có).\n12. “Sản phẩm nội dung thông tin số” là sản phẩm nội dung, thông tin bao gồm văn bản, dữ liệu, hình ảnh, âm thanh được thể hiện dưới dạng số, được lưu giữ, truyền đưa trên môi trường mạng theo quy định tại khoản 11 Điều 3 Nghị định số 71/2007/NĐ-CP ngày 03/5/2007 của Chính phủ quy định chi tiết và hướng dẫn thực hiện một số điều của Luật công nghệ thông tin về công nghiệp công nghệ thông tin và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có).\n13. “Dịch vụ nội dung thông tin số” là dịch vụ được cung cấp trên môi trường mạng hoạt động trực tiếp hỗ trợ, phục vụ việc sản xuất, khai thác, phát hành, nâng cấp, bảo hành, bảo trì sản phẩm nội dung thông tin số và các hoạt động tương tự khác liên quan đến nội dung thông tin số theo quy định tại khoản 12 Điều 3 Nghị định số 71/2007/NĐ-CP ngày 03/5/2007 của Chính phủ và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có).\n14. “Chi cục Thuế” bao gồm Chi cục Thuế và Chi cục Thuế khu vực.\n15. “Cơ sở dữ liệu của cơ quan thuế” bao gồm hệ thống thông tin tích hợp tập trung của ngành thuế; kết quả xác minh, khảo sát các yếu tố sản xuất, kinh doanh; kết quả kiểm tra, thanh tra thuế; cơ sở dữ liệu riêng. Các yếu tố sản xuất, kinh doanh phải xác minh, khảo sát bao gồm: chi phí nhân công; chi phí điện; chi phí nước; chi phí viễn thông; chi phí thuê kho bãi, mặt bằng kinh doanh; chi phí quản lý; chi phí khác.\n16. “Cơ sở dữ liệu riêng” là cơ sở dữ liệu do cơ quan thuế xây dựng và quản lý, sử dụng riêng cho từng địa phương."
+    },
+    {
+      "key": "d3.k1",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. “Hộ kinh doanh” là cơ sở sản xuất, kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ theo quy định tại Điều 79 Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 của Chính phủ về đăng ký doanh nghiệp và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có). Trường hợp các thành viên của hộ gia đình đăng ký hộ kinh doanh thì ủy quyền cho một thành viên làm đại diện hộ kinh doanh. Cá nhân đăng ký hộ kinh doanh, người được các thành viên hộ gia đình ủy quyền làm đại diện hộ kinh doanh là chủ hộ kinh doanh. Hộ gia đình sản xuất nông, lâm, ngư nghiệp, làm muối và những người bán hàng rong, quà vặt, buôn chuyến, kinh doanh lưu động, kinh doanh thời vụ, làm dịch vụ có thu nhập thấp không phải đăng ký hộ kinh doanh, trừ trường hợp kinh doanh các ngành, nghề đầu tư kinh doanh có điều kiện, Ủy ban nhân dân tỉnh, thành phố trực thuộc trung ương quy định mức thu nhập thấp áp dụng trên phạm vi địa phương."
+    },
+    {
+      "key": "d3.k2",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. “Hộ kinh doanh, cá nhân kinh doanh quy mô lớn” là hộ kinh doanh, cá nhân kinh doanh có quy mô về doanh thu, lao động đáp ứng từ mức cao nhất về tiêu chí của doanh nghiệp siêu nhỏ trở lên, cụ thể như sau: hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực nông nghiệp, lâm nghiệp, thủy sản và lĩnh vực công nghiệp, xây dựng có số lao động tham gia bảo hiểm xã hội bình quân năm từ 10 người trở lên hoặc tổng doanh thu của năm trước liền kề từ 3 tỷ đồng trở lên; hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực thương mại, dịch vụ có số lao động tham gia bảo hiểm xã hội bình quân năm từ 10 người trở lên hoặc tổng doanh thu của năm trước liền kề từ 10 tỷ đồng trở lên."
+    },
+    {
+      "key": "d3.k3",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. “Phương pháp kê khai” là phương pháp khai thuế, tính thuế theo tỷ lệ trên doanh thu thực tế phát sinh theo kỳ tháng hoặc quý."
+    },
+    {
+      "key": "d3.k4",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. “Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai” là hộ kinh doanh, cá nhân kinh doanh quy mô lớn; hộ kinh doanh, cá nhân kinh doanh chưa đáp ứng quy mô lớn nhưng lựa chọn nộp thuế theo phương pháp kê khai."
+    },
+    {
+      "key": "d3.k5",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. “Phương pháp khai thuế theo từng lần phát sinh” là phương pháp khai thuế, tính thuế theo tỷ lệ trên doanh thu thực tế từng lần phát sinh."
+    },
+    {
+      "key": "d3.k6",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 6",
+      "heading": null,
+      "content": "6. “Cá nhân kinh doanh nộp thuế theo từng lần phát sinh” là cá nhân kinh doanh không thường xuyên và không có địa điểm kinh doanh cố định."
+    },
+    {
+      "key": "d3.k7",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 7",
+      "heading": null,
+      "content": "7. “Phương pháp khoán” là phương pháp tính thuế theo tỷ lệ trên doanh thu khoán do cơ quan thuế xác định để tính mức thuế khoán theo quy định tại Điều 51 Luật Quản lý thuế."
+    },
+    {
+      "key": "d3.k8",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 8",
+      "heading": null,
+      "content": "8. “Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán” là hộ kinh doanh, cá nhân kinh doanh không thực hiện hoặc thực hiện không đầy đủ chế độ kế toán, hóa đơn, chứng từ, trừ trường hợp hộ kinh doanh, cá nhân kinh doanh thuộc trường hợp nộp thuế theo phương pháp kê khai và cá nhân kinh doanh thuộc trường hợp nộp thuế theo từng lần phát sinh."
+    },
+    {
+      "key": "d3.k9",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 9",
+      "heading": null,
+      "content": "9. “Mức thuế khoán” là tiền thuế và các khoản thu khác thuộc ngân sách nhà nước phải nộp của hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán do cơ quan thuế xác định theo quy định tại Điều 51 Luật Quản lý thuế."
+    },
+    {
+      "key": "d3.k10",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 10",
+      "heading": null,
+      "content": "10. “Tổ chức hợp tác kinh doanh với cá nhân” là tổ chức thỏa thuận với cá nhân về việc cùng đóng góp tài sản, công sức để thực hiện hoạt động sản xuất, kinh doanh, cùng hưởng lợi, cùng chịu trách nhiệm theo quy định tại Điều 504 Bộ Luật Dân sự ngày 24/11/2015 và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có)."
+    },
+    {
+      "key": "d3.k11",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 11",
+      "heading": null,
+      "content": "11. “Hoạt động thương mại điện tử” là việc tiến hành một phần hoặc toàn bộ quy trình của hoạt động thương mại bằng phương tiện điện tử có kết nối với mạng internet, mạng viễn thông di động hoặc các mạng mở khác theo quy định tại khoản 1 Điều 3 Nghị định số 52/2013/NĐ-CP ngày 16/5/2013 của Chính phủ về thương mại điện tử và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có)."
+    },
+    {
+      "key": "d3.k12",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 12",
+      "heading": null,
+      "content": "12. “Sản phẩm nội dung thông tin số” là sản phẩm nội dung, thông tin bao gồm văn bản, dữ liệu, hình ảnh, âm thanh được thể hiện dưới dạng số, được lưu giữ, truyền đưa trên môi trường mạng theo quy định tại khoản 11 Điều 3 Nghị định số 71/2007/NĐ-CP ngày 03/5/2007 của Chính phủ quy định chi tiết và hướng dẫn thực hiện một số điều của Luật công nghệ thông tin về công nghiệp công nghệ thông tin và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có)."
+    },
+    {
+      "key": "d3.k13",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 13",
+      "heading": null,
+      "content": "13. “Dịch vụ nội dung thông tin số” là dịch vụ được cung cấp trên môi trường mạng hoạt động trực tiếp hỗ trợ, phục vụ việc sản xuất, khai thác, phát hành, nâng cấp, bảo hành, bảo trì sản phẩm nội dung thông tin số và các hoạt động tương tự khác liên quan đến nội dung thông tin số theo quy định tại khoản 12 Điều 3 Nghị định số 71/2007/NĐ-CP ngày 03/5/2007 của Chính phủ và các văn bản hướng dẫn hoặc sửa đổi, bổ sung hoặc thay thế (nếu có)."
+    },
+    {
+      "key": "d3.k14",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 14",
+      "heading": null,
+      "content": "14. “Chi cục Thuế” bao gồm Chi cục Thuế và Chi cục Thuế khu vực."
+    },
+    {
+      "key": "d3.k15",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 15",
+      "heading": null,
+      "content": "15. “Cơ sở dữ liệu của cơ quan thuế” bao gồm hệ thống thông tin tích hợp tập trung của ngành thuế; kết quả xác minh, khảo sát các yếu tố sản xuất, kinh doanh; kết quả kiểm tra, thanh tra thuế; cơ sở dữ liệu riêng. Các yếu tố sản xuất, kinh doanh phải xác minh, khảo sát bao gồm: chi phí nhân công; chi phí điện; chi phí nước; chi phí viễn thông; chi phí thuê kho bãi, mặt bằng kinh doanh; chi phí quản lý; chi phí khác."
+    },
+    {
+      "key": "d3.k16",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 16",
+      "heading": null,
+      "content": "16. “Cơ sở dữ liệu riêng” là cơ sở dữ liệu do cơ quan thuế xây dựng và quản lý, sử dụng riêng cho từng địa phương."
+    },
+    {
+      "key": "d4",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 4",
+      "heading": "Nguyên tắc tính thuế",
+      "content": "1. Nguyên tắc tính thuế đối với hộ kinh doanh, cá nhân kinh doanh được thực hiện theo các quy định của pháp luật hiện hành về thuế GTGT, thuế TNCN và các văn bản quy phạm pháp luật có liên quan.\n2. Hộ kinh doanh, cá nhân kinh doanh có doanh thu từ hoạt động sản xuất, kinh doanh trong năm dương lịch từ 100 triệu đồng trở xuống thì thuộc trường hợp không phải nộp thuế GTGT và không phải nộp thuế TNCN theo quy định pháp luật về thuế GTGT và thuế TNCN. Hộ kinh doanh, cá nhân kinh doanh có trách nhiệm khai thuế chính xác, trung thực, đầy đủ và nộp hồ sơ thuế đúng hạn; chịu trách nhiệm trước pháp luật về tính chính xác, trung thực, đầy đủ của hồ sơ thuế theo quy định.\n3. Hộ kinh doanh, cá nhân kinh doanh theo hình thức nhóm cá nhân, hộ gia đình thì mức doanh thu từ 100 triệu đồng/năm trở xuống để xác định cá nhân không phải nộp thuế GTGT, không phải nộp thuế TNCN được xác định cho một (01) người đại diện duy nhất của nhóm cá nhân, hộ gia đình trong năm tính thuế."
+    },
+    {
+      "key": "d4.k1",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Nguyên tắc tính thuế đối với hộ kinh doanh, cá nhân kinh doanh được thực hiện theo các quy định của pháp luật hiện hành về thuế GTGT, thuế TNCN và các văn bản quy phạm pháp luật có liên quan."
+    },
+    {
+      "key": "d4.k2",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh có doanh thu từ hoạt động sản xuất, kinh doanh trong năm dương lịch từ 100 triệu đồng trở xuống thì thuộc trường hợp không phải nộp thuế GTGT và không phải nộp thuế TNCN theo quy định pháp luật về thuế GTGT và thuế TNCN. Hộ kinh doanh, cá nhân kinh doanh có trách nhiệm khai thuế chính xác, trung thực, đầy đủ và nộp hồ sơ thuế đúng hạn; chịu trách nhiệm trước pháp luật về tính chính xác, trung thực, đầy đủ của hồ sơ thuế theo quy định."
+    },
+    {
+      "key": "d4.k3",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Hộ kinh doanh, cá nhân kinh doanh theo hình thức nhóm cá nhân, hộ gia đình thì mức doanh thu từ 100 triệu đồng/năm trở xuống để xác định cá nhân không phải nộp thuế GTGT, không phải nộp thuế TNCN được xác định cho một (01) người đại diện duy nhất của nhóm cá nhân, hộ gia đình trong năm tính thuế."
+    },
+    {
+      "key": "d5",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 5",
+      "heading": "Phương pháp tính thuế đối với hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai",
+      "content": "1. Phương pháp kê khai áp dụng đối với hộ kinh doanh, cá nhân kinh doanh quy mô lớn; và hộ kinh doanh, cá nhân kinh doanh chưa đáp ứng quy mô lớn nhưng lựa chọn nộp thuế theo phương pháp kê khai.\n2. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai thực hiện khai thuế theo tháng trừ trường hợp hộ kinh doanh, cá nhân kinh doanh mới ra kinh doanh và hộ kinh doanh, cá nhân kinh doanh đáp ứng các tiêu chí khai thuế theo quý và lựa chọn khai thuế theo quý theo quy định tại Điều 9 Nghị định số 126/2020/NĐ-CP ngày 19/10/2020 của Chính phủ.\n3. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai nếu xác định doanh thu tính thuế không phù hợp thực tế thì cơ quan thuế thực hiện ấn định doanh thu tính thuế theo quy định tại Điều 50 Luật Quản lý thuế.\n4. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai phải thực hiện chế độ kế toán, hóa đơn, chứng từ. Trường hợp hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực, ngành nghề có căn cứ xác định được doanh thu theo xác nhận của cơ quan chức năng thì không phải thực hiện chế độ kế toán.\n5. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai không phải quyết toán thuế."
+    },
+    {
+      "key": "d5.k1",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Phương pháp kê khai áp dụng đối với hộ kinh doanh, cá nhân kinh doanh quy mô lớn; và hộ kinh doanh, cá nhân kinh doanh chưa đáp ứng quy mô lớn nhưng lựa chọn nộp thuế theo phương pháp kê khai."
+    },
+    {
+      "key": "d5.k2",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai thực hiện khai thuế theo tháng trừ trường hợp hộ kinh doanh, cá nhân kinh doanh mới ra kinh doanh và hộ kinh doanh, cá nhân kinh doanh đáp ứng các tiêu chí khai thuế theo quý và lựa chọn khai thuế theo quý theo quy định tại Điều 9 Nghị định số 126/2020/NĐ-CP ngày 19/10/2020 của Chính phủ."
+    },
+    {
+      "key": "d5.k3",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai nếu xác định doanh thu tính thuế không phù hợp thực tế thì cơ quan thuế thực hiện ấn định doanh thu tính thuế theo quy định tại Điều 50 Luật Quản lý thuế."
+    },
+    {
+      "key": "d5.k4",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai phải thực hiện chế độ kế toán, hóa đơn, chứng từ. Trường hợp hộ kinh doanh, cá nhân kinh doanh trong lĩnh vực, ngành nghề có căn cứ xác định được doanh thu theo xác nhận của cơ quan chức năng thì không phải thực hiện chế độ kế toán."
+    },
+    {
+      "key": "d5.k5",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai không phải quyết toán thuế."
+    },
+    {
+      "key": "d6",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 6",
+      "heading": "Phương pháp tính thuế đối với cá nhân kinh doanh nộp thuế theo từng lần phát sinh",
+      "content": "1. Phương pháp khai thuế theo từng lần phát sinh áp dụng đối với cá nhân kinh doanh không thường xuyên và không có địa điểm kinh doanh cố định. Kinh doanh không thường xuyên được xác định tuỳ theo đặc điểm hoạt động sản xuất, kinh doanh của từng lĩnh vực, ngành nghề và do cá nhân tự xác định để lựa chọn phương pháp khai thuế theo hướng dẫn tại Thông tư này. Địa điểm kinh doanh cố định là nơi cá nhân tiến hành hoạt động sản xuất, kinh doanh như: địa điểm giao dịch, cửa hàng, cửa hiệu, nhà xưởng, nhà kho, bến, bãi hoặc địa điểm tương tự khác.\n2. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh bao gồm:\na) Cá nhân kinh doanh lưu động;\nb) Cá nhân là chủ thầu xây dựng tư nhân;\nc) Cá nhân chuyển nhượng tên miền internet quốc gia Việt Nam “.vn”;\nd) Cá nhân có thu nhập từ sản phẩm, dịch vụ nội dung thông tin số nếu không lựa chọn nộp thuế theo phương pháp kê khai.\n3. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh không bắt buộc phải thực hiện chế độ kế toán, nhưng phải thực hiện việc lưu trữ hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hóa, dịch vụ hợp pháp và xuất trình kèm theo hồ sơ khai thuế theo từng lần phát sinh.\n4. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh thực hiện khai thuế khi có phát sinh doanh thu chịu thuế."
+    },
+    {
+      "key": "d6.k1",
+      "parent": "d6",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Phương pháp khai thuế theo từng lần phát sinh áp dụng đối với cá nhân kinh doanh không thường xuyên và không có địa điểm kinh doanh cố định. Kinh doanh không thường xuyên được xác định tuỳ theo đặc điểm hoạt động sản xuất, kinh doanh của từng lĩnh vực, ngành nghề và do cá nhân tự xác định để lựa chọn phương pháp khai thuế theo hướng dẫn tại Thông tư này. Địa điểm kinh doanh cố định là nơi cá nhân tiến hành hoạt động sản xuất, kinh doanh như: địa điểm giao dịch, cửa hàng, cửa hiệu, nhà xưởng, nhà kho, bến, bãi hoặc địa điểm tương tự khác."
+    },
+    {
+      "key": "d6.k2",
+      "parent": "d6",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh bao gồm:\na) Cá nhân kinh doanh lưu động;\nb) Cá nhân là chủ thầu xây dựng tư nhân;\nc) Cá nhân chuyển nhượng tên miền internet quốc gia Việt Nam “.vn”;\nd) Cá nhân có thu nhập từ sản phẩm, dịch vụ nội dung thông tin số nếu không lựa chọn nộp thuế theo phương pháp kê khai."
+    },
+    {
+      "key": "d6.k3",
+      "parent": "d6",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh không bắt buộc phải thực hiện chế độ kế toán, nhưng phải thực hiện việc lưu trữ hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hóa, dịch vụ hợp pháp và xuất trình kèm theo hồ sơ khai thuế theo từng lần phát sinh."
+    },
+    {
+      "key": "d6.k4",
+      "parent": "d6",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Cá nhân kinh doanh nộp thuế theo từng lần phát sinh thực hiện khai thuế khi có phát sinh doanh thu chịu thuế."
+    },
+    {
+      "key": "d7",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 7",
+      "heading": "Phương pháp tính thuế đối với hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán",
+      "content": "1. Phương pháp khoán được áp dụng đối với hộ kinh doanh, cá nhân kinh doanh không thuộc trường hợp nộp thuế theo phương pháp kê khai và không thuộc trường hợp nộp thuế theo từng lần phát sinh theo hướng dẫn tại Điều 5, Điều 6 Thông tư này.\n2. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán (Hộ khoán) không phải thực hiện chế độ kế toán. Hộ khoán sử dụng hóa đơn lẻ phải lưu trữ và xuất trình cho cơ quan thuế các hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hoá, dịch vụ hợp pháp khi đề nghị cấp, bán lẻ hóa đơn theo từng lần phát sinh. Riêng trường hợp hộ khoán kinh doanh tại chợ biên giới, chợ cửa khẩu, chợ trong khu kinh tế cửa khẩu trên lãnh thổ Việt Nam phải thực hiện việc lưu trữ hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hóa hợp pháp và xuất trình khi cơ quan quản lý nhà nước có thẩm quyền yêu cầu.\n3. Hộ khoán kinh doanh không trọn năm (không đủ 12 tháng trong năm dương lịch) bao gồm: hộ khoán mới ra kinh doanh, hộ khoán kinh doanh thường xuyên theo thời vụ, hộ khoán ngừng, tạm ngừng kinh doanh. Đối với hộ khoán kinh doanh không trọn năm, mức doanh thu từ 100 triệu đồng/năm trở xuống để xác định hộ khoán không phải nộp thuế GTGT, không phải nộp thuế TNCN là doanh thu tính thuế TNCN của một năm dương lịch (12 tháng); doanh thu tính thuế thực tế để xác định mức thuế khoán phải nộp trong năm là doanh thu tương ứng với số tháng thực tế kinh doanh.\nVí dụ 1: Ông A bắt đầu kinh doanh từ tháng 4 năm 2022, và dự kiến có doanh thu khoán của 09 tháng thực tế kinh doanh là 90 triệu đồng (trung bình 10 triệu đồng/tháng) thì doanh thu tương ứng của một năm (12 tháng) là 120 triệu đồng (>100 triệu đồng). Như vậy, Ông A thuộc diện phải nộp thuế GTGT, phải nộp thuế TNCN tương ứng với doanh thu thực tế phát sinh từ tháng 4 năm 2022 là 90 triệu đồng.\n4. Hộ khoán khai thuế theo năm quy định tại điểm c khoản 2 Điều 44 Luật Quản lý thuế, nộp thuế theo thời hạn ghi trên Thông báo nộp tiền của cơ quan thuế theo quy định tại khoản 2 Điều 55 Luật Quản lý thuế. Trường hợp hộ khoán sử dụng hóa đơn do cơ quan thuế cấp, bán lẻ theo từng số thì hộ khoán khai thuế, nộp thuế riêng đối với doanh thu phát sinh trên hóa đơn đó theo từng lần phát sinh."
+    },
+    {
+      "key": "d7.k1",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Phương pháp khoán được áp dụng đối với hộ kinh doanh, cá nhân kinh doanh không thuộc trường hợp nộp thuế theo phương pháp kê khai và không thuộc trường hợp nộp thuế theo từng lần phát sinh theo hướng dẫn tại Điều 5, Điều 6 Thông tư này."
+    },
+    {
+      "key": "d7.k2",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp khoán (Hộ khoán) không phải thực hiện chế độ kế toán. Hộ khoán sử dụng hóa đơn lẻ phải lưu trữ và xuất trình cho cơ quan thuế các hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hoá, dịch vụ hợp pháp khi đề nghị cấp, bán lẻ hóa đơn theo từng lần phát sinh. Riêng trường hợp hộ khoán kinh doanh tại chợ biên giới, chợ cửa khẩu, chợ trong khu kinh tế cửa khẩu trên lãnh thổ Việt Nam phải thực hiện việc lưu trữ hóa đơn, chứng từ, hợp đồng, hồ sơ chứng minh hàng hóa hợp pháp và xuất trình khi cơ quan quản lý nhà nước có thẩm quyền yêu cầu."
+    },
+    {
+      "key": "d7.k3",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Hộ khoán kinh doanh không trọn năm (không đủ 12 tháng trong năm dương lịch) bao gồm: hộ khoán mới ra kinh doanh, hộ khoán kinh doanh thường xuyên theo thời vụ, hộ khoán ngừng, tạm ngừng kinh doanh. Đối với hộ khoán kinh doanh không trọn năm, mức doanh thu từ 100 triệu đồng/năm trở xuống để xác định hộ khoán không phải nộp thuế GTGT, không phải nộp thuế TNCN là doanh thu tính thuế TNCN của một năm dương lịch (12 tháng); doanh thu tính thuế thực tế để xác định mức thuế khoán phải nộp trong năm là doanh thu tương ứng với số tháng thực tế kinh doanh.\nVí dụ 1: Ông A bắt đầu kinh doanh từ tháng 4 năm 2022, và dự kiến có doanh thu khoán của 09 tháng thực tế kinh doanh là 90 triệu đồng (trung bình 10 triệu đồng/tháng) thì doanh thu tương ứng của một năm (12 tháng) là 120 triệu đồng (>100 triệu đồng). Như vậy, Ông A thuộc diện phải nộp thuế GTGT, phải nộp thuế TNCN tương ứng với doanh thu thực tế phát sinh từ tháng 4 năm 2022 là 90 triệu đồng."
+    },
+    {
+      "key": "d7.k4",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Hộ khoán khai thuế theo năm quy định tại điểm c khoản 2 Điều 44 Luật Quản lý thuế, nộp thuế theo thời hạn ghi trên Thông báo nộp tiền của cơ quan thuế theo quy định tại khoản 2 Điều 55 Luật Quản lý thuế. Trường hợp hộ khoán sử dụng hóa đơn do cơ quan thuế cấp, bán lẻ theo từng số thì hộ khoán khai thuế, nộp thuế riêng đối với doanh thu phát sinh trên hóa đơn đó theo từng lần phát sinh."
+    },
+    {
+      "key": "d10",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 10",
+      "heading": "Căn cứ tính thuế",
+      "content": "Căn cứ tính thuế đối với hộ kinh doanh, cá nhân kinh doanh là doanh thu tính thuế và tỷ lệ thuế tính trên doanh thu.\n1. Doanh thu tính thuế\nDoanh thu tính thuế GTGT và doanh thu tính thuế TNCN đối với hộ kinh doanh, cá nhân kinh doanh là doanh thu bao gồm thuế (trường hợp thuộc diện chịu thuế) của toàn bộ tiền bán hàng, tiền gia công, tiền hoa hồng, tiền cung ứng dịch vụ phát sinh trong kỳ tính thuế từ các hoạt động sản xuất, kinh doanh hàng hóa, dịch vụ, bao gồm cả các khoản thưởng, hỗ trợ đạt doanh số, khuyến mại, chiết khấu thương mại, chiết khấu thanh toán, chi hỗ trợ bằng tiền hoặc không bằng tiền; các khoản trợ giá, phụ thu, phụ trội, phí thu thêm được hưởng theo quy định; các khoản bồi thường vi phạm hợp đồng, bồi thường khác (chỉ tính vào doanh thu tính thuế TNCN); doanh thu khác mà hộ kinh doanh, cá nhân kinh doanh được hưởng không phân biệt đã thu được tiền hay chưa thu được tiền.\n2. Tỷ lệ thuế tính trên doanh thu\na) Tỷ lệ thuế tính trên doanh thu gồm tỷ lệ thuế GTGT và tỷ lệ thuế TNCN áp dụng chi tiết đối với từng lĩnh vực, ngành nghề theo hướng dẫn tại Phụ lục I ban hành kèm theo Thông tư này.\nb) Trường hợp hộ kinh doanh, cá nhân kinh doanh hoạt động nhiều lĩnh vực, ngành nghề thì hộ kinh doanh, cá nhân kinh doanh thực hiện khai và tính thuế theo tỷ lệ thuế tính trên doanh thu áp dụng đối với từng lĩnh vực, ngành nghề. Trường hợp hộ kinh doanh, cá nhân kinh doanh không xác định được doanh thu tính thuế của từng lĩnh vực, ngành nghề hoặc xác định không phù hợp với thực tế kinh doanh thì cơ quan thuế thực hiện ấn định doanh thu tính thuế của từng lĩnh vực, ngành nghề theo quy định của pháp luật về quản lý thuế.\n3. Xác định số thuế phải nộp Số thuế GTGT phải nộp\n=\nDoanh thu tính thuế GTGT\nx\nTỷ lệ thuế GTGT\nSố thuế TNCN phải nộp\n=\nDoanh thu tính thuế TNCN\nx\nTỷ lệ thuế TNCN\nTrong đó:- Doanh thu tính thuế GTGT và doanh thu tính thuế TNCN theo hướng dẫn tại khoản 1 Điều này.- Tỷ lệ thuế GTGT và tỷ lệ thuế TNCN theo hướng dẫn tại Phụ lục I ban hành kèm Thông tư này."
+    },
+    {
+      "key": "d10.k1",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Doanh thu tính thuế\nDoanh thu tính thuế GTGT và doanh thu tính thuế TNCN đối với hộ kinh doanh, cá nhân kinh doanh là doanh thu bao gồm thuế (trường hợp thuộc diện chịu thuế) của toàn bộ tiền bán hàng, tiền gia công, tiền hoa hồng, tiền cung ứng dịch vụ phát sinh trong kỳ tính thuế từ các hoạt động sản xuất, kinh doanh hàng hóa, dịch vụ, bao gồm cả các khoản thưởng, hỗ trợ đạt doanh số, khuyến mại, chiết khấu thương mại, chiết khấu thanh toán, chi hỗ trợ bằng tiền hoặc không bằng tiền; các khoản trợ giá, phụ thu, phụ trội, phí thu thêm được hưởng theo quy định; các khoản bồi thường vi phạm hợp đồng, bồi thường khác (chỉ tính vào doanh thu tính thuế TNCN); doanh thu khác mà hộ kinh doanh, cá nhân kinh doanh được hưởng không phân biệt đã thu được tiền hay chưa thu được tiền."
+    },
+    {
+      "key": "d10.k2",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Tỷ lệ thuế tính trên doanh thu\na) Tỷ lệ thuế tính trên doanh thu gồm tỷ lệ thuế GTGT và tỷ lệ thuế TNCN áp dụng chi tiết đối với từng lĩnh vực, ngành nghề theo hướng dẫn tại Phụ lục I ban hành kèm theo Thông tư này.\nb) Trường hợp hộ kinh doanh, cá nhân kinh doanh hoạt động nhiều lĩnh vực, ngành nghề thì hộ kinh doanh, cá nhân kinh doanh thực hiện khai và tính thuế theo tỷ lệ thuế tính trên doanh thu áp dụng đối với từng lĩnh vực, ngành nghề. Trường hợp hộ kinh doanh, cá nhân kinh doanh không xác định được doanh thu tính thuế của từng lĩnh vực, ngành nghề hoặc xác định không phù hợp với thực tế kinh doanh thì cơ quan thuế thực hiện ấn định doanh thu tính thuế của từng lĩnh vực, ngành nghề theo quy định của pháp luật về quản lý thuế."
+    },
+    {
+      "key": "d10.k3",
+      "parent": "d10",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Xác định số thuế phải nộp Số thuế GTGT phải nộp\n=\nDoanh thu tính thuế GTGT\nx\nTỷ lệ thuế GTGT\nSố thuế TNCN phải nộp\n=\nDoanh thu tính thuế TNCN\nx\nTỷ lệ thuế TNCN\nTrong đó:- Doanh thu tính thuế GTGT và doanh thu tính thuế TNCN theo hướng dẫn tại khoản 1 Điều này.- Tỷ lệ thuế GTGT và tỷ lệ thuế TNCN theo hướng dẫn tại Phụ lục I ban hành kèm Thông tư này."
+    },
+    {
+      "key": "d20",
+      "parent": "c5",
+      "level": "DIEU",
+      "label": "Điều 20",
+      "heading": "Hiệu lực thi hành",
+      "content": "1. Thông tư này có hiệu lực kể từ ngày 01 tháng 8 năm 2021.\n2. Trường hợp cá nhân có phát sinh hợp đồng cho thuê tài sản trong nhiều năm và đã khai thuế, nộp thuế theo quy định trước đây thì không điều chỉnh lại đối với số thuế đã khai, đã nộp theo các quy định trước ngày hiệu lực Thông tư này.\n3. Việc thông báo thời hạn nộp thuế khoán của năm 2021 thực hiện theo các quy định trước thời điểm hiệu lực của Thông tư này đến hết kỳ tính thuế năm 2021.\n4. Hộ kinh doanh, cá nhân kinh doanh đáp ứng điều kiện nộp thuế theo phương pháp kê khai nếu cơ quan thuế đã quản lý thuế theo phương pháp khoán trước thời điểm hiệu lực của Thông tư này và không có yêu cầu chuyển đổi phương pháp tính thuế thì tiếp tục nộp thuế theo phương pháp khoán đến hết kỳ tính thuế năm 2021.\n5. Tổ chức khai thuế thay, nộp thuế thay cho hộ khoán theo quy định tại điểm đ khoản 5 Điều 7 Nghị định số 126/2020/NĐ-CP ngày 19/10/2020 của Chính phủ thực hiện khai thuế thay, nộp thuế thay cho hộ khoán theo hướng dẫn tại Thông tư này kể từ thời điểm hiệu lực của Thông tư.\n6. Bãi bỏ Chương I và Chương II Thông tư số 92/2015/TT-BTC ngày 15/6/2015 của Bộ Tài chính hướng dẫn thực hiện thuế giá trị gia tăng và thuế thu nhập cá nhân đối với cá nhân cư trú có hoạt động kinh doanh; hướng dẫn thực hiện một số nội dung sửa đổi, bổ sung về thuế thu nhập cá nhân quy định tại Luật sửa đổi, bổ sung một số điều của các Luật về thuế số 71/2014/QH13 và Nghị định số 12/2015/NĐ-CP ngày 12/02/2015 của Chính phủ quy định chi tiết thi hành Luật sửa đổi, bổ sung một số điều của các Luật về thuế và sửa đổi, bổ sung một số điều của các Nghị định về thuế. Trong quá trình thực hiện, nếu có vướng mắc, đề nghị các tổ chức, cá nhân phản ánh kịp thời về Bộ Tài chính (Tổng cục Thuế) để nghiên cứu giải quyết./."
+    },
+    {
+      "key": "d20.k1",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Thông tư này có hiệu lực kể từ ngày 01 tháng 8 năm 2021."
+    },
+    {
+      "key": "d20.k2",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Trường hợp cá nhân có phát sinh hợp đồng cho thuê tài sản trong nhiều năm và đã khai thuế, nộp thuế theo quy định trước đây thì không điều chỉnh lại đối với số thuế đã khai, đã nộp theo các quy định trước ngày hiệu lực Thông tư này."
+    },
+    {
+      "key": "d20.k3",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Việc thông báo thời hạn nộp thuế khoán của năm 2021 thực hiện theo các quy định trước thời điểm hiệu lực của Thông tư này đến hết kỳ tính thuế năm 2021."
+    },
+    {
+      "key": "d20.k4",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Hộ kinh doanh, cá nhân kinh doanh đáp ứng điều kiện nộp thuế theo phương pháp kê khai nếu cơ quan thuế đã quản lý thuế theo phương pháp khoán trước thời điểm hiệu lực của Thông tư này và không có yêu cầu chuyển đổi phương pháp tính thuế thì tiếp tục nộp thuế theo phương pháp khoán đến hết kỳ tính thuế năm 2021."
+    },
+    {
+      "key": "d20.k5",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Tổ chức khai thuế thay, nộp thuế thay cho hộ khoán theo quy định tại điểm đ khoản 5 Điều 7 Nghị định số 126/2020/NĐ-CP ngày 19/10/2020 của Chính phủ thực hiện khai thuế thay, nộp thuế thay cho hộ khoán theo hướng dẫn tại Thông tư này kể từ thời điểm hiệu lực của Thông tư."
+    },
+    {
+      "key": "d20.k6",
+      "parent": "d20",
+      "level": "KHOAN",
+      "label": "Khoản 6",
+      "heading": null,
+      "content": "6. Bãi bỏ Chương I và Chương II Thông tư số 92/2015/TT-BTC ngày 15/6/2015 của Bộ Tài chính hướng dẫn thực hiện thuế giá trị gia tăng và thuế thu nhập cá nhân đối với cá nhân cư trú có hoạt động kinh doanh; hướng dẫn thực hiện một số nội dung sửa đổi, bổ sung về thuế thu nhập cá nhân quy định tại Luật sửa đổi, bổ sung một số điều của các Luật về thuế số 71/2014/QH13 và Nghị định số 12/2015/NĐ-CP ngày 12/02/2015 của Chính phủ quy định chi tiết thi hành Luật sửa đổi, bổ sung một số điều của các Luật về thuế và sửa đổi, bổ sung một số điều của các Nghị định về thuế. Trong quá trình thực hiện, nếu có vướng mắc, đề nghị các tổ chức, cá nhân phản ánh kịp thời về Bộ Tài chính (Tổng cục Thuế) để nghiên cứu giải quyết./."
+    }
+  ],
+  "relations": [
+    {
+      "fromKey": "d7",
+      "type": "REFERS",
+      "toDocNumber": "198/2025/QH15",
+      "toKey": "d10",
+      "note": "Phương pháp khoán không còn áp dụng từ 01/01/2026 (khoản 6 Điều 10 Nghị quyết 198/2025/QH15)."
+    },
+    {
+      "fromKey": "d10",
+      "type": "REFERS",
+      "toDocNumber": "48/2024/QH15",
+      "toKey": "d12",
+      "note": "Tỷ lệ % thuế GTGT trên doanh thu theo lĩnh vực, ngành nghề; nội dung tương ứng tại khoản 2 Điều 12 Luật Thuế GTGT 48/2024/QH15."
+    },
+    {
+      "fromKey": "d4",
+      "type": "REFERS",
+      "toDocNumber": "68/2026/NĐ-CP",
+      "toKey": "d3",
+      "note": "Ngưỡng doanh thu 100 triệu đồng/năm tại Điều 4 đã được thay bằng mức mới tại Điều 3, Điều 4 Nghị định 68/2026/NĐ-CP."
+    },
+    {
+      "fromKey": "d5",
+      "type": "REFERS",
+      "toDocNumber": "68/2026/NĐ-CP",
+      "toKey": "d8",
+      "note": "Nguyên tắc khai thuế, tính thuế của hộ kinh doanh từ 2026 quy định tại Điều 8 Nghị định 68/2026/NĐ-CP."
+    }
+  ]
+}

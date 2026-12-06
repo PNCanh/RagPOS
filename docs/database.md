@@ -17,12 +17,12 @@ Dự án RagPOS đầu vào khác bộ Starter database đã cung cấp trước
 | Sales | `sales_db` | `ragpos_sales_app` | 6 | 2 | 8 |
 | Payment | `payment_db` | `ragpos_payment_app` | 4 | 2 | 6 |
 | Reporting | `reporting_db` | `ragpos_report_app` | 10 | 1 | 11 |
-| Ngữ cảnh KnowledgeGraph SQL | `knowledge_db` | `ragpos_knowledge_app` | 2 | 0 | 2 |
-| **Tổng** | **8 database** | **8 role** | **45** | **7** | **52** |
+| KnowledgeGraph (hội thoại SQL + đồ thị luật) | `knowledge_db` | `ragpos_knowledge_app` | 5 | 0 | 5 |
+| **Tổng** | **8 database** | **8 role** | **48** | **7** | **55** |
 
 Inventory, Sales và Payment có bản riêng của `operation_requests` và `outbox_events`; Reporting có `inbox_events`. Mỗi database còn có `ragpos_meta.schema_migrations`, không tính vào bảng nghiệp vụ `public`.
 
-Bản này bật hai bảng hội thoại SQL tùy chọn. Theo SRS bản 2 (mục 3.5, 5.5), văn bản pháp luật, điều khoản, quan hệ và embedding được lưu ngay trong `knowledge_db` bằng PostgreSQL + pgvector (bảng `legal_documents`, `legal_nodes`, `legal_relations`, thêm qua `migrations/knowledge_db/`), không dùng kho đồ thị riêng. Neo4j đã được gỡ khỏi repository; xem [decisions.md](decisions.md).
+Bản này bật hai bảng hội thoại SQL tùy chọn. Theo SRS bản 2 (mục 3.5, 5.5), văn bản pháp luật, điều khoản, quan hệ và embedding được lưu ngay trong `knowledge_db` bằng PostgreSQL + pgvector, không dùng kho đồ thị riêng. Migration `migrations/knowledge_db/002_legal_graph.sql` (DDL trong `ddl/002_legal_graph.ddl.sql`, dùng chung cho test của `rag-service`) tạo extension `vector`, `unaccent`, cấu hình tìm kiếm toàn văn `vi` (bỏ dấu) và ba bảng: `legal_documents` (văn bản, loại, lĩnh vực, trạng thái hiệu lực, `source_version`), `legal_nodes` (cây Chương/Điều/Khoản/Điểm qua `parent_id`, `path`, `tsv` sinh tự động, `embedding vector(1536)` chỉ có khi cấu hình model), `legal_relations` (GUIDES/AMENDS/REPLACES/REFERS giữa điều khoản). Neo4j đã được gỡ khỏi repository; xem [decisions.md](decisions.md).
 
 ## Ánh xạ mã nguồn hiện có
 

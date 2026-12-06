@@ -1,0 +1,369 @@
+{
+  "document": {
+    "docNumber": "01/2021/NĐ-CP",
+    "title": "Nghị định về đăng ký doanh nghiệp",
+    "docType": "NGHI_DINH",
+    "field": "DANG_KY_KD",
+    "issuer": "Chính phủ",
+    "issuedDate": "2021-01-04",
+    "effectiveDate": "2021-01-04",
+    "effectiveStatus": "HET_HIEU_LUC",
+    "sourceUrl": "https://vbpl.vn/van-ban/chi-tiet/nghi-dinh-so-01-2021-nd-cp-ve-dang-ky-doanh-nghiep--153870",
+    "summary": "Chương VIII (Điều 79-94) quy định về hộ kinh doanh và đăng ký hộ kinh doanh tại Cơ quan đăng ký kinh doanh cấp huyện; hết hiệu lực toàn bộ từ 01/07/2025, được thay thế bởi Nghị định 168/2025/NĐ-CP."
+  },
+  "nodes": [
+    {
+      "key": "c8",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương VIII",
+      "heading": "HỘ KINH DOANH VÀ ĐĂNG KÝ HỘ KINH DOANH",
+      "content": null
+    },
+    {
+      "key": "d79",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 79",
+      "heading": "Hộ kinh doanh",
+      "content": "1. Hộ kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ. Trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh thì ủy quyền cho một thành viên làm đại diện hộ kinh doanh. Cá nhân đăng ký hộ kinh doanh, người được các thành viên hộ gia đình ủy quyền làm đại diện hộ kinh doanh là chủ hộ kinh doanh.\n2. Hộ gia đình sản xuất nông, lâm, ngư nghiệp, làm muối và những người bán hàng rong, quà vặt, buôn chuyến, kinh doanh lưu động, kinh doanh thời vụ, làm dịch vụ có thu nhập thấp không phải đăng ký hộ kinh doanh, trò trường hợp kinh doanh các ngành, nghề đầu tư kinh doanh có điều kiện, Ủy ban nhân dân tỉnh, thành phố trực thuộc trung ương quy định mức thu nhập thấp áp dụng trên phạm vi địa phương."
+    },
+    {
+      "key": "d79.k1",
+      "parent": "d79",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Hộ kinh doanh do một cá nhân hoặc các thành viên hộ gia đình đăng ký thành lập và chịu trách nhiệm bằng toàn bộ tài sản của mình đối với hoạt động kinh doanh của hộ. Trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh thì ủy quyền cho một thành viên làm đại diện hộ kinh doanh. Cá nhân đăng ký hộ kinh doanh, người được các thành viên hộ gia đình ủy quyền làm đại diện hộ kinh doanh là chủ hộ kinh doanh."
+    },
+    {
+      "key": "d79.k2",
+      "parent": "d79",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ gia đình sản xuất nông, lâm, ngư nghiệp, làm muối và những người bán hàng rong, quà vặt, buôn chuyến, kinh doanh lưu động, kinh doanh thời vụ, làm dịch vụ có thu nhập thấp không phải đăng ký hộ kinh doanh, trò trường hợp kinh doanh các ngành, nghề đầu tư kinh doanh có điều kiện, Ủy ban nhân dân tỉnh, thành phố trực thuộc trung ương quy định mức thu nhập thấp áp dụng trên phạm vi địa phương."
+    },
+    {
+      "key": "d80",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 80",
+      "heading": "Quyền thành lập hộ kinh doanh và nghĩa vụ đăng ký hộ kinh doanh",
+      "content": "1. Cá nhân, thành viên hộ gia đình là công dân Việt Nam có năng lực hành vi dân sự đầy đủ theo quy định của Bộ luật Dân sự có quyền thành lập hộ kinh doanh theo quy định tại Chương này, trừ các trường hợp sau đây:\na) Người chưa thành niên, người bị hạn chế năng lực hành vi dân sự; người bị mất năng lực hành vi dân sự; người có khó khăn trong nhận thức, làm chủ hành vi;\nb) Người đang bị truy cứu trách nhiệm hình sự, bị tạm giam, đang chấp hành hình phạt tù, đang chấp hành biện pháp xử lý hành chính tại cơ sở cai nghiện bắt buộc, cơ sở giáo dục bắt buộc hoặc đang bị Tòa án cấm đảm nhiệm chức vụ, cấm hành nghề hoặc làm công việc nhất định;\nc) Các trường hợp khác theo quy định của pháp luật có liên quan.\n2. Cá nhân, thành viên hộ gia đình quy định tại khoản 1 Điều này chỉ được đăng ký một hộ kinh doanh trong phạm vi toàn quốc và được quyền góp vốn, mua cổ phần, mua phần vốn góp trong doanh nghiệp với tư cách cá nhân.\n3. Cá nhân, thành viên hộ gia đình đăng ký hộ kinh doanh không được đồng thời là chủ doanh nghiệp tư nhân, thành viên hợp danh của công ty hợp danh trừ trường hợp được sự nhất trí của các thành viên hợp danh còn lại."
+    },
+    {
+      "key": "d80.k1",
+      "parent": "d80",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Cá nhân, thành viên hộ gia đình là công dân Việt Nam có năng lực hành vi dân sự đầy đủ theo quy định của Bộ luật Dân sự có quyền thành lập hộ kinh doanh theo quy định tại Chương này, trừ các trường hợp sau đây:\na) Người chưa thành niên, người bị hạn chế năng lực hành vi dân sự; người bị mất năng lực hành vi dân sự; người có khó khăn trong nhận thức, làm chủ hành vi;\nb) Người đang bị truy cứu trách nhiệm hình sự, bị tạm giam, đang chấp hành hình phạt tù, đang chấp hành biện pháp xử lý hành chính tại cơ sở cai nghiện bắt buộc, cơ sở giáo dục bắt buộc hoặc đang bị Tòa án cấm đảm nhiệm chức vụ, cấm hành nghề hoặc làm công việc nhất định;\nc) Các trường hợp khác theo quy định của pháp luật có liên quan."
+    },
+    {
+      "key": "d80.k2",
+      "parent": "d80",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Cá nhân, thành viên hộ gia đình quy định tại khoản 1 Điều này chỉ được đăng ký một hộ kinh doanh trong phạm vi toàn quốc và được quyền góp vốn, mua cổ phần, mua phần vốn góp trong doanh nghiệp với tư cách cá nhân."
+    },
+    {
+      "key": "d80.k3",
+      "parent": "d80",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Cá nhân, thành viên hộ gia đình đăng ký hộ kinh doanh không được đồng thời là chủ doanh nghiệp tư nhân, thành viên hợp danh của công ty hợp danh trừ trường hợp được sự nhất trí của các thành viên hợp danh còn lại."
+    },
+    {
+      "key": "d80.k1.a",
+      "parent": "d80.k1",
+      "level": "DIEM",
+      "label": "Điểm a",
+      "heading": null,
+      "content": "a) Người chưa thành niên, người bị hạn chế năng lực hành vi dân sự; người bị mất năng lực hành vi dân sự; người có khó khăn trong nhận thức, làm chủ hành vi;"
+    },
+    {
+      "key": "d80.k1.b",
+      "parent": "d80.k1",
+      "level": "DIEM",
+      "label": "Điểm b",
+      "heading": null,
+      "content": "b) Người đang bị truy cứu trách nhiệm hình sự, bị tạm giam, đang chấp hành hình phạt tù, đang chấp hành biện pháp xử lý hành chính tại cơ sở cai nghiện bắt buộc, cơ sở giáo dục bắt buộc hoặc đang bị Tòa án cấm đảm nhiệm chức vụ, cấm hành nghề hoặc làm công việc nhất định;"
+    },
+    {
+      "key": "d80.k1.c",
+      "parent": "d80.k1",
+      "level": "DIEM",
+      "label": "Điểm c",
+      "heading": null,
+      "content": "c) Các trường hợp khác theo quy định của pháp luật có liên quan."
+    },
+    {
+      "key": "d81",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 81",
+      "heading": "Quyền và nghĩa vụ của chủ hộ kinh doanh, thành viên hộ gia đình tham gia đăng ký hộ kinh doanh",
+      "content": "1. Chủ hộ kinh doanh thực hiện các nghĩa vụ về thuế, các nghĩa vụ tài chính và các hoạt động kinh doanh của hộ kinh doanh theo quy định của pháp luật.\n2. Chủ hộ kinh doanh đại diện cho hộ kinh doanh với tư cách người yêu cầu giải quyết việc dân sự, nguyên đơn, bị đơn, người có quyền lợi, nghĩa vụ liên quan trước Trọng tài, Tòa án và các quyền và nghĩa vụ khác theo quy định của pháp luật.\n3. Chủ hộ kinh doanh có thể thuê người khác quản lý, điều hành hoạt động kinh doanh của hộ kinh doanh. Trong trường hợp này, chủ hộ kinh doanh, các thành viên hộ gia đình tham gia đăng ký hộ kinh doanh vẫn chịu trách nhiệm đối với các khoản nợ và nghĩa vụ tài sản khác phát sinh từ hoạt động kinh doanh.\n4. Chủ hộ kinh doanh, các thành viên hộ gia đình tham gia đăng ký hộ kinh doanh chịu trách nhiệm đối với các hoạt động kinh doanh của hộ kinh doanh.\n5. Các quyền, nghĩa vụ khác theo quy định của pháp luật."
+    },
+    {
+      "key": "d81.k1",
+      "parent": "d81",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Chủ hộ kinh doanh thực hiện các nghĩa vụ về thuế, các nghĩa vụ tài chính và các hoạt động kinh doanh của hộ kinh doanh theo quy định của pháp luật."
+    },
+    {
+      "key": "d81.k2",
+      "parent": "d81",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Chủ hộ kinh doanh đại diện cho hộ kinh doanh với tư cách người yêu cầu giải quyết việc dân sự, nguyên đơn, bị đơn, người có quyền lợi, nghĩa vụ liên quan trước Trọng tài, Tòa án và các quyền và nghĩa vụ khác theo quy định của pháp luật."
+    },
+    {
+      "key": "d81.k3",
+      "parent": "d81",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Chủ hộ kinh doanh có thể thuê người khác quản lý, điều hành hoạt động kinh doanh của hộ kinh doanh. Trong trường hợp này, chủ hộ kinh doanh, các thành viên hộ gia đình tham gia đăng ký hộ kinh doanh vẫn chịu trách nhiệm đối với các khoản nợ và nghĩa vụ tài sản khác phát sinh từ hoạt động kinh doanh."
+    },
+    {
+      "key": "d81.k4",
+      "parent": "d81",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Chủ hộ kinh doanh, các thành viên hộ gia đình tham gia đăng ký hộ kinh doanh chịu trách nhiệm đối với các hoạt động kinh doanh của hộ kinh doanh."
+    },
+    {
+      "key": "d81.k5",
+      "parent": "d81",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Các quyền, nghĩa vụ khác theo quy định của pháp luật."
+    },
+    {
+      "key": "d86",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 86",
+      "heading": "Địa điểm kinh doanh của hộ kinh doanh",
+      "content": "1. Địa điểm kinh doanh của hộ kinh doanh là nơi hộ kinh doanh thực hiện hoạt động kinh doanh.\n2. Một hộ kinh doanh có thể hoạt động kinh doanh tại nhiều địa điểm nhưng phải chọn một địa điểm để đăng ký trụ sở hộ kinh doanh và phải thông báo cho Cơ quan quản lý thuế, cơ quan quản lý thị trường nơi tiến hành hoạt động kinh doanh đối với các địa điểm kinh doanh còn lại."
+    },
+    {
+      "key": "d86.k1",
+      "parent": "d86",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Địa điểm kinh doanh của hộ kinh doanh là nơi hộ kinh doanh thực hiện hoạt động kinh doanh."
+    },
+    {
+      "key": "d86.k2",
+      "parent": "d86",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Một hộ kinh doanh có thể hoạt động kinh doanh tại nhiều địa điểm nhưng phải chọn một địa điểm để đăng ký trụ sở hộ kinh doanh và phải thông báo cho Cơ quan quản lý thuế, cơ quan quản lý thị trường nơi tiến hành hoạt động kinh doanh đối với các địa điểm kinh doanh còn lại."
+    },
+    {
+      "key": "d87",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 87",
+      "heading": "Đăng ký hộ kinh doanh",
+      "content": "1. Đăng ký hộ kinh doanh được thực hiện tại Cơ quan đăng ký kinh doanh cấp huyện nơi đặt trụ sở hộ kinh doanh.\n2. Hồ sơ đăng ký hộ kinh doanh bao gồm:\na) Giấy đề nghị đăng ký hộ kinh doanh;\nb) Giấy tờ pháp lý của cá nhân đối với chủ hộ kinh doanh, thành viên hộ gia đình đăng ký hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản sao biên bản họp thành viên hộ gia đình về việc thành lập hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nd) Bản sao văn bản ủy quyền của thành viên hộ gia đình cho một thành viên làm chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh.\n3. Khi tiếp nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện trao Giấy biên nhận và cấp Giấy chứng nhận đăng ký hộ kinh doanh cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày nhận hồ sơ hợp lệ.\nTrường hợp hồ sơ không hợp lệ, trong thời hạn 03 ngày làm việc kể từ ngày nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện phải thông báo bằng văn bản cho người nộp hồ sơ hoặc người thành lập hộ kinh doanh biết. Thông báo phải nêu rõ lý do và các yêu cầu sửa đổi, bổ sung hồ sơ (nếu có).\n4. Nếu sau 03 ngày làm việc kể từ ngày nộp hồ sơ đăng ký hộ kinh doanh mà không nhận được Giấy chứng nhận đăng ký hộ kinh doanh hoặc không nhận được thông báo yêu cầu sửa đổi, bổ sung hồ sơ đăng ký hộ kinh doanh thì người thành lập hộ kinh doanh hoặc hộ kinh doanh có quyền khiếu nại, tố cáo theo quy định của pháp luật về khiếu nại, tố cáo.\n5. Định kỳ vào tuần làm việc đầu tiên hàng tháng, Cơ quan đăng ký kinh doanh cấp huyện gửi danh sách hộ kinh doanh đã đăng ký tháng trước cho Cơ quan thuế cùng cấp, Phòng Đăng ký kinh doanh và cơ quan quản lý chuyên ngành cấp tỉnh."
+    },
+    {
+      "key": "d87.k1",
+      "parent": "d87",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Đăng ký hộ kinh doanh được thực hiện tại Cơ quan đăng ký kinh doanh cấp huyện nơi đặt trụ sở hộ kinh doanh."
+    },
+    {
+      "key": "d87.k2",
+      "parent": "d87",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hồ sơ đăng ký hộ kinh doanh bao gồm:\na) Giấy đề nghị đăng ký hộ kinh doanh;\nb) Giấy tờ pháp lý của cá nhân đối với chủ hộ kinh doanh, thành viên hộ gia đình đăng ký hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản sao biên bản họp thành viên hộ gia đình về việc thành lập hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nd) Bản sao văn bản ủy quyền của thành viên hộ gia đình cho một thành viên làm chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh."
+    },
+    {
+      "key": "d87.k3",
+      "parent": "d87",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Khi tiếp nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện trao Giấy biên nhận và cấp Giấy chứng nhận đăng ký hộ kinh doanh cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày nhận hồ sơ hợp lệ.\nTrường hợp hồ sơ không hợp lệ, trong thời hạn 03 ngày làm việc kể từ ngày nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện phải thông báo bằng văn bản cho người nộp hồ sơ hoặc người thành lập hộ kinh doanh biết. Thông báo phải nêu rõ lý do và các yêu cầu sửa đổi, bổ sung hồ sơ (nếu có)."
+    },
+    {
+      "key": "d87.k4",
+      "parent": "d87",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Nếu sau 03 ngày làm việc kể từ ngày nộp hồ sơ đăng ký hộ kinh doanh mà không nhận được Giấy chứng nhận đăng ký hộ kinh doanh hoặc không nhận được thông báo yêu cầu sửa đổi, bổ sung hồ sơ đăng ký hộ kinh doanh thì người thành lập hộ kinh doanh hoặc hộ kinh doanh có quyền khiếu nại, tố cáo theo quy định của pháp luật về khiếu nại, tố cáo."
+    },
+    {
+      "key": "d87.k5",
+      "parent": "d87",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Định kỳ vào tuần làm việc đầu tiên hàng tháng, Cơ quan đăng ký kinh doanh cấp huyện gửi danh sách hộ kinh doanh đã đăng ký tháng trước cho Cơ quan thuế cùng cấp, Phòng Đăng ký kinh doanh và cơ quan quản lý chuyên ngành cấp tỉnh."
+    },
+    {
+      "key": "d87.k2.a",
+      "parent": "d87.k2",
+      "level": "DIEM",
+      "label": "Điểm a",
+      "heading": null,
+      "content": "a) Giấy đề nghị đăng ký hộ kinh doanh;"
+    },
+    {
+      "key": "d87.k2.b",
+      "parent": "d87.k2",
+      "level": "DIEM",
+      "label": "Điểm b",
+      "heading": null,
+      "content": "b) Giấy tờ pháp lý của cá nhân đối với chủ hộ kinh doanh, thành viên hộ gia đình đăng ký hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;"
+    },
+    {
+      "key": "d87.k2.c",
+      "parent": "d87.k2",
+      "level": "DIEM",
+      "label": "Điểm c",
+      "heading": null,
+      "content": "c) Bản sao biên bản họp thành viên hộ gia đình về việc thành lập hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;"
+    },
+    {
+      "key": "d87.k2.d",
+      "parent": "d87.k2",
+      "level": "DIEM",
+      "label": "Điểm d",
+      "heading": null,
+      "content": "d) Bản sao văn bản ủy quyền của thành viên hộ gia đình cho một thành viên làm chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh."
+    },
+    {
+      "key": "d90",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 90",
+      "heading": "Đăng ký thay đổi nội dung đăng ký hộ kinh doanh",
+      "content": "1. Chủ hộ kinh doanh có trách nhiệm đăng ký thay đổi nội dung Giấy chứng nhận đăng ký hộ kinh doanh với Cơ quan đăng ký kinh doanh trong thời hạn 10 ngày kể từ ngày có thay đổi.\n2. Khi thay đổi nội dung đăng ký hộ kinh doanh, trừ các trường hợp quy định tại khoản 3 và khoản 4 Điều này, hộ kinh doanh gửi hồ sơ thông báo thay đổi nội dung đăng ký hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Hồ sơ bao gồm các giấy tờ sau đây:\na) Thông báo thay đổi nội dung đăng ký hộ kinh doanh do chủ hộ kinh doanh ký;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc đăng ký thay đổi nội dung đăng ký hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh.\n3. Trường hợp thay đổi chủ hộ kinh doanh thì hộ kinh doanh gửi hồ sơ thông báo thay đổi nội dung đăng ký hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Hồ sơ bao gồm các giấy tờ sau đây:\na) Thông báo thay đổi chủ hộ kinh doanh do chủ hộ kinh doanh cũ và chủ hộ kinh doanh mới ký hoặc do chủ hộ kinh doanh mới ký trong trường hợp thay đổi chủ hộ kinh doanh do thừa kế;\nb) Hợp đồng mua bán hoặc các giấy tờ chứng minh hoàn tất việc mua bán trong trường hợp bán hộ kinh doanh; hợp đồng tặng cho đối với trường hợp tặng cho hộ kinh doanh; bản sao văn bản xác nhận quyền thừa kế hợp pháp của người thừa kế trong trường hợp thay đổi chủ hộ kinh doanh do thừa kế;\nc) Bản sao biên bản họp thành viên hộ gia đình về việc thay đổi chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nd) Bản sao văn bản ủy quyền của thành viên hộ gia đình cho một thành viên làm chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh.\nSau khi bán, tặng cho, thừa kế hộ kinh doanh, hộ kinh doanh vẫn phải chịu trách nhiệm về các khoản nợ và nghĩa vụ tài sản khác của hộ kinh doanh phát sinh trong thời gian trước ngày chuyển giao hộ kinh doanh, trừ trường hợp hộ kinh doanh, người mua, người được tặng cho, người thừa kế và chủ nợ của hộ kinh doanh có thỏa thuận khác.\n4. Trường hợp hộ kinh doanh chuyển địa chỉ trụ sở sang quận, huyện, thị xã, thành phố thuộc tỉnh khác nơi hộ kinh doanh đã đăng ký, hộ kinh doanh gửi hồ sơ thông báo thay đổi địa chỉ đến Cơ quan đăng ký kinh doanh cấp huyện nơi dự định đặt trụ sở mới. Hồ sơ phải có bản sao các giấy tờ sau đây:\na) Thông báo thay đổi nội dung đăng ký hộ kinh doanh do chủ hộ kinh doanh ký;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc đăng ký thay đổi địa chỉ trụ sở đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản sao giấy tờ pháp lý của cá nhân đối với chủ hộ kinh doanh, thành viên hộ gia đình đăng ký hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh.\n5. Khi tiếp nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện trao Giấy biên nhận và cấp Giấy chứng nhận đăng ký hộ kinh doanh cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày nhận được hồ sơ hợp lệ. Trường hợp hồ sơ không hợp lệ, Cơ quan đăng ký kinh doanh cấp huyện thông báo rõ nội dung cần sửa đổi, bổ sung bằng văn bản cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày tiếp nhận hồ sơ.\nTrong thời hạn 03 ngày làm việc kể từ ngày cấp Giấy chứng nhận đăng ký hộ kinh doanh trong trường hợp hộ kinh doanh đăng ký thay đổi địa chỉ trụ sở, Cơ quan đăng ký kinh doanh cấp huyện nơi hộ kinh doanh đặt địa chỉ mới phải thông báo đến Cơ quan đăng ký kinh doanh nơi trước đây hộ kinh doanh đã đăng ký.\n6. Khi được cấp Giấy chứng nhận đăng ký hộ kinh doanh mới trong trường hợp đăng ký thay đổi nội dung đăng ký hộ kinh doanh, hộ kinh doanh phải nộp lại Giấy chứng nhận đăng ký hộ kinh doanh cũ."
+    },
+    {
+      "key": "d90.k1",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Chủ hộ kinh doanh có trách nhiệm đăng ký thay đổi nội dung Giấy chứng nhận đăng ký hộ kinh doanh với Cơ quan đăng ký kinh doanh trong thời hạn 10 ngày kể từ ngày có thay đổi."
+    },
+    {
+      "key": "d90.k2",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Khi thay đổi nội dung đăng ký hộ kinh doanh, trừ các trường hợp quy định tại khoản 3 và khoản 4 Điều này, hộ kinh doanh gửi hồ sơ thông báo thay đổi nội dung đăng ký hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Hồ sơ bao gồm các giấy tờ sau đây:\na) Thông báo thay đổi nội dung đăng ký hộ kinh doanh do chủ hộ kinh doanh ký;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc đăng ký thay đổi nội dung đăng ký hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh."
+    },
+    {
+      "key": "d90.k3",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Trường hợp thay đổi chủ hộ kinh doanh thì hộ kinh doanh gửi hồ sơ thông báo thay đổi nội dung đăng ký hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Hồ sơ bao gồm các giấy tờ sau đây:\na) Thông báo thay đổi chủ hộ kinh doanh do chủ hộ kinh doanh cũ và chủ hộ kinh doanh mới ký hoặc do chủ hộ kinh doanh mới ký trong trường hợp thay đổi chủ hộ kinh doanh do thừa kế;\nb) Hợp đồng mua bán hoặc các giấy tờ chứng minh hoàn tất việc mua bán trong trường hợp bán hộ kinh doanh; hợp đồng tặng cho đối với trường hợp tặng cho hộ kinh doanh; bản sao văn bản xác nhận quyền thừa kế hợp pháp của người thừa kế trong trường hợp thay đổi chủ hộ kinh doanh do thừa kế;\nc) Bản sao biên bản họp thành viên hộ gia đình về việc thay đổi chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nd) Bản sao văn bản ủy quyền của thành viên hộ gia đình cho một thành viên làm chủ hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh.\nSau khi bán, tặng cho, thừa kế hộ kinh doanh, hộ kinh doanh vẫn phải chịu trách nhiệm về các khoản nợ và nghĩa vụ tài sản khác của hộ kinh doanh phát sinh trong thời gian trước ngày chuyển giao hộ kinh doanh, trừ trường hợp hộ kinh doanh, người mua, người được tặng cho, người thừa kế và chủ nợ của hộ kinh doanh có thỏa thuận khác."
+    },
+    {
+      "key": "d90.k4",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Trường hợp hộ kinh doanh chuyển địa chỉ trụ sở sang quận, huyện, thị xã, thành phố thuộc tỉnh khác nơi hộ kinh doanh đã đăng ký, hộ kinh doanh gửi hồ sơ thông báo thay đổi địa chỉ đến Cơ quan đăng ký kinh doanh cấp huyện nơi dự định đặt trụ sở mới. Hồ sơ phải có bản sao các giấy tờ sau đây:\na) Thông báo thay đổi nội dung đăng ký hộ kinh doanh do chủ hộ kinh doanh ký;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc đăng ký thay đổi địa chỉ trụ sở đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản sao giấy tờ pháp lý của cá nhân đối với chủ hộ kinh doanh, thành viên hộ gia đình đăng ký hộ kinh doanh trong trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh."
+    },
+    {
+      "key": "d90.k5",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 5",
+      "heading": null,
+      "content": "5. Khi tiếp nhận hồ sơ, Cơ quan đăng ký kinh doanh cấp huyện trao Giấy biên nhận và cấp Giấy chứng nhận đăng ký hộ kinh doanh cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày nhận được hồ sơ hợp lệ. Trường hợp hồ sơ không hợp lệ, Cơ quan đăng ký kinh doanh cấp huyện thông báo rõ nội dung cần sửa đổi, bổ sung bằng văn bản cho hộ kinh doanh trong thời hạn 03 ngày làm việc kể từ ngày tiếp nhận hồ sơ.\nTrong thời hạn 03 ngày làm việc kể từ ngày cấp Giấy chứng nhận đăng ký hộ kinh doanh trong trường hợp hộ kinh doanh đăng ký thay đổi địa chỉ trụ sở, Cơ quan đăng ký kinh doanh cấp huyện nơi hộ kinh doanh đặt địa chỉ mới phải thông báo đến Cơ quan đăng ký kinh doanh nơi trước đây hộ kinh doanh đã đăng ký."
+    },
+    {
+      "key": "d90.k6",
+      "parent": "d90",
+      "level": "KHOAN",
+      "label": "Khoản 6",
+      "heading": null,
+      "content": "6. Khi được cấp Giấy chứng nhận đăng ký hộ kinh doanh mới trong trường hợp đăng ký thay đổi nội dung đăng ký hộ kinh doanh, hộ kinh doanh phải nộp lại Giấy chứng nhận đăng ký hộ kinh doanh cũ."
+    },
+    {
+      "key": "d92",
+      "parent": "c8",
+      "level": "DIEU",
+      "label": "Điều 92",
+      "heading": "Chấm dứt hoạt động hộ kinh doanh",
+      "content": "1. Khi chấm dứt hoạt động kinh doanh, hộ kinh doanh phải gửi thông báo về việc chấm dứt hoạt động hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Kèm theo thông báo phải có các giấy tờ sau đây:\na) Thông báo về việc chấm dứt hiệu lực mã số thuế của Cơ quan thuế;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc chấm dứt hoạt động hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản gốc Giấy chứng nhận đăng ký hộ kinh doanh.\n2. Hộ kinh doanh có trách nhiệm thanh toán đầy đủ các khoản nợ, gồm cả nợ thuế và nghĩa vụ tài chính chưa thực hiện trước khi nộp hồ sơ chấm dứt hoạt động hộ kinh doanh, trừ trường hợp hộ kinh doanh và chủ nợ có thỏa thuận khác. Cơ quan đăng ký kinh doanh cấp huyện xem xét tính hợp lệ của hồ sơ và ra thông báo về việc chấm dứt hoạt động của hộ kinh doanh cho hộ kinh doanh."
+    },
+    {
+      "key": "d92.k1",
+      "parent": "d92",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Khi chấm dứt hoạt động kinh doanh, hộ kinh doanh phải gửi thông báo về việc chấm dứt hoạt động hộ kinh doanh đến Cơ quan đăng ký kinh doanh cấp huyện nơi đã đăng ký. Kèm theo thông báo phải có các giấy tờ sau đây:\na) Thông báo về việc chấm dứt hiệu lực mã số thuế của Cơ quan thuế;\nb) Bản sao biên bản họp thành viên hộ gia đình về việc chấm dứt hoạt động hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;\nc) Bản gốc Giấy chứng nhận đăng ký hộ kinh doanh."
+    },
+    {
+      "key": "d92.k2",
+      "parent": "d92",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh có trách nhiệm thanh toán đầy đủ các khoản nợ, gồm cả nợ thuế và nghĩa vụ tài chính chưa thực hiện trước khi nộp hồ sơ chấm dứt hoạt động hộ kinh doanh, trừ trường hợp hộ kinh doanh và chủ nợ có thỏa thuận khác. Cơ quan đăng ký kinh doanh cấp huyện xem xét tính hợp lệ của hồ sơ và ra thông báo về việc chấm dứt hoạt động của hộ kinh doanh cho hộ kinh doanh."
+    },
+    {
+      "key": "d92.k1.a",
+      "parent": "d92.k1",
+      "level": "DIEM",
+      "label": "Điểm a",
+      "heading": null,
+      "content": "a) Thông báo về việc chấm dứt hiệu lực mã số thuế của Cơ quan thuế;"
+    },
+    {
+      "key": "d92.k1.b",
+      "parent": "d92.k1",
+      "level": "DIEM",
+      "label": "Điểm b",
+      "heading": null,
+      "content": "b) Bản sao biên bản họp thành viên hộ gia đình về việc chấm dứt hoạt động hộ kinh doanh đối với trường hợp các thành viên hộ gia đình đăng ký hộ kinh doanh;"
+    },
+    {
+      "key": "d92.k1.c",
+      "parent": "d92.k1",
+      "level": "DIEM",
+      "label": "Điểm c",
+      "heading": null,
+      "content": "c) Bản gốc Giấy chứng nhận đăng ký hộ kinh doanh."
+    }
+  ],
+  "relations": [
+    {
+      "fromKey": "d87",
+      "type": "REFERS",
+      "toDocNumber": "01/2021/NĐ-CP",
+      "toKey": "d86",
+      "note": "Đăng ký tại cơ quan cấp huyện nơi đặt trụ sở hộ kinh doanh."
+    }
+  ]
+}

@@ -1,0 +1,233 @@
+{
+  "document": {
+    "docNumber": "88/2021/TT-BTC",
+    "title": "Thông tư hướng dẫn chế độ kế toán cho các hộ kinh doanh, cá nhân kinh doanh",
+    "docType": "THONG_TU",
+    "field": "KE_TOAN",
+    "issuer": "Bộ Tài chính",
+    "issuedDate": "2021-10-11",
+    "effectiveDate": "2022-01-01",
+    "effectiveStatus": "HET_HIEU_LUC",
+    "sourceUrl": "https://luatvietnam.vn/ke-toan/thong-tu-88-2021-tt-btc-211185-d1.html",
+    "summary": "Chế độ kế toán hộ kinh doanh nộp thuế theo phương pháp kê khai giai đoạn 2022-2025: tổ chức công tác kế toán, chứng từ (phiếu thu, chi, nhập, xuất kho, bảng lương), 7 sổ kế toán (S1-S7-HKD), doanh thu-chi phí theo pháp luật thuế. Hết hiệu lực từ 01/01/2026, thay bằng Thông tư 152/2025/TT-BTC (khoản 2 Điều 8)."
+  },
+  "nodes": [
+    {
+      "key": "c1",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương I",
+      "heading": "QUY ĐỊNH CHUNG",
+      "content": null
+    },
+    {
+      "key": "c2",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương II",
+      "heading": "QUY ĐỊNH CỤ THỂ",
+      "content": null
+    },
+    {
+      "key": "c3",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương III",
+      "heading": "TỔ CHỨC THỰC HIỆN",
+      "content": null
+    },
+    {
+      "key": "d1",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 1",
+      "heading": "Phạm vi điều chỉnh",
+      "content": "Điều 1. Phạm vi điều chỉnh\nThông tư này hướng dẫn việc lập chứng từ kế toán và ghi sổ kế toán của các hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d2",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 2",
+      "heading": "Đối tượng áp dụng",
+      "content": "Điều 2. Đối tượng áp dụng\n1. Đối tượng áp dụng Thông tư này là các hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai theo quy định của pháp luật về thuế.\n2. Các hộ kinh doanh, cá nhân kinh doanh không thuộc diện phải thực hiện chế độ kế toán nhưng có nhu cầu thực hiện chế độ kế toán theo Thông tư này thì được khuyến khích áp dụng."
+    },
+    {
+      "key": "d2.k1",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Đối tượng áp dụng Thông tư này là các hộ kinh doanh, cá nhân kinh doanh nộp thuế theo phương pháp kê khai theo quy định của pháp luật về thuế."
+    },
+    {
+      "key": "d2.k2",
+      "parent": "d2",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Các hộ kinh doanh, cá nhân kinh doanh không thuộc diện phải thực hiện chế độ kế toán nhưng có nhu cầu thực hiện chế độ kế toán theo Thông tư này thì được khuyến khích áp dụng."
+    },
+    {
+      "key": "d3",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 3",
+      "heading": "Tổ chức công tác kế toán",
+      "content": "Điều 3. Tổ chức công tác kế toán\n1. Việc bố trí người làm kế toán của hộ kinh doanh, cá nhân kinh doanh do người đại diện hộ kinh doanh, cá nhân kinh doanh quyết định. Người đại diện hộ kinh doanh, cá nhân kinh doanh có thể bố trí cha đẻ, mẹ đẻ, cha nuôi, mẹ nuôi, vợ, chồng, con đẻ, con nuôi, anh, chị, em ruột của mình làm kế toán cho hộ kinh doanh, cá nhân kinh doanh hoặc bố trí người làm quản lý, điều hành, thủ kho, thủ quỹ, người được giao nhiệm vụ thường xuyên mua, bán tài sản kiêm nhiệm làm kế toán cho hộ kinh doanh, cá nhân kinh doanh.\n2. Hộ kinh doanh, cá nhân kinh doanh thực hiện chế độ kế toán hướng dẫn tại Thông tư này hoặc được lựa chọn áp dụng chế độ kế toán doanh nghiệp siêu nhỏ cho phù hợp với nhu cầu quản lý và đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh.\n3. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định tại Điều 41 Luật Kế toán và các Điều 9, 10, 11, 12, 13, 14, 15, 16, 17 Nghị định số 174/2016/NĐ-CP ngày 30/12/2016 để bảo quản, lưu trữ các tài liệu kế toán nhằm phục vụ cho việc xác định nghĩa vụ thuế của hộ kinh doanh, cá nhân kinh doanh với ngân sách nhà nước và công tác quản lý hộ kinh doanh, cá nhân kinh doanh của cơ quan thuế."
+    },
+    {
+      "key": "d3.k1",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Việc bố trí người làm kế toán của hộ kinh doanh, cá nhân kinh doanh do người đại diện hộ kinh doanh, cá nhân kinh doanh quyết định. Người đại diện hộ kinh doanh, cá nhân kinh doanh có thể bố trí cha đẻ, mẹ đẻ, cha nuôi, mẹ nuôi, vợ, chồng, con đẻ, con nuôi, anh, chị, em ruột của mình làm kế toán cho hộ kinh doanh, cá nhân kinh doanh hoặc bố trí người làm quản lý, điều hành, thủ kho, thủ quỹ, người được giao nhiệm vụ thường xuyên mua, bán tài sản kiêm nhiệm làm kế toán cho hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d3.k2",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh thực hiện chế độ kế toán hướng dẫn tại Thông tư này hoặc được lựa chọn áp dụng chế độ kế toán doanh nghiệp siêu nhỏ cho phù hợp với nhu cầu quản lý và đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d3.k3",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định tại Điều 41 Luật Kế toán và các Điều 9, 10, 11, 12, 13, 14, 15, 16, 17 Nghị định số 174/2016/NĐ-CP ngày 30/12/2016 để bảo quản, lưu trữ các tài liệu kế toán nhằm phục vụ cho việc xác định nghĩa vụ thuế của hộ kinh doanh, cá nhân kinh doanh với ngân sách nhà nước và công tác quản lý hộ kinh doanh, cá nhân kinh doanh của cơ quan thuế."
+    },
+    {
+      "key": "d4",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 4",
+      "heading": "Chứng từ kế toán",
+      "content": "Điều 4. Chứng từ kế toán\n1. Nội dung chứng từ kế toán, việc lập, lưu trữ và ký chứng từ kế toán của hộ kinh doanh, cá nhân kinh doanh được vận dụng theo quy định tại Điều 16, Điều 18, Điều 19 Luật Kế toán và thực hiện theo hướng dẫn cụ thể tại Phụ lục 1 “Biểu mẫu và phương pháp lập chứng từ kế toán” ban hành kèm theo Thông tư này.\n2. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định tại Điều 17, Điều 18 Luật Kế toán về việc lập và lưu trữ chứng từ kế toán dưới dạng điện tử để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh.\n3. Nội dung, hình thức hóa đơn, trình tự lập, quản lý và sử dụng hóa đơn (kể cả hóa đơn điện tử) thực hiện theo quy định của pháp luật về thuế.\n4. Hộ kinh doanh, cá nhân kinh doanh áp dụng chứng từ kế toán theo danh mục sau đây:\nSTT | Tên chứng từ | Ký hiệu\nI | Các chứng từ quy định tại Thông tư này\n1 | Phiếu thu | Mẫu số 01-TT\n2 | Phiếu chi | Mẫu số 02-TT\n3 | Phiếu nhập kho | Mẫu số 03-VT\n4 | Phiếu xuất kho | Mẫu số 04-VT\n5 | Bảng thanh toán tiền lương và các khoản thu nhập của người lao động | Mẫu số 05-LĐTL\nII | Các chứng từ quy định theo pháp luật khác\n1 | Hóa đơn\n2 | Giấy nộp tiền vào NSNN\n3 | Giấy báo Nợ, Giấy báo Có của ngân hàng\n4 | Ủy nhiệm chi\nMục đích sử dụng, biểu mẫu, nội dung và phương pháp lập các chứng từ kế toán quy định tại Thông tư này được thực hiện theo hướng dẫn cụ thể tại Phụ lục 1 “Biểu mẫu và phương pháp lập chứng từ kế toán” ban hành kèm theo Thông tư này."
+    },
+    {
+      "key": "d4.k1",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Nội dung chứng từ kế toán, việc lập, lưu trữ và ký chứng từ kế toán của hộ kinh doanh, cá nhân kinh doanh được vận dụng theo quy định tại Điều 16, Điều 18, Điều 19 Luật Kế toán và thực hiện theo hướng dẫn cụ thể tại Phụ lục 1 “Biểu mẫu và phương pháp lập chứng từ kế toán” ban hành kèm theo Thông tư này."
+    },
+    {
+      "key": "d4.k2",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định tại Điều 17, Điều 18 Luật Kế toán về việc lập và lưu trữ chứng từ kế toán dưới dạng điện tử để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d4.k3",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Nội dung, hình thức hóa đơn, trình tự lập, quản lý và sử dụng hóa đơn (kể cả hóa đơn điện tử) thực hiện theo quy định của pháp luật về thuế."
+    },
+    {
+      "key": "d4.k4",
+      "parent": "d4",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Hộ kinh doanh, cá nhân kinh doanh áp dụng chứng từ kế toán theo danh mục sau đây:\nSTT | Tên chứng từ | Ký hiệu\nI | Các chứng từ quy định tại Thông tư này\n1 | Phiếu thu | Mẫu số 01-TT\n2 | Phiếu chi | Mẫu số 02-TT\n3 | Phiếu nhập kho | Mẫu số 03-VT\n4 | Phiếu xuất kho | Mẫu số 04-VT\n5 | Bảng thanh toán tiền lương và các khoản thu nhập của người lao động | Mẫu số 05-LĐTL\nII | Các chứng từ quy định theo pháp luật khác\n1 | Hóa đơn\n2 | Giấy nộp tiền vào NSNN\n3 | Giấy báo Nợ, Giấy báo Có của ngân hàng\n4 | Ủy nhiệm chi\nMục đích sử dụng, biểu mẫu, nội dung và phương pháp lập các chứng từ kế toán quy định tại Thông tư này được thực hiện theo hướng dẫn cụ thể tại Phụ lục 1 “Biểu mẫu và phương pháp lập chứng từ kế toán” ban hành kèm theo Thông tư này."
+    },
+    {
+      "key": "d5",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 5",
+      "heading": "Sổ kế toán",
+      "content": "Điều 5. Sổ kế toán\n1. Nội dung sổ kế toán, việc mở sổ, ghi sổ, khóa sổ và lưu trữ sổ kế toán của hộ kinh doanh, cá nhân kinh doanh được vận dụng theo quy định tại Điều 24, Điều 25, Điều 26 Luật Kế toán và thực hiện theo hướng dẫn cụ thể tại Phụ lục 2 “Biểu mẫu và phương pháp ghi sổ kế toán” ban hành kèm theo Thông tư này.\n2. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định về việc mở sổ, ghi sổ, khóa sổ và lưu trữ sổ kế toán trên phương tiện điện tử theo quy định tại Điều 26 Luật Kế toán để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh.\n3. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định về việc sửa chữa sổ kế toán tại Điều 27 Luật Kế toán để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh.\n4. Hộ kinh doanh, cá nhân kinh doanh sử dụng các sổ kế toán theo danh mục sau đây:\nSTT | Tên sổ kế toán | Ký hiệu\n1 | Sổ chi tiết doanh thu bán hàng hóa, dịch vụ | Mẫu số S1- HKD\n2 | Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa | Mẫu số S2-HKD\n3 | Sổ chi phí sản xuất, kinh doanh | Mẫu số S3-HKD\n4 | Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN | Mẫu số S4-HKD\n5 | Sổ theo dõi tình hình thanh toán tiền lương và các khoản nộp theo lương của người lao động | Mẫu số S5-HKD\n6 | Sổ quỹ tiền mặt | Mẫu số S6-HKD\n7 | Sổ tiền gửi ngân hàng | Mẫu số S7-HKD\nMục đích sử dụng, biểu mẫu và phương pháp ghi sổ kế toán được hướng dẫn tại Phụ lục 2 “Biểu mẫu và phương pháp ghi sổ kế toán” ban hành kèm theo Thông tư này. Trường hợp hộ kinh doanh, cá nhân kinh doanh có nhiều địa điểm kinh doanh khác nhau thì hộ kinh doanh, cá nhân kinh doanh phải mở sổ kế toán để theo dõi chi tiết theo từng địa điểm kinh doanh."
+    },
+    {
+      "key": "d5.k1",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Nội dung sổ kế toán, việc mở sổ, ghi sổ, khóa sổ và lưu trữ sổ kế toán của hộ kinh doanh, cá nhân kinh doanh được vận dụng theo quy định tại Điều 24, Điều 25, Điều 26 Luật Kế toán và thực hiện theo hướng dẫn cụ thể tại Phụ lục 2 “Biểu mẫu và phương pháp ghi sổ kế toán” ban hành kèm theo Thông tư này."
+    },
+    {
+      "key": "d5.k2",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định về việc mở sổ, ghi sổ, khóa sổ và lưu trữ sổ kế toán trên phương tiện điện tử theo quy định tại Điều 26 Luật Kế toán để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d5.k3",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Hộ kinh doanh, cá nhân kinh doanh được vận dụng các quy định về việc sửa chữa sổ kế toán tại Điều 27 Luật Kế toán để thực hiện cho phù hợp với đặc điểm hoạt động sản xuất kinh doanh của hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d5.k4",
+      "parent": "d5",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Hộ kinh doanh, cá nhân kinh doanh sử dụng các sổ kế toán theo danh mục sau đây:\nSTT | Tên sổ kế toán | Ký hiệu\n1 | Sổ chi tiết doanh thu bán hàng hóa, dịch vụ | Mẫu số S1- HKD\n2 | Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa | Mẫu số S2-HKD\n3 | Sổ chi phí sản xuất, kinh doanh | Mẫu số S3-HKD\n4 | Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN | Mẫu số S4-HKD\n5 | Sổ theo dõi tình hình thanh toán tiền lương và các khoản nộp theo lương của người lao động | Mẫu số S5-HKD\n6 | Sổ quỹ tiền mặt | Mẫu số S6-HKD\n7 | Sổ tiền gửi ngân hàng | Mẫu số S7-HKD\nMục đích sử dụng, biểu mẫu và phương pháp ghi sổ kế toán được hướng dẫn tại Phụ lục 2 “Biểu mẫu và phương pháp ghi sổ kế toán” ban hành kèm theo Thông tư này. Trường hợp hộ kinh doanh, cá nhân kinh doanh có nhiều địa điểm kinh doanh khác nhau thì hộ kinh doanh, cá nhân kinh doanh phải mở sổ kế toán để theo dõi chi tiết theo từng địa điểm kinh doanh."
+    },
+    {
+      "key": "d6",
+      "parent": "c2",
+      "level": "DIEU",
+      "label": "Điều 6",
+      "heading": "Xác định doanh thu, chi phí, nghĩa vụ thuế",
+      "content": "Điều 6. Xác định doanh thu, chi phí, nghĩa vụ thuế\nViệc xác định doanh thu, chi phí, nghĩa vụ thuế đối với từng lĩnh vực, ngành nghề kinh doanh của các hộ kinh doanh, cá nhân kinh doanh được thực hiện theo quy định của pháp luật về thuế."
+    },
+    {
+      "key": "d7",
+      "parent": "c3",
+      "level": "DIEU",
+      "label": "Điều 7",
+      "heading": "Hiệu lực thi hành",
+      "content": "Điều 7. Hiệu lực thi hành\n1. Thông tư này có hiệu lực thi hành kể từ ngày 01/01/2022.\n2. Quyết định số 169/2000/QĐ-BTC ngày 25/10/2000 của Bộ trưởng Bộ Tài chính về ban hành chế độ kế toán hộ kinh doanh và Quyết định số 131/2002/QĐ-BTC ngày 18/10/2002 của Bộ trưởng Bộ Tài chính về sửa đổi, bổ sung chế độ kế toán hộ kinh doanh sẽ hết hiệu lực kể từ ngày Thông tư này có hiệu lực thi hành.\n3. Uỷ ban Nhân dân, Sở Tài chính, Cục Thuế các Tỉnh, Thành phố trực thuộc Trung ương có trách nhiệm triển khai hướng dẫn các hộ kinh doanh, cá nhân kinh doanh thực hiện Thông tư này.\n4. Trong quá trình thực hiện nếu có vướng mắc đề nghị phản ánh về Bộ Tài chính để nghiên cứu giải quyết./."
+    },
+    {
+      "key": "d7.k1",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Thông tư này có hiệu lực thi hành kể từ ngày 01/01/2022."
+    },
+    {
+      "key": "d7.k2",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Quyết định số 169/2000/QĐ-BTC ngày 25/10/2000 của Bộ trưởng Bộ Tài chính về ban hành chế độ kế toán hộ kinh doanh và Quyết định số 131/2002/QĐ-BTC ngày 18/10/2002 của Bộ trưởng Bộ Tài chính về sửa đổi, bổ sung chế độ kế toán hộ kinh doanh sẽ hết hiệu lực kể từ ngày Thông tư này có hiệu lực thi hành."
+    },
+    {
+      "key": "d7.k3",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Uỷ ban Nhân dân, Sở Tài chính, Cục Thuế các Tỉnh, Thành phố trực thuộc Trung ương có trách nhiệm triển khai hướng dẫn các hộ kinh doanh, cá nhân kinh doanh thực hiện Thông tư này."
+    },
+    {
+      "key": "d7.k4",
+      "parent": "d7",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Trong quá trình thực hiện nếu có vướng mắc đề nghị phản ánh về Bộ Tài chính để nghiên cứu giải quyết./."
+    }
+  ],
+  "relations": []
+}

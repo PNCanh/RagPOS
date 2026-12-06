@@ -102,7 +102,7 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 
 | Biến | Ý nghĩa |
 | --- | --- |
-| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | API tương thích OpenAI cho trợ lý luật. Bỏ trống thì trợ lý chỉ tìm kiếm toàn văn và trả điều khoản kèm trích dẫn. |
+| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | API tương thích OpenAI cho trợ lý luật (OpenAI mặc định; Gemini dùng `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` và `LLM_EMBEDDINGS_PATH=/embeddings`). Bỏ trống thì trợ lý chỉ tìm kiếm toàn văn (bỏ dấu) và trả điều khoản kèm trích dẫn. Kho văn bản demo nằm trong `services/rag-service/src/main/resources/legal-seed/` và được nạp khi service khởi động; Admin hệ thống nạp lại bằng `POST /api/law/admin/reingest`. |
 | `PAYMENT_MOCK_ENABLED` | `true` bật nhà cung cấp QR giả lập và nút "Giả lập khách đã thanh toán". |
 | `INTERNAL_AUTH_SECRET` | Bí mật dùng giữa các service (header `X-Internal-Token`). |
 

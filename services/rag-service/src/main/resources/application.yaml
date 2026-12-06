@@ -5,10 +5,6 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    open-in-view: false
 server:
   port: ${SERVER_PORT:8084}
 management:
@@ -28,3 +24,20 @@ ragpos:
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET}
+  law:
+    # Seed JSON files (one per legal document) loaded at startup; unchanged files (same hash) are skipped.
+    seed-location: classpath:legal-seed/*.json
+    seed-on-startup: true
+    # Hybrid search: candidates taken from each retriever before reciprocal-rank fusion.
+    candidates-per-retriever: 30
+    # Vector neighbours below this cosine similarity are dropped (unrelated text would otherwise always fill the list).
+    min-similarity: 0.3
+  llm:
+    # OpenAI-compatible embeddings; leave api-key empty to run full-text search only.
+    api-key: ${LLM_API_KEY:}
+    base-url: ${LLM_BASE_URL:https://api.openai.com}
+    embeddings-path: ${LLM_EMBEDDINGS_PATH:/v1/embeddings}
+    embedding-model: ${LLM_EMBEDDING_MODEL:text-embedding-3-small}
+    # Must match legal_nodes.embedding vector(1536).
+    embedding-dimension: 1536
+    chat-model: ${LLM_CHAT_MODEL:gpt-4o-mini}
