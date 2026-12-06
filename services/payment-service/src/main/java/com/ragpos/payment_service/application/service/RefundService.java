@@ -40,15 +40,17 @@ public class RefundService {
     private final PaymentProviderPort provider;
     private final IdempotencyService idempotency;
     private final OutboxPublisher outbox;
+    private final SalesNotifier salesNotifier;
 
     public RefundService(PaymentRepository payments, RefundRepository refunds, RefundItemRepository refundItems,
-                         PaymentProviderPort provider, IdempotencyService idempotency, OutboxPublisher outbox) {
+                         PaymentProviderPort provider, IdempotencyService idempotency, OutboxPublisher outbox, SalesNotifier salesNotifier) {
         this.payments = payments;
         this.refunds = refunds;
         this.refundItems = refundItems;
         this.provider = provider;
         this.idempotency = idempotency;
         this.outbox = outbox;
+        this.salesNotifier = salesNotifier;
     }
 
     public record CreatedRefund(UUID refundId) {
@@ -127,6 +129,7 @@ public class RefundService {
             }
             refundItems.saveAllAndFlush(lines);
             payments.saveAndFlush(payment);
+            salesNotifier.afterRefundCommit(refund);
             if (refund.getStatus() == RefundStatus.SUCCEEDED) {
                 outbox.publish(tenantId, "RefundSucceeded", 1, "Refund", refund.getRefundId(), eventPayload(refund, lines));
             } else {

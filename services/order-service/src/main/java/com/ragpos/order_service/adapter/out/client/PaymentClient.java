@@ -85,6 +85,29 @@ public class PaymentClient implements PaymentPort {
     }
 
     @Override
+    public RefundSnapshot refund(UUID tenantId, UUID actorUserId, UUID paymentId, RefundRequest request) {
+        try {
+            RefundSnapshot refund = paymentRestClient.post()
+                    .uri("/internal/payments/{id}/refunds", paymentId)
+                    .headers(h -> {
+                        tenantHeaders(h, tenantId, actorUserId);
+                        h.set("Idempotency-Key", "return:" + request.returnId());
+                    })
+                    .body(request)
+                    .retrieve()
+                    .body(RefundSnapshot.class);
+            if (refund == null || refund.refundId() == null) {
+                throw unavailable(0);
+            }
+            return refund;
+        } catch (HttpStatusCodeException ex) {
+            throw translate(ex);
+        } catch (ResourceAccessException ex) {
+            throw unavailable(0);
+        }
+    }
+
+    @Override
     public void expire(UUID tenantId, UUID actorUserId, UUID paymentId) {
         try {
             paymentRestClient.post()

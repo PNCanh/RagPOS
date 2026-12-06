@@ -144,12 +144,19 @@ public class StubPortsConfig {
         public final Map<UUID, PaymentSnapshot> byId = new HashMap<>();
         public final List<UUID> expired = new ArrayList<>();
         public int createCalls;
+        public final Map<UUID, RefundSnapshot> refundsByReturn = new LinkedHashMap<>();
+        public int refundCalls;
+        /** When true refunds stay PENDING (an asynchronous provider) until the test posts the refund-result. */
+        public boolean refundPending;
 
         public void reset() {
             byOrder.clear();
             byId.clear();
             expired.clear();
             createCalls = 0;
+            refundsByReturn.clear();
+            refundCalls = 0;
+            refundPending = false;
         }
 
         public void put(UUID orderId, PaymentSnapshot payment) {
@@ -197,6 +204,26 @@ public class StubPortsConfig {
             }
             put(request.orderId(), created);
             return created;
+        }
+
+        @Override
+        public RefundSnapshot refund(UUID tenantId, UUID actorUserId, UUID paymentId, RefundRequest request) {
+            refundCalls++;
+            RefundSnapshot replay = refundsByReturn.get(request.returnId());
+            if (replay != null) {
+                return replay;
+            }
+            PaymentSnapshot payment = byId.get(paymentId);
+            if (payment == null || !payment.isCollected()) {
+                throw DomainException.conflict("PAYMENT_NOT_COLLECTED", "Chi hoan tien cho giao dich da thu.");
+            }
+            if (request.amount().compareTo(payment.amount()) > 0) {
+                throw DomainException.conflict("REFUND_EXCEEDS_PAYMENT", "Tong hoan vuot so tien da thu.");
+            }
+            RefundSnapshot refund = new RefundSnapshot(UUID.randomUUID(), paymentId, request.returnId(),
+                    refundPending ? "PENDING" : "SUCCEEDED", request.amount(), refundPending ? null : Instant.now());
+            refundsByReturn.put(request.returnId(), refund);
+            return refund;
         }
 
         @Override

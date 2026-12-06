@@ -1,6 +1,7 @@
 package com.ragpos.payment_service.application.service;
 
 import com.ragpos.payment_service.adapter.out.persistence.entity.PaymentEntity;
+import com.ragpos.payment_service.adapter.out.persistence.entity.RefundEntity;
 import com.ragpos.payment_service.application.port.out.SalesPort;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -17,8 +18,20 @@ public class SalesNotifier {
     }
 
     public void afterCommit(PaymentEntity payment) {
-        Runnable call = () -> sales.notifyResult(payment.getTenantId(), payment.getOrderId(), payment.getPaymentId(),
-                payment.getStatus().name());
+        afterCommit(() -> sales.notifyResult(payment.getTenantId(), payment.getOrderId(), payment.getPaymentId(),
+                payment.getStatus().name()));
+    }
+
+    /** Same for a refund that belongs to a Sales return request. */
+    public void afterRefundCommit(RefundEntity refund) {
+        if (refund.getReturnId() == null) {
+            return;
+        }
+        afterCommit(() -> sales.notifyRefundResult(refund.getTenantId(), refund.getReturnId(), refund.getRefundId(),
+                refund.getStatus().name()));
+    }
+
+    private static void afterCommit(Runnable call) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

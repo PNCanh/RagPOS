@@ -16,12 +16,21 @@ public class StubSalesConfig {
     public record Notification(UUID tenantId, UUID orderId, UUID paymentId, String status) {
     }
 
+    public record RefundNotification(UUID tenantId, UUID returnId, UUID refundId, String status) {
+    }
+
     public static class RecordingSalesPort implements SalesPort {
         public final List<Notification> sent = new ArrayList<>();
+        public final List<RefundNotification> refunds = new ArrayList<>();
 
         @Override
         public void notifyResult(UUID tenantId, UUID orderId, UUID paymentId, String status) {
             sent.add(new Notification(tenantId, orderId, paymentId, status));
+        }
+
+        @Override
+        public void notifyRefundResult(UUID tenantId, UUID returnId, UUID refundId, String status) {
+            refunds.add(new RefundNotification(tenantId, returnId, refundId, status));
         }
 
         public List<Notification> forOrder(UUID orderId) {
