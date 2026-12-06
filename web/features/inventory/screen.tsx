@@ -22,6 +22,7 @@ import {
   type StockTransaction,
 } from "@/types/inventory";
 import { inventoryApi } from "./api";
+import { productLabel, useProductNames } from "@/features/products/use-product-names";
 
 const PAGE_SIZE = 20;
 
@@ -105,8 +106,9 @@ function BalancesTab() {
     };
   }, [page, lowOnly, reloadKey]);
 
+  const products = useProductNames(rows.map((row) => row.productId));
   const visible = search
-    ? rows.filter((row) => row.productId.toLowerCase().includes(search.toLowerCase()))
+    ? rows.filter((row) => productLabel(products, row.productId).toLowerCase().includes(search.toLowerCase()))
     : rows;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -138,7 +140,7 @@ function BalancesTab() {
           <span className="subtle">{formatNumber(total)} sản phẩm</span>
         </div>
         <div className="panel-toolbar">
-          <SearchInput value={search} onChange={setSearch} placeholder="Lọc theo mã sản phẩm trong trang..." />
+          <SearchInput value={search} onChange={setSearch} placeholder="Lọc theo tên hoặc SKU trong trang..." />
           <select
             aria-label="Lọc tồn kho"
             value={lowOnly ? "low" : "all"}
@@ -181,7 +183,7 @@ function BalancesTab() {
                   <tr key={row.productId}>
                     <td>
                       <button className="text-link" onClick={() => setSelected(row)} title={row.productId}>
-                        {shortId(row.productId)}
+                        {productLabel(products, row.productId)}
                       </button>
                     </td>
                     <td>{row.unitCode}</td>
@@ -224,7 +226,7 @@ function BalancesTab() {
         </div>
       </section>
       <p className="subtle">
-        Tên và SKU sản phẩm sẽ hiển thị khi danh mục sản phẩm được nối (Product Service). Mức tồn tối thiểu bằng 0 hoặc chưa đặt không tạo cảnh báo.
+        Mức tồn tối thiểu bằng 0 hoặc chưa đặt không tạo cảnh báo. Thêm sản phẩm mới ở mục Sản phẩm; tồn khởi tạo bằng 0.
       </p>
       {selected && <BalanceDetail balance={selected} onClose={() => setSelected(null)} />}
       {editing && (
@@ -404,6 +406,7 @@ function HistoryTab() {
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const count = kind === "stock" ? stock.length : reservations.length;
+  const products = useProductNames([...stock.map((s) => s.productId), ...reservations.map((r) => r.productId)]);
 
   return (
     <section className="panel">
@@ -472,7 +475,7 @@ function HistoryTab() {
               {stock.map((item) => (
                 <tr key={item.transactionId}>
                   <td>{formatDateTime(item.occurredAt)}</td>
-                  <td title={item.productId}>{shortId(item.productId)}</td>
+                  <td title={item.productId}>{productLabel(products, item.productId)}</td>
                   <td>
                     <Badge tone={item.quantityDelta > 0 ? "green" : item.movementType === "ADJUSTMENT" ? "amber" : "gray"}>
                       {MOVEMENT_LABELS[item.movementType]}
@@ -508,7 +511,7 @@ function HistoryTab() {
               {reservations.map((item) => (
                 <tr key={item.historyId}>
                   <td>{formatDateTime(item.occurredAt)}</td>
-                  <td title={item.productId}>{shortId(item.productId)}</td>
+                  <td title={item.productId}>{productLabel(products, item.productId)}</td>
                   <td>
                     <Badge tone={item.action === "RESERVE" ? "blue" : "gray"}>{RESERVATION_LABELS[item.action]}</Badge>
                   </td>

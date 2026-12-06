@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@/types/auth";
 const NAV: { href: string; label: string; icon: IconName; permissions: string[] }[] = [
   { href: "/overview", label: "Tổng quan", icon: "overview", permissions: ["report.view", "staff.read"] },
   { href: "/sales", label: "Bán hàng", icon: "cart", permissions: ["sales.order.create", "sales.order.read.all"] },
+  { href: "/products", label: "Sản phẩm", icon: "product", permissions: ["product.manage", "sales.order.create", "inventory.read"] },
   { href: "/inventory", label: "Kho", icon: "box", permissions: ["inventory.read"] },
   { href: "/reports", label: "Báo cáo", icon: "report", permissions: ["report.view"] },
   { href: "/law", label: "Tra cứu luật", icon: "law", permissions: ["law.access"] },
