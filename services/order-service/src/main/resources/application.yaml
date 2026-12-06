@@ -33,3 +33,5 @@ ragpos:
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer-service:8087}
     inventory-url: ${INVENTORY_SERVICE_URL:http://inventory-service:8082}
     payment-url: ${PAYMENT_SERVICE_URL:http://payment-service:8088}
+  checkout:
+    stock-retry-ms: ${CHECKOUT_STOCK_RETRY_MS:30000}

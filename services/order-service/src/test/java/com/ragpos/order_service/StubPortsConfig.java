@@ -50,12 +50,35 @@ public class StubPortsConfig {
         }
     }
 
-    /** Mimics Inventory: per-product available stock, one ACTIVE hold per order, all-or-nothing. */
+    /** Mimics Inventory: per-product available stock, one ACTIVE hold per order, all-or-nothing, commit keyed by order. */
     public static class InMemoryInventoryPort implements InventoryPort {
         public final Map<UUID, BigDecimal> available = new HashMap<>();
         public final Map<UUID, ReservationResult> holdsByOrder = new LinkedHashMap<>();
+        /** reservationId -> ACTIVE | RELEASED | EXPIRED | COMMITTED */
+        public final Map<UUID, String> holdStatus = new HashMap<>();
+        public final Map<UUID, UUID> commitsByOrder = new HashMap<>();
         public final List<UUID> released = new ArrayList<>();
         public int reserveCalls;
+        public int commitCalls;
+        /** When true every commit answers 503, like an Inventory outage. */
+        public boolean commitUnavailable;
+
+        public void reset() {
+            available.clear();
+            holdsByOrder.clear();
+            holdStatus.clear();
+            commitsByOrder.clear();
+            released.clear();
+            reserveCalls = 0;
+            commitCalls = 0;
+            commitUnavailable = false;
+        }
+
+        /** Simulates the expiry scheduler on Inventory's side. */
+        public void expire(UUID reservationId) {
+            holdStatus.put(reservationId, "EXPIRED");
+            holdsByOrder.values().removeIf(h -> h.reservationId().equals(reservationId));
+        }
 
         @Override
         public ReservationResult reserve(UUID tenantId, UUID actorUserId, UUID orderId, List<ReservationLine> lines) {
@@ -77,27 +100,111 @@ public class StubPortsConfig {
             lines.forEach(l -> available.merge(l.productId(), l.quantity().negate(), BigDecimal::add));
             ReservationResult hold = new ReservationResult(UUID.randomUUID(), Instant.now().plus(Duration.ofMinutes(10)));
             holdsByOrder.put(orderId, hold);
+            holdStatus.put(hold.reservationId(), "ACTIVE");
             return hold;
+        }
+
+        @Override
+        public Optional<ReservationSnapshot> find(UUID tenantId, UUID actorUserId, UUID reservationId) {
+            String status = holdStatus.get(reservationId);
+            return status == null ? Optional.empty() : Optional.of(new ReservationSnapshot(reservationId, status, null));
         }
 
         @Override
         public void release(UUID tenantId, UUID actorUserId, UUID reservationId, String reason) {
             released.add(reservationId);
+            holdStatus.put(reservationId, "RELEASED");
             holdsByOrder.values().removeIf(h -> h.reservationId().equals(reservationId));
+        }
+
+        @Override
+        public CommitOutcome commit(UUID tenantId, UUID actorUserId, UUID reservationId, UUID orderId) {
+            commitCalls++;
+            if (commitUnavailable) {
+                throw DomainException.serviceUnavailable("INVENTORY_UNAVAILABLE", "Kho khong phan hoi.");
+            }
+            UUID replay = commitsByOrder.get(orderId);
+            if (replay != null) {
+                return new CommitOutcome(replay);
+            }
+            if (!"ACTIVE".equals(holdStatus.get(reservationId))) {
+                throw DomainException.conflict("RESERVATION_NOT_ACTIVE", "Phieu giu hang khong con hieu luc.");
+            }
+            holdStatus.put(reservationId, "COMMITTED");
+            holdsByOrder.remove(orderId);
+            UUID operationId = UUID.randomUUID();
+            commitsByOrder.put(orderId, operationId);
+            return new CommitOutcome(operationId);
         }
     }
 
+    /** Mimics Payment: CASH settles at once, QR stays PENDING until the test settles it. */
     public static class InMemoryPaymentPort implements PaymentPort {
         public final Map<UUID, PaymentSnapshot> byOrder = new HashMap<>();
+        public final Map<UUID, PaymentSnapshot> byId = new HashMap<>();
+        public final List<UUID> expired = new ArrayList<>();
+        public int createCalls;
+
+        public void reset() {
+            byOrder.clear();
+            byId.clear();
+            expired.clear();
+            createCalls = 0;
+        }
+
+        public void put(UUID orderId, PaymentSnapshot payment) {
+            byOrder.put(orderId, payment);
+            byId.put(payment.paymentId(), payment);
+        }
+
+        public PaymentSnapshot settle(UUID paymentId, String status) {
+            PaymentSnapshot p = byId.get(paymentId);
+            PaymentSnapshot updated = new PaymentSnapshot(p.paymentId(), p.orderId(), p.method(), status, p.amount(), p.currency(),
+                    p.cashReceived(), p.cashChange(), p.providerName(), p.qrPayload(), p.expiresAt(),
+                    "SUCCEEDED".equals(status) ? Instant.now() : null, p.createdAt());
+            put(p.orderId() == null ? paymentId : p.orderId(), updated);
+            return updated;
+        }
 
         @Override
         public Optional<PaymentSnapshot> find(UUID tenantId, UUID actorUserId, UUID paymentId) {
-            return byOrder.values().stream().filter(p -> p.paymentId().equals(paymentId)).findFirst();
+            return Optional.ofNullable(byId.get(paymentId));
         }
 
         @Override
         public Optional<PaymentSnapshot> latestForOrder(UUID tenantId, UUID actorUserId, UUID orderId) {
             return Optional.ofNullable(byOrder.get(orderId));
+        }
+
+        @Override
+        public PaymentSnapshot create(UUID tenantId, UUID actorUserId, PaymentRequest request, String idempotencyKey) {
+            createCalls++;
+            PaymentSnapshot current = byOrder.get(request.orderId());
+            if (current != null && current.isCollected()) {
+                throw DomainException.conflict("PAYMENT_ALREADY_COLLECTED", "Don da thu tien.");
+            }
+            Instant now = Instant.now();
+            PaymentSnapshot created;
+            if ("CASH".equals(request.method())) {
+                if (request.cashReceived() == null || request.cashReceived().compareTo(request.amount()) < 0) {
+                    throw DomainException.badRequest("CASH_INSUFFICIENT", "Tien khach dua chua du.");
+                }
+                created = new PaymentSnapshot(UUID.randomUUID(), request.orderId(), "CASH", "SUCCEEDED", request.amount(), request.currency(),
+                        request.cashReceived(), request.cashReceived().subtract(request.amount()), null, null, null, now, now);
+            } else {
+                created = new PaymentSnapshot(UUID.randomUUID(), request.orderId(), "QR", "PENDING", request.amount(), request.currency(),
+                        null, null, "MOCK_VIETQR", "000201010212|" + request.orderId(), now.plus(Duration.ofMinutes(5)), null, now);
+            }
+            put(request.orderId(), created);
+            return created;
+        }
+
+        @Override
+        public void expire(UUID tenantId, UUID actorUserId, UUID paymentId) {
+            expired.add(paymentId);
+            if (byId.containsKey(paymentId)) {
+                settle(paymentId, "EXPIRED");
+            }
         }
     }
 

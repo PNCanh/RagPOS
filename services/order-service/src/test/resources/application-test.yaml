@@ -19,3 +19,5 @@ ragpos:
     customer-url: http://customer-service.test
     inventory-url: http://inventory-service.test
     payment-url: http://payment-service.test
+  checkout:
+    stock-retry-ms: 3600000

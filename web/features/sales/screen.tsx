@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/format";
 import type { Product } from "@/types/product";
 import { ORDER_STATUS_LABELS, type DiscountPolicy, type DiscountType, type Order, type OrderItem } from "@/types/order";
 import { discountPolicyApi, orderApi } from "./api";
+import { CheckoutModal } from "./checkout";
 
 function qty(value: number, scale: number) {
   return new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits: scale }).format(value);
@@ -21,7 +22,7 @@ function byNewest(a: Order, b: Order) {
   return b.createdAt.localeCompare(a.createdAt);
 }
 
-/** FR-POS01..06: cashiers keep several orders open, build the draft, then confirm it to hold stock while awaiting payment. */
+/** FR-POS01..08: cashiers keep several orders open, build the draft, confirm it to hold stock, then collect cash or QR. */
 export function SalesScreen() {
   const { notify, hasPermission } = useSession();
   const canManagePolicy = hasPermission("sales.discount.manage");
@@ -33,6 +34,7 @@ export function SalesScreen() {
   const [picker, setPicker] = useState(false);
   const [policy, setPolicy] = useState<DiscountPolicy | null>(null);
   const [policyModal, setPolicyModal] = useState(false);
+  const [checkout, setCheckout] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +66,16 @@ export function SalesScreen() {
 
   function replaceOrder(updated: Order) {
     setOrders((items) => items.map((item) => (item.orderId === updated.orderId ? updated : item)));
+  }
+
+  /** A paid order leaves the open tabs once the cashier closes the checkout dialog. */
+  function closeCheckout() {
+    setCheckout(false);
+    if (order && order.status !== "DRAFT" && order.status !== "AWAITING_PAYMENT") {
+      const rest = orders.filter((item) => item.orderId !== order.orderId);
+      setOrders(rest);
+      setActiveId(rest[0]?.orderId ?? null);
+    }
   }
 
   async function run(action: () => Promise<Order>, successMessage?: string) {
@@ -220,11 +232,13 @@ export function SalesScreen() {
             onDiscount={(type, value) => run(() => orderApi.applyDiscount(order.orderId, type, value), "Đã áp dụng giảm giá.")}
             onCustomer={(customerId) => run(() => orderApi.setCustomer(order.orderId, customerId))}
             onConfirm={() => confirm(order)}
+            onPay={() => setCheckout(true)}
             onReopen={() => run(() => orderApi.reopen(order.orderId), "Đã giải phóng hàng giữ, đơn về trạng thái nháp.")}
           />
         </div>
       )}
       {picker && order && editable && <ProductPicker onPick={addProduct} onClose={() => setPicker(false)} busy={busy} />}
+      {checkout && order && <CheckoutModal order={order} onOrder={replaceOrder} onClose={closeCheckout} />}
       {policyModal && (
         <PolicyModal
           policy={policy}
@@ -356,6 +370,7 @@ function Summary({
   onDiscount,
   onCustomer,
   onConfirm,
+  onPay,
   onReopen,
 }: {
   order: Order;
@@ -365,6 +380,7 @@ function Summary({
   onDiscount: (type: DiscountType, value: number) => Promise<boolean>;
   onCustomer: (customerId: string | null) => Promise<boolean>;
   onConfirm: () => void;
+  onPay: () => void;
   onReopen: () => void;
 }) {
   const [type, setType] = useState<DiscountType>("AMOUNT");
@@ -475,7 +491,7 @@ function Summary({
               <HoldCountdown expiresAt={order.reservationExpiresAt} />
             </div>
           )}
-          <Button className="button-full" disabled title="Thu tiền được nối ở bước tiếp theo của dự án.">
+          <Button className="button-full" disabled={busy} onClick={onPay}>
             <Icon name="payment" />
             Thanh toán
           </Button>

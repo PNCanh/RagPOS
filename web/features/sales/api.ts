@@ -1,6 +1,7 @@
 import { api, newIdempotencyKey } from "@/lib/api";
 import type { PageResult } from "@/types/inventory";
 import type { DiscountPolicy, DiscountType, Order, OrderStatus } from "@/types/order";
+import type { Checkout, Payment, PaymentMethod } from "@/types/payment";
 
 export const orderApi = {
   list: (params: { status?: OrderStatus; page?: number; size?: number } = {}) => {
@@ -25,6 +26,16 @@ export const orderApi = {
   reopen: (orderId: string) => api.post<Order>(`/api/orders/${orderId}/reopen`),
   setCustomer: (orderId: string, customerId: string | null) =>
     api.put<Order>(`/api/orders/${orderId}/customer`, { customerId }),
+  /** CASH completes the order at once; QR answers a PENDING payment to render and poll. */
+  startPayment: (orderId: string, method: PaymentMethod, cashReceived?: number) =>
+    api.post<Checkout>(`/api/orders/${orderId}/payments`, { method, cashReceived }),
+  paymentStatus: (orderId: string) => api.get<Checkout>(`/api/orders/${orderId}/payment-status`),
+};
+
+/** Demo only: the mock VietQR provider lets the cashier play the customer. */
+export const paymentApi = {
+  mockConfirm: (paymentId: string) => api.post<Payment>(`/api/payments/${paymentId}/mock/confirm`),
+  mockFail: (paymentId: string) => api.post<Payment>(`/api/payments/${paymentId}/mock/fail`),
 };
 
 export const discountPolicyApi = {

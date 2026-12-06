@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -26,6 +27,9 @@ public class InventoryClient implements InventoryPort {
     }
 
     private record ReservationResponse(UUID reservationId, String status, Instant expiresAt) {
+    }
+
+    private record CommitResponse(UUID reservationId, UUID orderId, UUID stockOperationId) {
     }
 
     @Override
@@ -53,6 +57,26 @@ public class InventoryClient implements InventoryPort {
     }
 
     @Override
+    public Optional<ReservationSnapshot> find(UUID tenantId, UUID actorUserId, UUID reservationId) {
+        try {
+            ReservationResponse response = inventoryRestClient.get()
+                    .uri("/internal/reservations/{id}", reservationId)
+                    .headers(h -> tenantHeaders(h, tenantId, actorUserId))
+                    .retrieve()
+                    .body(ReservationResponse.class);
+            return response == null ? Optional.empty()
+                    : Optional.of(new ReservationSnapshot(response.reservationId(), response.status(), response.expiresAt()));
+        } catch (HttpStatusCodeException ex) {
+            if (ex.getStatusCode() == HttpStatus.NOT_FOUND) {
+                return Optional.empty();
+            }
+            throw translate(ex, "INVENTORY_REJECTED", "Kho trả lỗi khi tra phiếu giữ hàng");
+        } catch (ResourceAccessException ex) {
+            throw DomainException.serviceUnavailable("INVENTORY_UNAVAILABLE", "Dịch vụ kho không phản hồi. Vui lòng thử lại.");
+        }
+    }
+
+    @Override
     public void release(UUID tenantId, UUID actorUserId, UUID reservationId, String reason) {
         try {
             inventoryRestClient.post()
@@ -69,6 +93,29 @@ public class InventoryClient implements InventoryPort {
         } catch (ResourceAccessException ex) {
             throw DomainException.serviceUnavailable("INVENTORY_UNAVAILABLE",
                     "Dịch vụ kho không phản hồi; chưa giải phóng được hàng giữ. Vui lòng thử lại.");
+        }
+    }
+
+    @Override
+    public CommitOutcome commit(UUID tenantId, UUID actorUserId, UUID reservationId, UUID orderId) {
+        try {
+            CommitResponse response = inventoryRestClient.post()
+                    .uri("/internal/reservations/{id}/commit", reservationId)
+                    .headers(h -> {
+                        tenantHeaders(h, tenantId, actorUserId);
+                        h.set("Idempotency-Key", orderId.toString());
+                    })
+                    .body(Map.of("orderId", orderId))
+                    .retrieve()
+                    .body(CommitResponse.class);
+            if (response == null || response.stockOperationId() == null) {
+                throw DomainException.serviceUnavailable("INVENTORY_UNAVAILABLE", "Dịch vụ kho trả về kết quả không hợp lệ.");
+            }
+            return new CommitOutcome(response.stockOperationId());
+        } catch (HttpStatusCodeException ex) {
+            throw translate(ex, "INVENTORY_REJECTED", "Kho từ chối trừ hàng");
+        } catch (ResourceAccessException ex) {
+            throw DomainException.serviceUnavailable("INVENTORY_UNAVAILABLE", "Dịch vụ kho không phản hồi khi trừ hàng.");
         }
     }
 
