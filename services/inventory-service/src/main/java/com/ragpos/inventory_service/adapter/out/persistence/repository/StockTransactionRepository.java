@@ -14,6 +14,9 @@ public interface StockTransactionRepository
     /** The SALE_OUT row of a sold line (unique per tenant and order item); a return receipt reverses it. */
     Optional<StockTransactionEntity> findByTenantIdAndOrderItemIdAndMovementType(UUID tenantId, UUID orderItemId, MovementType movementType);
 
+    /** The ADJUSTMENT row of an approved adjustment request (unique per tenant and adjustment). */
+    Optional<StockTransactionEntity> findByTenantIdAndAdjustmentId(UUID tenantId, UUID adjustmentId);
+
     /** The RETURN_IN row written for a receipt line, if its sellable part was stocked. */
     Optional<StockTransactionEntity> findByTenantIdAndReceiptItemId(UUID tenantId, UUID receiptItemId);
 }
