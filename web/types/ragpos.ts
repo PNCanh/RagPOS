@@ -45,21 +45,6 @@ export type ReturnRequest = {
   status: "pending" | "approved" | "rejected";
   stockReceived: boolean;
 };
-export type Staff = {
-  id: string;
-  name: string;
-  email: string;
-  role: "manager" | "cashier" | "stock";
-  storeId: string;
-  active: boolean;
-};
-export type Tenant = {
-  id: string;
-  name: string;
-  owner: string;
-  joined: string;
-  status: "active" | "pending" | "locked";
-};
 export type ReportRecord = {
   date: string;
   storeId: string;
