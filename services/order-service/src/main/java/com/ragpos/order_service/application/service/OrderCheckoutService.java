@@ -19,6 +19,7 @@ import com.ragpos.order_service.application.port.out.PaymentPort;
 import com.ragpos.order_service.application.port.out.PaymentPort.PaymentRequest;
 import com.ragpos.order_service.application.port.out.PaymentPort.PaymentSnapshot;
 import com.ragpos.order_service.application.query.CheckoutView;
+import com.ragpos.order_service.application.query.CompletedOrderView;
 import com.ragpos.order_service.application.query.OrderView;
 import com.ragpos.order_service.application.query.OrderViewAssembler;
 import com.ragpos.order_service.domain.model.OrderStatus;
@@ -29,7 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -225,7 +225,7 @@ public class OrderCheckoutService implements OrderCheckoutUseCase {
             details.put("stockOperationId", outcome.stockOperationId().toString());
             details.put("reservationId", order.getReservationId().toString());
             history.save(OrderHistoryEntity.of(order, "COMPLETE", before, actorUserId, details));
-            outbox.publish(tenantId, EVENT_ORDER_COMPLETED, 1, "Order", order.getOrderId(), completedPayload(order, lines));
+            outbox.publish(tenantId, EVENT_ORDER_COMPLETED, 1, "Order", order.getOrderId(), CompletedOrderView.of(order, lines));
         } catch (DomainException ex) {
             log.warn("Order {} paid but stock not deducted: {} {}", order.getOrderId(), ex.getErrorCode(), ex.getMessage());
             if (order.getStatus() != OrderStatus.PAID_PENDING_STOCK) {
@@ -238,40 +238,6 @@ public class OrderCheckoutService implements OrderCheckoutUseCase {
                 history.save(OrderHistoryEntity.of(order, "STOCK_PENDING", before, actorUserId, details));
             }
         }
-    }
-
-    private static Map<String, Object> completedPayload(OrderEntity order, List<OrderItemEntity> lines) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("tenantId", order.getTenantId());
-        payload.put("orderId", order.getOrderId());
-        payload.put("orderNumber", order.getOrderNumber());
-        payload.put("customerId", order.getCustomerId());
-        payload.put("createdBy", order.getCreatedBy());
-        payload.put("completedAt", order.getCompletedAt());
-        payload.put("paidAt", order.getPaidAt());
-        payload.put("currency", order.getCurrency());
-        payload.put("grossAmount", order.getGrossAmount());
-        payload.put("discountAmount", order.getDiscountAmount());
-        payload.put("totalAmount", order.getTotalAmount());
-        payload.put("paymentId", order.getPaymentId());
-        payload.put("stockOperationId", order.getStockOperationId());
-        List<Map<String, Object>> itemPayloads = new ArrayList<>();
-        for (OrderItemEntity l : lines) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("orderItemId", l.getOrderItemId());
-            item.put("productId", l.getProductId());
-            item.put("sku", l.getSkuSnapshot());
-            item.put("productName", l.getProductNameSnapshot());
-            item.put("unitCode", l.getUnitSnapshot());
-            item.put("quantity", l.getQuantity());
-            item.put("unitPrice", l.getUnitPrice());
-            item.put("grossLineAmount", l.getGrossLineAmount());
-            item.put("lineDiscountAmount", l.getLineDiscountAmount());
-            item.put("lineTotalAmount", l.getLineTotalAmount());
-            itemPayloads.add(item);
-        }
-        payload.put("items", itemPayloads);
-        return payload;
     }
 
     private OrderEntity requireOwned(AuthenticatedPrincipal actor, UUID orderId) {

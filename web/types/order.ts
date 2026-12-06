@@ -66,3 +66,42 @@ export type DiscountPolicy = {
   maxAmount: number | null;
   updatedAt: string | null;
 };
+
+export type OrderHistoryEntry = {
+  historyId: string;
+  action: string;
+  oldStatus: OrderStatus | null;
+  newStatus: OrderStatus;
+  actorUserId: string | null;
+  sourceService: string | null;
+  details: Record<string, unknown> | null;
+  occurredAt: string;
+};
+
+export const ORDER_ACTION_LABELS: Record<string, string> = {
+  CREATE: "Tạo đơn nháp",
+  ITEM_ADDED: "Thêm sản phẩm",
+  ITEM_UPDATED: "Sửa số lượng",
+  ITEM_REMOVED: "Bỏ sản phẩm",
+  DISCOUNT_APPLIED: "Áp dụng giảm giá",
+  CUSTOMER_SET: "Gắn khách hàng",
+  CONFIRM: "Xác nhận, giữ hàng",
+  REOPEN: "Mở lại để sửa",
+  PAYMENT_STARTED: "Bắt đầu thu tiền",
+  PAYMENT_FAILED: "Thanh toán không thành công",
+  PAID: "Đã thu tiền",
+  STOCK_PENDING: "Chờ trừ kho",
+  COMPLETE: "Hoàn tất, đã trừ kho",
+  CANCEL: "Hủy đơn",
+};
+
+export type OrderSearchParams = {
+  from?: string;
+  to?: string;
+  status?: OrderStatus;
+  createdBy?: string;
+  q?: string;
+  productId?: string;
+  page?: number;
+  size?: number;
+};

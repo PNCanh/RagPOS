@@ -18,12 +18,9 @@ import com.ragpos.order_service.application.port.out.ProductPort;
 import com.ragpos.order_service.application.port.out.ProductPort.ProductSnapshot;
 import com.ragpos.order_service.application.query.OrderView;
 import com.ragpos.order_service.application.query.OrderViewAssembler;
-import com.ragpos.order_service.application.query.PageResult;
 import com.ragpos.order_service.domain.model.DiscountType;
 import com.ragpos.order_service.domain.model.OrderStatus;
 import com.ragpos.order_service.domain.service.OrderTotals;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,18 +92,6 @@ public class OrderDraftService implements OrderDraftUseCase {
     public OrderView getOrder(AuthenticatedPrincipal actor, UUID orderId) {
         OrderEntity order = requireVisible(actor, orderId);
         return views.view(order, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(order.getTenantId(), orderId));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public PageResult<OrderView> listOrders(AuthenticatedPrincipal actor, OrderStatus status, int page, int size) {
-        UUID tenantId = actor.requireTenantId();
-        OrderStatus filter = status == null ? OrderStatus.DRAFT : status;
-        PageRequest pageable = PageRequest.of(Math.max(page, 0), size <= 0 ? 20 : Math.min(size, 100), Sort.by("createdAt").descending());
-        var result = actor.hasPermission(PERMISSION_READ_ALL)
-                ? orders.findByTenantIdAndStatus(tenantId, filter, pageable)
-                : orders.findByTenantIdAndCreatedByAndStatus(tenantId, actor.userId(), filter, pageable);
-        return PageResult.from(result, o -> views.view(o, items.findByTenantIdAndOrderIdOrderByCreatedAtAsc(tenantId, o.getOrderId())));
     }
 
     @Override

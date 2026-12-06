@@ -1,18 +1,20 @@
 import { api, newIdempotencyKey } from "@/lib/api";
 import type { PageResult } from "@/types/inventory";
-import type { DiscountPolicy, DiscountType, Order, OrderStatus } from "@/types/order";
-import type { Checkout, Payment, PaymentMethod } from "@/types/payment";
+import type { DiscountPolicy, DiscountType, Order, OrderSearchParams } from "@/types/order";
+import type { Checkout, OrderDetail, Payment, PaymentMethod } from "@/types/payment";
 
 export const orderApi = {
-  list: (params: { status?: OrderStatus; page?: number; size?: number } = {}) => {
+  list: (params: OrderSearchParams = {}) => {
     const search = new URLSearchParams();
-    if (params.status) search.set("status", params.status);
-    if (params.page !== undefined) search.set("page", String(params.page));
-    if (params.size !== undefined) search.set("size", String(params.size));
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
+    }
     const text = search.toString();
     return api.get<PageResult<Order>>(`/api/orders${text ? `?${text}` : ""}`);
   },
   get: (orderId: string) => api.get<Order>(`/api/orders/${orderId}`),
+  detail: (orderId: string) => api.get<OrderDetail>(`/api/orders/${orderId}/detail`),
+  cancel: (orderId: string, reason: string) => api.post<Order>(`/api/orders/${orderId}/cancel`, { reason }),
   createDraft: () => api.post<Order>("/api/orders", undefined, { idempotencyKey: newIdempotencyKey() }),
   addItem: (orderId: string, productId: string, quantity: number) =>
     api.post<Order>(`/api/orders/${orderId}/items`, { productId, quantity }),
