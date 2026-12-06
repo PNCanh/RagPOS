@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Icon, Modal, PageHeading, SearchInput } from "@/components/ui";
 import { useSession } from "@/features/session/provider";
+import { CustomerSelect } from "@/features/customers/picker";
 import { productApi } from "@/features/products/api";
 import { errorMessage, fieldErrors } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
@@ -385,7 +386,6 @@ function Summary({
 }) {
   const [type, setType] = useState<DiscountType>("AMOUNT");
   const [value, setValue] = useState("");
-  const [customer, setCustomer] = useState("");
   const canDiscount = Boolean(policy?.configured && policy.maxPercent > 0) && editable;
 
   function submitDiscount(event: FormEvent<HTMLFormElement>) {
@@ -403,35 +403,7 @@ function Summary({
         <h2>Tóm tắt hóa đơn</h2>
         <Badge tone="gray">{order.items.length} sản phẩm</Badge>
       </div>
-      <div className="stack">
-        <div className="row">
-          <Field
-            label="Mã khách hàng"
-            placeholder="Khách vãng lai"
-            value={customer}
-            onChange={(e) => setCustomer(e.target.value)}
-            disabled={busy || !editable}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy || !editable || !customer.trim()}
-            onClick={() => onCustomer(customer.trim()).then((ok) => ok && setCustomer(""))}
-          >
-            Gắn
-          </Button>
-        </div>
-        {order.customerId && (
-          <p className="subtle row between">
-            <span>Khách: {order.customerId.slice(0, 8).toUpperCase()}</span>
-            {editable && (
-              <button className="text-link" type="button" disabled={busy} onClick={() => onCustomer(null)}>
-                Bỏ gắn
-              </button>
-            )}
-          </p>
-        )}
-      </div>
+      <CustomerSelect customerId={order.customerId} editable={editable} busy={busy} onChange={onCustomer} />
       <form className="stack" onSubmit={submitDiscount}>
         <div className="row">
           <select aria-label="Loại giảm giá" value={type} onChange={(e) => setType(e.target.value as DiscountType)} disabled={busy || !canDiscount}>
