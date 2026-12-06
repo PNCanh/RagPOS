@@ -8,7 +8,7 @@ import { ROLE_LABELS } from "@/types/auth";
 
 const NAV: { href: string; label: string; icon: IconName; permissions: string[] }[] = [
   { href: "/overview", label: "Tổng quan", icon: "overview", permissions: ["report.view", "staff.read"] },
-  { href: "/sales", label: "Bán hàng", icon: "cart", permissions: ["sales.order.create", "sales.order.read.all"] },
+  { href: "/sales", label: "Bán hàng", icon: "cart", permissions: ["sales.order.create", "sales.order.read.all", "inventory.return.receive"] },
   { href: "/products", label: "Sản phẩm", icon: "product", permissions: ["product.manage", "sales.order.create", "inventory.read"] },
   { href: "/inventory", label: "Kho", icon: "box", permissions: ["inventory.read"] },
   { href: "/reports", label: "Báo cáo", icon: "report", permissions: ["report.view"] },
@@ -63,6 +63,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigation = isAdmin
     ? [{ href: "/admin", label: "Quản lý Hộ Kinh Doanh", icon: "admin" as IconName, permissions: [] }]
     : NAV.filter((item) => hasPermission(...item.permissions));
+  // Warehouse staff only receive returned goods, so the sales entry takes them straight there.
+  const salesHome = hasPermission("sales.order.create") ? "/sales" : hasPermission("sales.order.read.own", "sales.order.read.all") ? "/invoices" : "/returns";
   const current = isAdmin
     ? "Quản trị hệ thống"
     : path.startsWith("/stores")
@@ -103,7 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             return (
               <div key={item.href}>
                 <Link
-                  href={item.href}
+                  href={item.href === "/sales" ? salesHome : item.href}
                   onClick={navigate}
                   aria-current={active ? "page" : undefined}
                   className={`nav-link ${active ? "active" : ""}`}
@@ -118,14 +120,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                         Bán lẻ
                       </Link>
                     )}
-                    <Link
-                      href="/invoices"
-                      onClick={navigate}
-                      className={path.startsWith("/invoices") ? "selected" : ""}
-                    >
-                      Danh sách hóa đơn
-                    </Link>
-                    {hasPermission("sales.return.create", "sales.return.approve") && (
+                    {hasPermission("sales.order.read.own", "sales.order.read.all") && (
+                      <Link href="/invoices" onClick={navigate} className={path.startsWith("/invoices") ? "selected" : ""}>
+                        Danh sách hóa đơn
+                      </Link>
+                    )}
+                    {hasPermission("sales.return.create", "sales.return.approve", "inventory.return.receive") && (
                       <Link href="/returns" onClick={navigate} className={path.startsWith("/returns") ? "selected" : ""}>
                         Trả hàng
                       </Link>

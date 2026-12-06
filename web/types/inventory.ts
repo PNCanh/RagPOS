@@ -86,3 +86,34 @@ export const RESERVATION_LABELS: Record<ReservationAction, string> = {
   EXPIRE: "Hết hạn giữ",
   RECONCILE: "Đối chiếu",
 };
+
+/** FR-INV10: a return receipt drafted by the warehouse and confirmed once the goods are counted. */
+export type ReceiptStatus = "DRAFT" | "CONFIRMED";
+
+export type ReturnReceiptItem = {
+  receiptItemId: string;
+  returnItemId: string;
+  orderItemId: string;
+  productId: string;
+  saleTransactionId: string;
+  receivedQuantity: number;
+  sellableQuantity: number;
+  damagedQuantity: number;
+  conditionNote: string | null;
+};
+
+export type ReturnReceipt = {
+  receiptId: string;
+  returnId: string;
+  orderId: string;
+  status: ReceiptStatus;
+  receivedBy: string;
+  receivedAt: string | null;
+  note: string | null;
+  /** operation_requests id of the RETURN_IN movements; set once CONFIRMED. */
+  stockOperationId: string | null;
+  createdAt: string;
+  items: ReturnReceiptItem[];
+};
+
+export type ReceiptLine = { returnItemId: string; sellableQuantity: number; damagedQuantity: number; conditionNote?: string };

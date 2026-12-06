@@ -5,6 +5,8 @@ import type {
   MovementType,
   PageResult,
   ReservationHistory,
+  ReceiptLine,
+  ReturnReceipt,
   StockMovementResult,
   StockTransaction,
 } from "@/types/inventory";
@@ -40,4 +42,10 @@ export const inventoryApi = {
     api.post<StockMovementResult>("/api/inventory/stock-out", body, { idempotencyKey }),
   reservationHistory: (params: { productId?: string; from?: string; to?: string; page?: number; size?: number }) =>
     api.get<PageResult<ReservationHistory>>(`/api/inventory/reservations/history${query(params)}`),
+  /** FR-INV10: a receipt is drafted, then confirmed; confirm books RETURN_IN and tells Sales. */
+  returnReceipts: (params: { returnId?: string; page?: number; size?: number }) =>
+    api.get<PageResult<ReturnReceipt>>(`/api/inventory/return-receipts${query(params)}`),
+  createReturnReceipt: (returnId: string, items: ReceiptLine[], note?: string) =>
+    api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, items, note }),
+  confirmReturnReceipt: (receiptId: string) => api.post<ReturnReceipt>(`/api/inventory/return-receipts/${receiptId}/confirm`),
 };
