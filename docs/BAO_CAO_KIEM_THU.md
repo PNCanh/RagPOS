@@ -76,3 +76,17 @@ Bộ `.github/workflows/verify.yml` sẽ kiểm tra SQL, build/test6 backend và
 | `cd web && npm run lint && npm run build` sau khi gộp nhánh 3 | PASS |
 
 Chưa kiểm chứng: CI job `e2e` trên GitHub Actions (build 9 image Maven trên runner, giới hạn 60 phút); hành vi khi có `LLM_API_KEY` thật (e2e chạy với trả lời mẫu); kiểm thử trình duyệt tự động (chỉ kiểm tay trên các nhánh).
+
+## Bổ sung ngày 06/12/2026: nhánh 6 `feat/customer-profiles` (hồ sơ khách hàng)
+
+Đầu vào: nhánh `feat/demo-seed-e2e` + `customer-service` hoàn chỉnh. Môi trường: Windows 11, Docker Desktop, compose project `ragpos_cust` (cổng 28080/25433, không dựng web).
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Maven `verify` `customer-service` (Testcontainers `pgvector/pgvector:pg16` + `03_customer.sql`) | PASS: 8 test (`CustomerApiIntegrationTest` 7: tạo/chuẩn hóa, chặn tên trống và số/email sai, trùng số 409 chỉ trong tenant, tìm theo tên/số/email và tra đúng số, Thu ngân 403 và tenant khác 404, sửa + ngừng giao dịch, tra cứu nội bộ cần token + tenant) |
+| Maven `verify` `order-service` (không đổi mã, kiểm hợp đồng `PUT /api/orders/{id}/customer`) | PASS: 23 test |
+| `cd web && npm run lint && npm run build` | PASS, có route `/customers` |
+| `node scripts/e2e-smoke.mjs` qua Gateway, tenant mới | PASS 13 bước; bước mới [04]: tạo khách (số có khoảng trắng được chuẩn hóa), trùng số 409 `PHONE_EXISTS`, số sai 400 `INVALID_PHONE`, Thu ngân tra theo `?phone=` và `?q=`, Thu ngân tạo khách 403; bước [06]: gắn khách không tồn tại 400 `CUSTOMER_NOT_FOUND`, gắn khách thật → `customerId` trên đơn; bước [11]: chi tiết đơn giữ `customerId` và mốc `CUSTOMER_SET` |
+| `node scripts/seed-demo.mjs` chạy 2 lần | PASS: lần 1 thêm 4 khách hàng demo, lần 2 "0 khách hàng mới" |
+
+Chưa kiểm chứng: màn `/customers` và ô chọn khách ở Bán lẻ chỉ qua lint/build, chưa bấm thử trên trình duyệt với stack thật.

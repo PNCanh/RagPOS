@@ -4,7 +4,6 @@
 //   node scripts/e2e-smoke.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Needs the full compose stack with PAYMENT_MOCK_ENABLED=true (compose.local.yaml default). Exit code 0 = PASS.
-// Not covered because the feature is not implemented in this code base: customers.
 import { ApiError, Session, assert, ok, readOptions, rows, run, step, todayIn, waitFor } from "./lib/ragpos-client.mjs";
 
 const stamp = Date.now().toString().slice(-9);
@@ -108,6 +107,23 @@ run(async () => {
   await expectError(cashier.session.post("/api/products", { sku: "X", productName: "X", unitCode: "cai", quantityScale: 0, sellingPrice: 1, currency: "VND" }), 403, "Thu ngân tạo sản phẩm");
   ok(`2 sản phẩm, tồn khởi tạo = ${(await owner.get(`/api/inventory/balances/${cola.productId}`)).onHandQuantity}`);
 
+  step("SRS 2.2.3: Hồ sơ khách hàng, số điện thoại duy nhất theo hộ, Thu ngân chỉ tra cứu");
+  const customerPhone = `091${stamp.slice(2)}`;
+  const customer = await owner.post("/api/customers", {
+    fullName: "Khách E2E Nguyễn Thị Bích", phone: `${customerPhone.slice(0, 4)} ${customerPhone.slice(4)}`, email: `bich.${stamp}@e2e.example.com`, address: "5 Đường Kiểm Thử",
+  }, { expect: [200, 201] });
+  assert(customer.phone === customerPhone && customer.status === "ACTIVE", `số điện thoại chuẩn hóa ${customer.phone}`);
+  await expectError(owner.post("/api/customers", { fullName: "Trùng số", phone: customerPhone }), 409, "khách trùng số điện thoại");
+  await expectError(owner.post("/api/customers", { fullName: "Sai số", phone: "12ab" }), 400, "số điện thoại không hợp lệ");
+  const byPhone = rows(await cashier.session.get(`/api/customers?phone=${customerPhone}`));
+  assert(byPhone.length === 1 && byPhone[0].customerId === customer.customerId, "Thu ngân tra khách theo số điện thoại");
+  const byName = rows(await cashier.session.get(`/api/customers?q=${encodeURIComponent("bích")}`));
+  assert(byName.some((c) => c.customerId === customer.customerId), "tìm khách theo tên");
+  await expectError(cashier.session.post("/api/customers", { fullName: "X" }), 403, "Thu ngân tạo khách hàng");
+  const updated = await owner.put(`/api/customers/${customer.customerId}`, { address: "6 Đường Kiểm Thử" });
+  assert(updated.address === "6 Đường Kiểm Thử" && updated.phone === customerPhone, "sửa địa chỉ, giữ số điện thoại");
+  ok(`khách ${customer.fullName} (${customer.phone})`);
+
   step("FR-INV02/03: Nhập kho idempotent, xuất kho vượt tồn bị từ chối, ngưỡng cảnh báo");
   const key = `e2e:${stamp}:stock-in:cola`;
   const stockIn = { productId: cola.productId, quantity: 20, reason: "Nhập hàng đầu kỳ" };
@@ -130,6 +146,10 @@ run(async () => {
   await owner.put("/api/discounts/policy", { maxPercent: 10, maxAmount: 50000 });
   const draft = await cashier.session.post("/api/orders", {}, { headers: { "Idempotency-Key": `e2e:${stamp}:order:1` }, expect: [200, 201] });
   assert(draft.status === "DRAFT" && /^HD-\d{8}-\d{4}$/.test(draft.orderNumber), `số đơn ${draft.orderNumber}`);
+  await expectError(cashier.session.put(`/api/orders/${draft.orderId}/customer`, { customerId: "00000000-0000-0000-0000-000000000001" }), 400, "gắn khách không tồn tại");
+  const withCustomer = await cashier.session.put(`/api/orders/${draft.orderId}/customer`, { customerId: customer.customerId });
+  assert(withCustomer.customerId === customer.customerId, "đơn ghi nhận khách hàng");
+  assert((await cashier.session.get(`/api/orders/${draft.orderId}`)).customerId === customer.customerId, "xem đơn thấy customerId");
   await cashier.session.post(`/api/orders/${draft.orderId}/items`, { productId: cola.productId, quantity: 3 });
   let order = await cashier.session.post(`/api/orders/${draft.orderId}/items`, { productId: rice.productId, quantity: 1.5 });
   assert(Number(order.grossAmount) === 3 * 10000 + 1.5 * 32000, `tổng trước giảm ${order.grossAmount}`);
@@ -254,6 +274,7 @@ run(async () => {
   assert(rows(all).some((o) => o.orderId === toCancel.orderId), "Chủ hộ lọc được đơn đã hủy");
   const detail = await owner.get(`/api/orders/${draft.orderId}/detail`);
   assert(Array.isArray(detail.history) && detail.history.length >= 3, "chi tiết đơn có nhật ký thay đổi");
+  assert(detail.order.customerId === customer.customerId && detail.history.some((h) => h.action === "CUSTOMER_SET"), "chi tiết đơn giữ khách hàng và mốc gắn khách");
   ok(`${own.length} đơn của Thu ngân, chi tiết có ${detail.history.length} mốc`);
 
   step("FR-KG01–03: Tra cứu và hỏi đáp pháp luật có trích dẫn");
