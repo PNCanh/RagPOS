@@ -6,7 +6,7 @@ import java.util.UUID;
 /** Auth's view of a tenant: the time zone that defines a "day" and the reporting currency. */
 public interface TenantPort {
 
-    record TenantInfo(String timeZone, String currency) {
+    record TenantInfo(String businessName, String timeZone, String currency) {
     }
 
     /** Empty when Auth does not know the tenant; throws when Auth cannot be reached. */

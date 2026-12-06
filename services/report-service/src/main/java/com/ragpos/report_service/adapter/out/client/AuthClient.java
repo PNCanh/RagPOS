@@ -15,7 +15,7 @@ import java.util.UUID;
 @Component
 public class AuthClient implements TenantPort {
 
-    private record TenantResponse(UUID tenantId, String timeZone, String currency) {
+    private record TenantResponse(UUID tenantId, String businessName, String timeZone, String currency) {
     }
 
     private final RestClient client;
@@ -28,7 +28,7 @@ public class AuthClient implements TenantPort {
     public Optional<TenantInfo> find(UUID tenantId) {
         try {
             TenantResponse body = client.get().uri("/api/auth/internal/tenants/{id}", tenantId).retrieve().body(TenantResponse.class);
-            return body == null ? Optional.empty() : Optional.of(new TenantInfo(body.timeZone(), body.currency()));
+            return body == null ? Optional.empty() : Optional.of(new TenantInfo(body.businessName(), body.timeZone(), body.currency()));
         } catch (HttpClientErrorException.NotFound ex) {
             return Optional.empty();
         } catch (RestClientException ex) {

@@ -1,186 +1,161 @@
 "use client";
-import { useState } from "react";
-import {
-  Button,
-  EmptyState,
-  Icon,
-  PageHeading,
-  StatCard,
-} from "@/components/ui";
-import { RevenueChart } from "@/components/revenue-chart";
-import { useDemo } from "@/features/demo/provider";
-import { collectReport, getPeriod } from "./report-data";
-import {
-  downloadExcel,
-  formatDate,
-  formatMoney,
-  formatNumber,
-} from "@/lib/format";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Badge, Button, EmptyState, Icon, PageHeading, StatCard } from "@/components/ui";
+import { reportApi } from "@/features/reports/api";
+import { RevenueChart } from "@/features/reports/revenue-chart";
+import { useSession } from "@/features/session/provider";
+import { errorMessage } from "@/lib/api";
+import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { SYNC_STATUS_LABELS, type GroupBy, type ProductReport, type ProductSort, type RevenueReport } from "@/types/report";
+
 const PERIODS = [
   { id: "today", label: "Hôm nay" },
-  { id: "yesterday", label: "Hôm qua" },
-  { id: "week", label: "Tuần trước" },
+  { id: "7d", label: "7 ngày qua" },
+  { id: "30d", label: "30 ngày qua" },
+  { id: "month", label: "Tháng này" },
+  { id: "custom", label: "Tự chọn" },
+] as const;
+type PeriodId = (typeof PERIODS)[number]["id"];
+
+const GROUPS: { id: GroupBy; label: string }[] = [
+  { id: "day", label: "Theo ngày" },
+  { id: "week", label: "Theo tuần" },
   { id: "month", label: "Theo tháng" },
-  { id: "custom", label: "Thời gian tự chọn" },
 ];
+
+function isoDate(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function rangeFor(period: PeriodId): [string, string] {
+  const today = new Date();
+  const to = isoDate(today);
+  if (period === "today") return [to, to];
+  if (period === "7d") return [isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)), to];
+  if (period === "30d") return [isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), to];
+  return [isoDate(new Date(today.getFullYear(), today.getMonth(), 1)), to];
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
+}
+
+function quantity(value: number) {
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(value);
+}
+
+/** FR-REP03/04/05: revenue over time and by product from Report, with a CSV export of a frozen snapshot. */
 export function ReportsScreen() {
-  const { storeId: activeStoreId, stores, orders, returns, notify } = useDemo();
-  const [exporting, setExporting] = useState(false);
-  const [reportStoreId, setStoreId] = useState<string | null>(null);
-  const storeId = reportStoreId ?? activeStoreId;
-  const [period, setPeriod] = useState("week");
-  const [start, setStart] = useState("2026-10-05");
-  const [end, setEnd] = useState("2026-10-11");
-  const valid = Boolean(start && end && start <= end);
-  const { days, totals, revenue } = collectReport(
-    storeId,
-    valid ? start : "9999",
-    valid ? end : "0000",
-    orders,
-    returns,
-  );
-  function choosePeriod(value: string) {
+  const { hasPermission, notify } = useSession();
+  const canExport = hasPermission("report.export");
+  const [period, setPeriod] = useState<PeriodId>("30d");
+  const [[from, to], setRange] = useState<[string, string]>(() => rangeFor("30d"));
+  const [groupBy, setGroupBy] = useState<GroupBy>("day");
+  const [sort, setSort] = useState<ProductSort>("revenue");
+  const [revenue, setRevenue] = useState<RevenueReport | null>(null);
+  const [products, setProducts] = useState<ProductReport | null>(null);
+  const [loadedKey, setLoadedKey] = useState("");
+  const [error, setError] = useState("");
+  const [exporting, setExporting] = useState<"TIME" | "PRODUCT" | null>(null);
+  const valid = Boolean(from && to && from <= to);
+  const requestKey = `${from}|${to}|${groupBy}|${sort}`;
+  const loading = valid && loadedKey !== requestKey;
+
+  useEffect(() => {
+    if (!valid) return;
+    let cancelled = false;
+    Promise.all([reportApi.revenue(from, to, groupBy), reportApi.products(from, to, sort)])
+      .then(([time, byProduct]) => {
+        if (cancelled) return;
+        setRevenue(time);
+        setProducts(byProduct);
+        setLoadedKey(`${from}|${to}|${groupBy}|${sort}`);
+        setError("");
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadedKey(`${from}|${to}|${groupBy}|${sort}`);
+        setError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, groupBy, sort, valid]);
+
+  function choosePeriod(value: PeriodId) {
     setPeriod(value);
-    if (value !== "custom") {
-      const [from, to] = getPeriod(value);
-      setStart(from);
-      setEnd(to);
-    }
+    if (value !== "custom") setRange(rangeFor(value));
   }
-  async function exportReport() {
-    if (exporting || !valid || !days.length) return;
-    setExporting(true);
+
+  async function exportCsv(reportType: "TIME" | "PRODUCT") {
+    if (exporting || !valid) return;
+    setExporting(reportType);
     try {
-      await downloadExcel(
-        `bao-cao-${start}-${end}.xlsx`,
-        [
-          ["Hộ kinh doanh", "RagPOS Demo"],
-          [
-            "Cửa hàng",
-            stores.find((item) => item.id === storeId)?.name ??
-              "Tất cả cửa hàng",
-          ],
-          ["Từ ngày", start, "Đến ngày", end],
-          ["Múi giờ", "Asia/Ho_Chi_Minh", "Tiền tệ", "VND"],
-          ["Nguồn", "Dữ liệu mẫu giao diện"],
-          [
-            "Ngày",
-            "Số đơn",
-            "Số khách",
-            "Tiền hàng",
-            "Giảm giá",
-            "Trước hoàn tiền",
-            "Tiền hoàn",
-            "Sau hoàn tiền",
-          ],
-          ...days.map((row) => [
-            row.date,
-            row.orders,
-            row.customers,
-            row.gross,
-            row.discount,
-            row.gross - row.discount,
-            row.refund,
-            row.gross - row.discount - row.refund,
-          ]),
-          [
-            "TỔNG CỘNG",
-            totals.orders,
-            totals.customers,
-            totals.gross,
-            totals.discount,
-            totals.gross - totals.discount,
-            totals.refund,
-            revenue,
-          ],
-        ],
-        {
-          sheetName: "Bao cao kinh doanh",
-          headerRow: 5,
-          moneyColumns: [3, 4, 5, 6, 7],
-        },
+      const snapshot = await reportApi.snapshot(
+        reportType === "TIME" ? { reportType, from, to, groupBy } : { reportType, from, to, sort },
       );
-    } catch {
-      notify("Không thể xuất file Excel. Vui lòng thử lại.");
+      const file = await reportApi.export(snapshot.snapshotId);
+      window.location.assign(reportApi.exportFileUrl(file.exportId));
+      notify(`Đang tải ${file.fileName ?? "tệp CSV"} (phiên bản dữ liệu ${snapshot.dataVersion}).`);
+    } catch (err) {
+      notify(errorMessage(err, "Không xuất được tệp CSV. Vui lòng thử lại."));
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   }
-  const customerWeights = [
-    24, 36, 48, 115, 132, 69, 46, 41, 59, 98, 76, 42, 26,
-  ];
-  const moneyWeights = [2, 3, 4.5, 12, 13.5, 7, 4, 3.5, 5.5, 12.5, 8, 6, 4];
-  function distribute(total: number, weights: number[]) {
-    const sum = weights.reduce((a, b) => a + b, 0);
-    const values = weights.map((weight) => Math.floor((total * weight) / sum));
-    values[values.length - 1] += total - values.reduce((a, b) => a + b, 0);
-    return values;
-  }
-  const customers = distribute(totals.customers, customerWeights);
-  const amounts = distribute(revenue, moneyWeights);
+
+  const sync = revenue?.sync;
+  const totals = revenue?.totals;
+  const hasRows = Boolean(revenue && revenue.totals.completedOrderCount > 0);
+
   return (
     <>
       <PageHeading
         title="Báo cáo kinh doanh"
-        description="Theo dõi doanh thu, số khách và hiệu quả bán hàng theo thời gian."
+        description="Doanh thu đã trừ tiền hoàn theo thời gian và theo sản phẩm, tính từ các đơn đã hoàn tất."
         actions={
-          <Button
-            variant="secondary"
-            onClick={exportReport}
-            disabled={exporting || !valid || !days.length}
-            aria-busy={exporting}
-          >
-            <Icon name="download" size={16} />
-            {exporting ? "Đang xuất…" : "Xuất Excel"}
-          </Button>
+          canExport ? (
+            <Button variant="secondary" onClick={() => exportCsv("TIME")} disabled={Boolean(exporting) || !valid || !hasRows} aria-busy={exporting === "TIME"}>
+              <Icon name="download" size={16} />
+              {exporting === "TIME" ? "Đang xuất…" : "Xuất CSV"}
+            </Button>
+          ) : undefined
         }
       />
       <div>
         <div className="report-toolbar">
-          <label className="field">
-            <span className="section-label">CỬA HÀNG</span>
-            <select
-              aria-label="Cửa hàng báo cáo"
-              value={storeId}
-              onChange={(e) => setStoreId(e.target.value)}
-            >
-              <option value="">Tất cả cửa hàng</option>
-              {stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="report-filter-pills">
+          <div className="report-filter-pills" role="group" aria-label="Khoảng thời gian">
             {PERIODS.map((item) => (
-              <button
-                key={item.id}
-                className={period === item.id ? "selected" : ""}
-                onClick={() => choosePeriod(item.id)}
-              >
+              <button key={item.id} className={period === item.id ? "selected" : ""} onClick={() => choosePeriod(item.id)}>
                 {item.label}
               </button>
             ))}
           </div>
+          <label className="field">
+            <span className="section-label">NHÓM THEO</span>
+            <select aria-label="Nhóm theo" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+              {GROUPS.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {period === "custom" && (
           <div className="form-grid" style={{ maxWidth: 520, marginTop: 16 }}>
             <label className="field">
               Từ ngày
-              <input
-                type="date"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
+              <input type="date" value={from} max={to || undefined} onChange={(e) => setRange([e.target.value, to])} />
             </label>
             <label className="field">
               Đến ngày
-              <input
-                type="date"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
+              <input type="date" value={to} min={from || undefined} onChange={(e) => setRange([from, e.target.value])} />
             </label>
           </div>
         )}
@@ -190,156 +165,171 @@ export function ReportsScreen() {
           </p>
         )}
         <div className="report-summary">
-          <span>
-            {valid
-              ? `${formatDate(start)} – ${formatDate(end)}`
-              : "Khoảng thời gian không hợp lệ"}{" "}
-            ·{" "}
-            {stores.find((item) => item.id === storeId)?.name ??
-              "Tất cả cửa hàng"}
-          </span>
-          <span>Dữ liệu mẫu · Asia/Ho_Chi_Minh · VND</span>
-        </div>
-      </div>
-      <div className="stat-grid four">
-        <StatCard
-          label="Doanh thu sau hoàn tiền"
-          value={formatMoney(revenue)}
-          note="Đã trừ giảm giá và tiền hoàn"
-        />
-        <StatCard
-          label="Đơn hàng hoàn tất"
-          value={formatNumber(totals.orders)}
-          note="Đơn hàng trong kỳ đã chọn"
-        />
-        <StatCard
-          label="Tổng số khách"
-          value={formatNumber(totals.customers)}
-          note="Số lượt khách được phục vụ"
-        />
-        <StatCard
-          label="Giá trị đơn trung bình"
-          value={formatMoney(
-            totals.orders
-              ? (totals.gross - totals.discount) / totals.orders
-              : 0,
+          <span>{valid ? `${formatDate(from)} – ${formatDate(to)}` : "Khoảng thời gian không hợp lệ"}</span>
+          {sync && revenue && (
+            <span className="row" style={{ gap: 8 }}>
+              <Badge tone={sync.syncStatus === "READY" ? "green" : sync.syncStatus === "ERROR" ? "red" : "gray"}>
+                {SYNC_STATUS_LABELS[sync.syncStatus] ?? sync.syncStatus}
+              </Badge>
+              Phiên bản dữ liệu {sync.dataVersion} · cập nhật {formatDateTime(sync.lastDataAppliedAt)} · {revenue.timeZone} · {revenue.currency}
+            </span>
           )}
-          note="Doanh thu trước hoàn / số đơn"
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="stat-grid four" style={{ opacity: loading ? 0.6 : 1 }}>
+        <StatCard label="Doanh thu thuần" value={formatMoney(totals?.netAmount ?? 0)} note="Doanh thu bán trừ tiền hoàn trong kỳ" />
+        <StatCard label="Doanh thu bán" value={formatMoney(totals?.salesAmount ?? 0)} note="Tổng tiền các đơn đã hoàn tất" />
+        <StatCard label="Tiền hoàn" value={formatMoney(totals?.refundAmount ?? 0)} note="Hoàn tiền tính vào ngày hoàn" />
+        <StatCard
+          label="Đơn hoàn tất"
+          value={formatNumber(totals?.completedOrderCount ?? 0)}
+          note={totals && totals.completedOrderCount ? `Trung bình ${formatMoney(totals.salesAmount / totals.completedOrderCount)} / đơn` : "Chưa có đơn trong kỳ"}
         />
       </div>
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <h2>Biểu đồ doanh thu theo ngày</h2>
-            <p className="subtle">
-              Doanh thu thực thu trong khoảng thời gian đã chọn
-            </p>
+            <h2>Doanh thu thuần {GROUPS.find((g) => g.id === groupBy)?.label.toLowerCase()}</h2>
+            <p className="subtle">Kỳ không có giao dịch vẫn hiện bằng 0; kỳ hoàn nhiều hơn bán sẽ âm.</p>
           </div>
-          <span className="subtle">Đơn vị: triệu đồng</span>
         </div>
-        <div className="panel-body">
-          {days.length ? (
-            <RevenueChart
-              bars
-              data={days.map((row) => ({
-                date: row.date,
-                amount: row.gross - row.discount - row.refund,
-              }))}
-            />
-          ) : (
-            <EmptyState text="Không có giao dịch mẫu trong khoảng thời gian này." />
-          )}
+        <div className="panel-body" style={{ opacity: loading ? 0.6 : 1 }}>
+          {revenue && hasRows ? <RevenueChart rows={revenue.rows} /> : <EmptyState text="Chưa có đơn hoàn tất trong khoảng thời gian này." />}
         </div>
       </section>
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <h2>Số khách & doanh thu theo giờ</h2>
-            <p className="subtle">
-              Phân bố minh họa theo tổng của kỳ đang chọn
-            </p>
+            <h2>Bảng doanh thu theo kỳ</h2>
+            <p className="subtle">Cùng số liệu với biểu đồ, kèm số đơn và tiền hoàn</p>
           </div>
         </div>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Khung giờ</th>
-                <th>Số khách</th>
-                <th>Doanh thu</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customerWeights.map((_, i) => (
-                <tr key={i}>
-                  <td>
-                    {String(i + 8).padStart(2, "0")}:00–
-                    {String(i + 9).padStart(2, "0")}:00
-                  </td>
-                  <td>{formatNumber(customers[i])}</td>
-                  <td>{formatMoney(amounts[i])}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td>Tổng cộng</td>
-                <td>{formatNumber(totals.customers)}</td>
-                <td>{formatMoney(revenue)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Bảng thống kê doanh thu chi tiết</h2>
-            <p className="subtle">
-              Đối chiếu số đơn, tiền hàng, giảm giá và tiền hoàn theo ngày
-            </p>
-          </div>
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Ngày</th>
-                <th>Tổng số đơn</th>
-                <th>Tiền hàng</th>
-                <th>Giảm giá / Voucher</th>
+                <th>Kỳ</th>
+                <th>Từ – đến</th>
+                <th>Đơn hoàn tất</th>
+                <th>Doanh thu bán</th>
                 <th>Tiền hoàn</th>
-                <th>Thực thu</th>
+                <th>Doanh thu thuần</th>
               </tr>
             </thead>
             <tbody>
-              {days.map((row) => (
-                <tr key={row.date}>
-                  <td>{formatDate(row.date)}</td>
-                  <td>{row.orders}</td>
-                  <td>{formatMoney(row.gross)}</td>
-                  <td>{formatMoney(-row.discount)}</td>
-                  <td>{formatMoney(row.refund)}</td>
-                  <td>{formatMoney(row.gross - row.discount - row.refund)}</td>
+              {(revenue?.rows ?? []).map((row) => (
+                <tr key={row.period}>
+                  <td>{row.label}</td>
+                  <td className="muted">
+                    {formatDate(row.periodStart)}
+                    {row.periodEnd !== row.periodStart && ` – ${formatDate(row.periodEnd)}`}
+                  </td>
+                  <td>{formatNumber(row.completedOrderCount)}</td>
+                  <td>{formatMoney(row.salesAmount)}</td>
+                  <td>{formatMoney(row.refundAmount)}</td>
+                  <td className={row.netAmount < 0 ? "text-danger" : ""}>{formatMoney(row.netAmount)}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr>
-                <td>TỔNG CỘNG ({days.length} ngày)</td>
-                <td>{totals.orders}</td>
-                <td>{formatMoney(totals.gross)}</td>
-                <td>{formatMoney(-totals.discount)}</td>
-                <td>{formatMoney(totals.refund)}</td>
-                <td>{formatMoney(revenue)}</td>
-              </tr>
-            </tfoot>
+            {totals && (
+              <tfoot>
+                <tr>
+                  <td>TỔNG CỘNG</td>
+                  <td className="muted">{revenue?.rows.length} kỳ</td>
+                  <td>{formatNumber(totals.completedOrderCount)}</td>
+                  <td>{formatMoney(totals.salesAmount)}</td>
+                  <td>{formatMoney(totals.refundAmount)}</td>
+                  <td>{formatMoney(totals.netAmount)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
-        {!days.length && <EmptyState />}
-        <div className="pagination">
-          Hiển thị {days.length} ngày theo bộ lọc đã chọn
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Doanh thu theo sản phẩm</h2>
+            <p className="subtle">Số lượng và doanh thu thuần của từng sản phẩm; hoàn tiền tính vào ngày hoàn</p>
+          </div>
+          <div className="row">
+            <select aria-label="Sắp xếp" value={sort} onChange={(e) => setSort(e.target.value as ProductSort)}>
+              <option value="revenue">Doanh thu cao nhất</option>
+              <option value="quantity">Bán chạy nhất</option>
+            </select>
+            {canExport && (
+              <Button variant="secondary" onClick={() => exportCsv("PRODUCT")} disabled={Boolean(exporting) || !valid || !products?.rows.length} aria-busy={exporting === "PRODUCT"}>
+                <Icon name="download" size={16} />
+                CSV
+              </Button>
+            )}
+          </div>
         </div>
+        {products?.rows.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sản phẩm</th>
+                  <th>Đã bán</th>
+                  <th>Đã trả</th>
+                  <th>Doanh thu bán</th>
+                  <th>Tiền hoàn</th>
+                  <th>Doanh thu thuần</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.rows.map((row) => (
+                  <tr key={row.productId}>
+                    <td>
+                      {row.productName ?? row.productId}
+                      <small className="muted" style={{ display: "block" }}>
+                        {row.sku ?? ""}
+                      </small>
+                    </td>
+                    <td>
+                      {quantity(row.soldQuantity)} {row.unitCode}
+                    </td>
+                    <td>{quantity(row.returnedQuantity)}</td>
+                    <td>{formatMoney(row.salesAmount)}</td>
+                    <td>{formatMoney(row.refundAmount)}</td>
+                    <td className={row.netAmount < 0 ? "text-danger" : ""}>{formatMoney(row.netAmount)}</td>
+                    <td>
+                      <Link className="text-link" href={`/invoices?productId=${row.productId}`}>
+                        Mở đơn liên quan
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>TỔNG CỘNG</td>
+                  <td colSpan={2} className="muted">
+                    {products.rows.length} sản phẩm
+                  </td>
+                  <td>{formatMoney(products.totals.salesAmount)}</td>
+                  <td>{formatMoney(products.totals.refundAmount)}</td>
+                  <td>{formatMoney(products.totals.netAmount)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="Chưa có sản phẩm nào bán ra trong khoảng thời gian này." />
+        )}
+        {products && products.unallocatedRefundAmount > 0 && (
+          <p className="form-note panel-body">
+            Có {formatMoney(products.unallocatedRefundAmount)} tiền hoàn chưa gắn với dòng sản phẩm nào; khoản này nằm trong tổng tiền hoàn của kỳ nhưng không trừ vào sản phẩm.
+          </p>
+        )}
       </section>
     </>
   );
