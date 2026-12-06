@@ -10,6 +10,7 @@ import com.ragpos.rag_service.application.port.out.EmbeddingPort;
 import com.ragpos.rag_service.application.query.LawViews.SearchHit;
 import com.ragpos.rag_service.application.query.LawViews.SearchResult;
 import com.ragpos.rag_service.configuration.LawProperties;
+import com.ragpos.rag_service.domain.model.VietnameseText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,9 @@ import java.util.regex.Pattern;
  * Hybrid retrieval over the legal graph: accent-insensitive full text (always) and cosine similarity over embeddings
  * (when a model is configured), fused by reciprocal rank. A document number in the query ("40/2021") also pulls that
  * document's articles. When both an article and one of its own clauses match, only the clause is kept.
+ * <p>The relaxed form (used by the assistant for natural-language questions) does not require every word: significant
+ * words are weighted by rarity and a node qualifies with half of the total weight, so "Hạn nộp lệ phí môn bài hằng năm
+ * là khi nào?" finds the clause about the deadline while one shared common word is not a hit.
  */
 @Service
 public class LawSearchService {
@@ -50,6 +54,10 @@ public class LawSearchService {
     }
 
     public SearchResult search(String query, Filters filters, Integer limit) {
+        return search(query, filters, limit, false);
+    }
+
+    public SearchResult search(String query, Filters filters, Integer limit, boolean relaxed) {
         if (query == null || query.isBlank()) {
             throw DomainException.badRequest("QUERY_REQUIRED", "Nhập từ khóa, số hiệu văn bản hoặc khái niệm cần tra cứu.");
         }
@@ -61,7 +69,9 @@ public class LawSearchService {
         Map<UUID, Set<String>> matchedBy = new HashMap<>();
         Map<UUID, String> snippets = new HashMap<>();
 
-        List<FullTextHit> fullText = repository.fullText(q, filters, candidates);
+        List<FullTextHit> fullText = relaxed
+                ? repository.fullTextByTerms(VietnameseText.significantWords(q), filters, candidates)
+                : repository.fullText(q, filters, candidates);
         for (int i = 0; i < fullText.size(); i++) {
             FullTextHit hit = fullText.get(i);
             fuse(scores, matchedBy, hit.nodeId(), i, "FULL_TEXT");

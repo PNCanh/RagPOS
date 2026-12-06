@@ -14,7 +14,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(StubEmbeddingConfig.class)
+@Import({StubEmbeddingConfig.class, StubChatConfig.class})
 public abstract class LawDatabaseTest {
 
     @ServiceConnection

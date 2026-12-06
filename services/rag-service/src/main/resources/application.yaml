@@ -33,10 +33,12 @@ ragpos:
     # Vector neighbours below this cosine similarity are dropped (unrelated text would otherwise always fill the list).
     min-similarity: 0.3
   llm:
-    # OpenAI-compatible embeddings; leave api-key empty to run full-text search only.
+    # OpenAI-compatible embeddings and chat; leave api-key empty to run full-text search and template answers only.
     api-key: ${LLM_API_KEY:}
     base-url: ${LLM_BASE_URL:https://api.openai.com}
     embeddings-path: ${LLM_EMBEDDINGS_PATH:/v1/embeddings}
+    # Chat completions endpoint used by the assistant (Gemini: /chat/completions).
+    chat-path: ${LLM_CHAT_PATH:/v1/chat/completions}
     embedding-model: ${LLM_EMBEDDING_MODEL:text-embedding-3-small}
     # Must match legal_nodes.embedding vector(1536).
     embedding-dimension: 1536
