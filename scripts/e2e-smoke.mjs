@@ -4,7 +4,7 @@
 //   node scripts/e2e-smoke.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Needs the full compose stack with PAYMENT_MOCK_ENABLED=true (compose.local.yaml default). Exit code 0 = PASS.
-// Not covered because the feature is not implemented in this code base: customers, stock counts and adjustments.
+// Not covered because the feature is not implemented in this code base: customers.
 import { ApiError, Session, assert, ok, readOptions, rows, run, step, todayIn, waitFor } from "./lib/ragpos-client.mjs";
 
 const stamp = Date.now().toString().slice(-9);
@@ -200,6 +200,19 @@ run(async () => {
   }, { timeoutMs: 90_000, intervalMs: 3_000 });
   ok(`hoàn ${received.refundAmount}, doanh thu thuần ${withRefund.totals.netAmount}`);
 
+  step("FR-INV04: Kho kiểm kê Coca 16 → đếm 15, gửi yêu cầu điều chỉnh");
+  const count = await warehouse.session.post("/api/inventory/counts", { productId: cola.productId, countedQuantity: 15, note: "Kiểm kê cuối ngày" }, { expect: [200, 201] });
+  assert(Number(count.systemQuantity) === 16 && Number(count.deltaQuantity) === -1, `hệ thống ${count.systemQuantity}, lệch ${count.deltaQuantity}`);
+  assert(Number((await owner.get(`/api/inventory/balances/${cola.productId}`)).onHandQuantity) === 16, "kiểm kê không tự thay đổi tồn");
+  const adjustment = await warehouse.session.post("/api/inventory/adjustments", { countId: count.countId, reason: "Vỡ 1 lon khi xếp kệ" }, { expect: [200, 201] });
+  assert(adjustment.status === "PENDING" && Number(adjustment.deltaQuantity) === -1, "yêu cầu điều chỉnh PENDING");
+  await expectError(warehouse.session.post("/api/inventory/adjustments", { productId: cola.productId, delta: -2, reason: "trùng" }), 409, "sản phẩm đã có yêu cầu chờ duyệt");
+  await expectError(warehouse.session.post(`/api/inventory/adjustments/${adjustment.adjustmentId}/approve`, {}), 403, "nhân viên kho tự duyệt");
+  await expectError(cashier.session.post("/api/inventory/counts", { productId: cola.productId, countedQuantity: 1 }), 403, "Thu ngân kiểm kê");
+  const pendingList = rows(await owner.get("/api/inventory/adjustments?status=PENDING"));
+  assert(pendingList.some((a) => a.adjustmentId === adjustment.adjustmentId), "Chủ hộ thấy yêu cầu chờ duyệt");
+  ok(`phiếu kiểm kê ${count.countId.slice(0, 8)}, yêu cầu ${adjustment.adjustmentId.slice(0, 8)} chờ duyệt`);
+
   step("FR-POS07 + FR-POS10: Đơn tiền mặt và hủy đơn theo quyền");
   const cash = await cashier.session.post("/api/orders", {}, { headers: { "Idempotency-Key": `e2e:${stamp}:order:2` }, expect: [200, 201] });
   await cashier.session.post(`/api/orders/${cash.orderId}/items`, { productId: cola.productId, quantity: 2 });
@@ -218,6 +231,21 @@ run(async () => {
   const freed = await owner.get(`/api/inventory/balances/${cola.productId}`);
   assert(Number(freed.reservedQuantity) === 0 && Number(freed.onHandQuantity) === 14, "giải phóng giữ hàng, tồn Coca 14");
   ok("tiền mặt hoàn tất, hủy đơn giải phóng hàng giữ");
+
+  step("FR-INV05: Chủ hộ duyệt điều chỉnh sau khi đã bán thêm: 14 + (−1) = 13, không ghi đè 15");
+  const approvedAdjustment = await owner.post(`/api/inventory/adjustments/${adjustment.adjustmentId}/approve`, { note: "Đã đối chiếu" });
+  assert(approvedAdjustment.adjustment.status === "APPROVED" && approvedAdjustment.transaction.movementType === "ADJUSTMENT", "điều chỉnh APPROVED, ghi sổ ADJUSTMENT");
+  assert(Number(approvedAdjustment.transaction.onHandBefore) === 14 && Number(approvedAdjustment.balance.onHandQuantity) === 13, `tồn ${approvedAdjustment.balance.onHandQuantity} sau duyệt`);
+  const again = await owner.post(`/api/inventory/adjustments/${adjustment.adjustmentId}/approve`, {});
+  assert(Number(again.balance.onHandQuantity) === 13, "duyệt lần hai không trừ thêm");
+  const adjustmentsLedger = rows(await owner.get(`/api/inventory/transactions?productId=${cola.productId}&type=ADJUSTMENT`));
+  assert(adjustmentsLedger.length === 1 && adjustmentsLedger[0].adjustmentId === adjustment.adjustmentId, "đúng một dòng ADJUSTMENT trong lịch sử");
+  const ownRequest = await owner.post("/api/inventory/adjustments", { productId: rice.productId, delta: -0.5, reason: "Gạo ẩm" }, { expect: [200, 201] });
+  await expectError(owner.post(`/api/inventory/adjustments/${ownRequest.adjustmentId}/approve`, {}), 409, "Chủ hộ tự duyệt yêu cầu của mình");
+  const rejected = await owner.post(`/api/inventory/adjustments/${ownRequest.adjustmentId}/reject`, { note: "Chờ kho kiểm kê lại" });
+  assert(rejected.status === "REJECTED", "từ chối yêu cầu");
+  assert(Number((await owner.get(`/api/inventory/balances/${rice.productId}`)).onHandQuantity) === 11, "tồn gạo 11 không đổi");
+  ok(`tồn Coca ${again.balance.onHandQuantity}, yêu cầu tự duyệt bị chặn (409)`);
 
   step("FR-POS09: Lịch sử đơn theo quyền");
   const own = rows(await cashier.session.get("/api/orders?page=0&size=50"));
