@@ -5,7 +5,8 @@
 //   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Result: tenant "Tạp hóa Hoa Mai" (ACTIVE) with Chủ hộ, Quản lý, Thu ngân and Nhân viên kho (passwords below, PIN
-// for the three staff), 5 categories, 30 products with opening stock and low-stock thresholds, discount policy 20%.
+// for the three staff), 5 categories, 30 products with opening stock and low-stock thresholds, 4 customers,
+// discount policy 20%.
 import { ApiError, Session, assert, ok, readOptions, run, step } from "./lib/ragpos-client.mjs";
 
 export const DEMO = {
@@ -22,6 +23,13 @@ export const DEMO = {
   ],
   temporaryPassword: "Temp@12345",
   categories: ["Đồ uống", "Bánh kẹo", "Gia vị", "Đồ gia dụng", "Vệ sinh cá nhân"],
+  // Regular customers the cashier can attach at checkout (phone is the idempotency key, unique per tenant).
+  customers: [
+    { fullName: "Nguyễn Thị Bích", phone: "0912345001", email: "bich.nguyen@example.com", address: "25 Trần Hưng Đạo, Phường Cầu Ông Lãnh" },
+    { fullName: "Trần Văn Khoa", phone: "0912345002", email: "", address: "8 Lý Thường Kiệt, Phường Bến Thành" },
+    { fullName: "Lê Thị Mai", phone: "0912345003", email: "mai.le@example.com", address: "" },
+    { fullName: "Phạm Quốc Huy", phone: "0912345004", email: "", address: "140 Nguyễn Văn Cừ, Phường An Khánh" },
+  ],
   discountPolicy: { maxPercent: 20, maxAmount: 200000 },
 };
 
@@ -180,6 +188,17 @@ async function ensureStock(owner, products) {
   ok(`${movements} phiếu nhập tồn đầu kỳ, ngưỡng cảnh báo đã đặt`);
 }
 
+async function ensureCustomers(owner) {
+  let created = 0;
+  for (const person of DEMO.customers) {
+    const found = await owner.get(`/api/customers?phone=${person.phone}`);
+    if ((found.items ?? []).length) continue;
+    await owner.post("/api/customers", person, { expect: [200, 201] });
+    created += 1;
+  }
+  ok(`${created} khách hàng mới, ${DEMO.customers.length} khách hàng demo`);
+}
+
 run(async () => {
   const { baseUrl, adminPassword, adminEmail } = readOptions();
   console.log(`Seed demo RagPOS qua ${baseUrl}`);
@@ -200,6 +219,9 @@ run(async () => {
 
   step("Tồn kho đầu kỳ và ngưỡng cảnh báo");
   await ensureStock(owner, products);
+
+  step("Khách hàng thân thiết");
+  await ensureCustomers(owner);
 
   step("Chính sách giảm giá");
   await owner.put("/api/discounts/policy", DEMO.discountPolicy);

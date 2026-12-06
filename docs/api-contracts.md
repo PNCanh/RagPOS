@@ -15,6 +15,14 @@ Sales gọi khi thu ngân xác nhận đơn; Inventory gọi ngược lại khi 
 
 Giữ hàng hết hạn sau 10 phút (`expires_at`), xem `decisions.md`.
 
+## Sales → Customer: gắn khách vào đơn (FR-POS05, SRS 2.2.3)
+
+| Gọi | Endpoint | Ghi chú |
+|---|---|---|
+| Sales → Customer | `GET /internal/customers/{customerId}` (+ `X-Tenant-Id` của đơn) | `200 {customerId, fullName, phone, email, address, status, createdAt, updatedAt}`; Sales chỉ đọc `customerId`, `fullName`, `phone`. Không có hoặc thuộc tenant khác → `404 CUSTOMER_NOT_FOUND`, Sales trả POS `400 CUSTOMER_NOT_FOUND`; Customer không phản hồi → `503 CUSTOMER_UNAVAILABLE`, đơn vẫn giữ, gắn lại sau. Không lọc `status`: khách `INACTIVE` vẫn gắn được nếu POS gửi id. |
+| POS → Customer | `GET /api/customers?q=&phone=&status=&page=&size=`, `GET /api/customers/{id}` | Quyền `customer.manage` hoặc `sales.order.create`. `q` khớp tên / số điện thoại / email (không phân biệt hoa thường), `phone` so đúng sau khi chuẩn hóa. Trang `{items, page, size, totalItems, totalPages}`, sắp theo tên. |
+| POS → Customer | `POST /api/customers`, `PUT /api/customers/{id}` | Quyền `customer.manage`. `{fullName, phone?, email?, address?}` (+ `status` khi sửa; trường bỏ qua giữ nguyên, chuỗi rỗng xóa giá trị). `201`/`200 CustomerView`; `409 PHONE_EXISTS` trùng số trong tenant; `400 INVALID_PHONE` / `INVALID_EMAIL` / `VALIDATION_FAILED`. |
+
 ## Payment ⇄ Sales (FR-POS07, FR-POS11)
 
 | Gọi | Endpoint | Ghi chú |
