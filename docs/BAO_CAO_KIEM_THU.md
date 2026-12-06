@@ -62,3 +62,17 @@ docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres p
 ```
 
 Bộ `.github/workflows/verify.yml` sẽ kiểm tra SQL, build/test6 backend và build/lint frontend khi push/PR. Kết quả CI tương lai cần được xem ở tab Actions.
+
+## Bổ sung ngày 05/12/2026: toàn bộ stack và kịch bản end-to-end
+
+Đầu vào: nhánh `feat/demo-seed-e2e` (gồm 20 nhánh chức năng trước đó và nhánh `feat/auth-staff-admin`). Môi trường: Windows 11, Docker Desktop, compose project riêng với cổng 13000/18080/15433.
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| `docker compose -f compose.local.yaml up -d --build --wait` (PostgreSQL pgvector + 9 service + web) | PASS: tất cả container healthy |
+| Maven `verify` từng service (Testcontainers `pgvector/pgvector:pg16`, Auth dùng H2) | PASS trên các nhánh tương ứng; Auth 34 test, BUILD SUCCESS sau khi gộp nhánh 3 |
+| `node scripts/e2e-smoke.mjs` qua Gateway, tenant mới | PASS 12 bước: đăng ký và duyệt; nhân sự đổi mật khẩu + PIN + đăng nhập PIN; sản phẩm (SKU trùng 409, Thu ngân 403); nhập kho idempotent, xuất vượt tồn 409, cảnh báo ngưỡng; đơn 70.200 đ (giảm 10 %, vượt chính sách 403, tổng lệch 409), giữ 3 Coca; QR giả lập → COMPLETED, tồn 18 → 15; báo cáo 70.200 trong ≤ 90 s; trả 1 lon → hoàn 9.000 (trả vượt 409, Thu ngân duyệt 403), kho nhận → tồn 16, đơn PARTIALLY_RETURNED, báo cáo thuần 61.200; tiền mặt thiếu 400, hủy đơn Thu ngân 403, Chủ hộ hủy giải phóng giữ hàng, hủy đơn đã trả tiền 409; lịch sử theo quyền; tra cứu + hỏi đáp luật ANSWERED có 3 trích dẫn, câu ngoài phạm vi OUT_OF_SCOPE; khóa nhân viên → 403 ACCOUNT_LOCKED |
+| `node scripts/seed-demo.mjs` chạy 2 lần | PASS: lần 1 tạo 3 nhân sự, 5 danh mục, 30 sản phẩm, 30 phiếu nhập; lần 2 không tạo thêm gì |
+| `cd web && npm run lint && npm run build` sau khi gộp nhánh 3 | PASS |
+
+Chưa kiểm chứng: CI job `e2e` trên GitHub Actions (build 9 image Maven trên runner, giới hạn 60 phút); hành vi khi có `LLM_API_KEY` thật (e2e chạy với trả lời mẫu); kiểm thử trình duyệt tự động (chỉ kiểm tay trên các nhánh).

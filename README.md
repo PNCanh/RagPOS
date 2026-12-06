@@ -106,6 +106,29 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 | `PAYMENT_MOCK_ENABLED` | `true` bật nhà cung cấp QR giả lập và nút "Giả lập khách đã thanh toán". |
 | `INTERNAL_AUTH_SECRET` | Bí mật dùng giữa các service (header `X-Internal-Token`). |
 
+## Dữ liệu demo và kiểm thử end-to-end
+
+Hai kịch bản Node (không cần cài thêm package, Node 20+) chạy qua Gateway nên mọi quy tắc của các service đều được áp dụng. Mặc định đọc `.env.local-db` để lấy `GATEWAY_PORT` và `BOOTSTRAP_ADMIN_PASSWORD`; truyền `--base-url`, `--env-file` hoặc `--admin-password` khi cần.
+
+```powershell
+# Tạo hộ kinh doanh demo "Tạp hóa Hoa Mai": Chủ hộ, Quản lý, Thu ngân, Nhân viên kho (đã đổi mật khẩu, có PIN), 5 danh mục, 30 sản phẩm có tồn đầu kỳ và ngưỡng cảnh báo, chính sách giảm giá 20%. Chạy lại không tạo trùng.
+node scripts/seed-demo.mjs
+
+# Kiểm thử end-to-end trên một tenant mới mỗi lần chạy: đăng ký → Admin duyệt → nhân sự + PIN → sản phẩm → nhập/xuất kho → đơn, giảm giá, giữ hàng → QR giả lập → báo cáo → trả hàng, hoàn tiền, nhận hàng về kho → tiền mặt, hủy đơn → lịch sử → hỏi đáp luật → khóa nhân sự. In PASS/FAIL, exit code 1 khi lỗi.
+node scripts/e2e-smoke.mjs
+```
+
+Tài khoản demo sau khi seed (Admin hệ thống vẫn là `admin@ragpos.local`):
+
+| Vai trò | Đăng nhập | Mật khẩu | PIN |
+| --- | --- | --- | --- |
+| Chủ hộ | `owner.hoa@example.com` | `Owner@12345` | |
+| Quản lý | `manager.lan@example.com` | `Manager@12345` | `123456` |
+| Thu ngân | `cashier.minh@example.com` | `Cashier@12345` | `234567` |
+| Nhân viên kho | `warehouse.tuan@example.com` | `Warehouse@12345` | `345678` |
+
+CI job `e2e` (`.github/workflows/verify.yml`) dựng toàn bộ compose từ `.env.example` rồi chạy `scripts/e2e-smoke.mjs`. Kịch bản không đi qua hồ sơ khách hàng, kiểm kê và điều chỉnh tồn vì các chức năng đó chưa có trong mã nguồn (xem [docs/traceability.md](docs/traceability.md)).
+
 ## Phát triển ngoài Docker
 
 Backend cần JDK 21. Cài thư viện chung trước, rồi chạy service:
@@ -158,5 +181,6 @@ docker compose --env-file .env -f compose.yaml up --build -d --wait
 - [Schema và giới hạn nghiệp vụ](docs/database.md)
 - [Tích hợp vào bản clone, chạy Windows và sao lưu](docs/HUONG_DAN_TICH_HOP_CSDL.md)
 - [Commit/push vào repository GitHub](docs/HUONG_DAN_PUSH_GITHUB.md)
+- [Ma trận truy vết SRS → API → kiểm thử](docs/traceability.md)
 - [Báo cáo kiểm thử](docs/BAO_CAO_KIEM_THU.md)
 - [Quy ước code và kiến trúc](docs/conventions-and-architecture.md)
