@@ -70,7 +70,9 @@ public class AuthCatalogSeeder implements ApplicationRunner {
             new PermissionSeed("inventory.threshold.manage", "inventory", "Thiết lập mức tồn kho tối thiểu"),
             new PermissionSeed("report.view", "report", "Xem và phân tích báo cáo doanh thu"),
             new PermissionSeed("report.export", "report", "Xuất tệp báo cáo doanh thu CSV"),
-            new PermissionSeed("law.access", "knowledge", "Tra cứu văn bản luật và hỏi đáp trợ lý pháp lý")
+            new PermissionSeed("law.access", "knowledge", "Tra cứu văn bản luật và hỏi đáp trợ lý pháp lý"),
+            new PermissionSeed("product.manage", "product", "Quản lý danh mục và sản phẩm của hộ kinh doanh"),
+            new PermissionSeed("customer.manage", "customer", "Quản lý thông tin khách hàng của hộ kinh doanh")
     );
 
     private static final Map<RoleCode, List<String>> ROLE_PERMISSIONS = Map.of(
@@ -85,12 +87,12 @@ public class AuthCatalogSeeder implements ApplicationRunner {
                     "inventory.read", "inventory.stock_in", "inventory.stock_out", "inventory.count",
                     "inventory.history.read", "inventory.return.receive", "inventory.adjust.approve",
                     "inventory.threshold.manage",
-                    "report.view", "report.export", "law.access"
+                    "report.view", "report.export", "law.access", "product.manage", "customer.manage"
             ),
             RoleCode.MANAGER, List.of(
                     "staff.read", "staff.support",
                     "sales.order.create", "sales.order.read.own", "sales.return.create",
-                    "law.access"
+                    "law.access", "product.manage", "customer.manage"
             ),
             RoleCode.SALES_STAFF, List.of(
                     "sales.order.create", "sales.order.read.own", "sales.return.create", "law.access"

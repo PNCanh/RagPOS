@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     Optional<UserEntity> findByUserIdAndTenantId(UUID userId, UUID tenantId);
 
     List<UserEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
+
+    List<UserEntity> findByRoleCodeAndTenantIdIn(RoleCode roleCode, Collection<UUID> tenantIds);
 
     List<UserEntity> findByTenantIdAndStatusAndRoleCodeIn(UUID tenantId, UserStatus status, List<RoleCode> roleCodes);
 
