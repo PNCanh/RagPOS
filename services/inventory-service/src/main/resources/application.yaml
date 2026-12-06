@@ -28,3 +28,8 @@ ragpos:
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET}
+  clients:
+    order-url: ${ORDER_SERVICE_URL:http://order-service:8083}
+  reservation:
+    hold-minutes: ${RESERVATION_HOLD_MINUTES:10}
+    expiry-check-ms: ${RESERVATION_EXPIRY_CHECK_MS:30000}
