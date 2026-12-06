@@ -13,8 +13,8 @@ Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = 
 | FR02 Đăng nhập mật khẩu, JWT trong cookie HttpOnly, refresh, logout | `POST /api/auth/login`, `/refresh`, `/logout`, `GET /api/auth/me` | `AuthRegisterLoginJwtIntegrationTest`, `AuthFoundationIntegrationTest` | [01], [02] | Đủ |
 | FR02 Chặn đăng nhập khi tenant chưa duyệt hoặc bị khóa | `POST /api/auth/login` → `403 TENANT_PENDING` / `TENANT_LOCKED` | `AuthStaffAdminIntegrationTest` | [01] | Đủ |
 | FR03 Tạo nhân sự với mật khẩu tạm, bắt đổi mật khẩu lần đầu | `GET/POST /api/auth/staff`, `POST /api/auth/password/change` | `AuthStaffAdminIntegrationTest`, `AuthQuickPinAndPasswordIntegrationTest` | [02] | Đủ |
-| FR03 Phân quyền theo vai trò và quyền riêng (ALLOW/DENY) | `GET /api/auth/staff/permission-catalog`, `PUT /api/auth/staff/{id}/permissions` | `AuthStaffAdminIntegrationTest`, `EffectivePermissionPersistenceAdapterTest` | [03], [04], [07], [09] (403 theo vai trò) | Đủ |
-| FR03 Khóa / vô hiệu nhân sự, thu hồi phiên | `POST /api/auth/staff/{id}/lock\|disable` | `AuthStaffAdminIntegrationTest` | [12] | Đủ |
+| FR03 Phân quyền theo vai trò và quyền riêng (ALLOW/DENY) | `GET /api/auth/staff/permission-catalog`, `PUT /api/auth/staff/{id}/permissions` | `AuthStaffAdminIntegrationTest`, `EffectivePermissionPersistenceAdapterTest` | [03], [04], [07], [10] (403 theo vai trò) | Đủ |
+| FR03 Khóa / vô hiệu nhân sự, thu hồi phiên | `POST /api/auth/staff/{id}/lock\|disable` | `AuthStaffAdminIntegrationTest` | [14] | Đủ |
 | FR04 Thiết lập PIN, đăng nhập nhanh bằng PIN trên thiết bị đã có phiên | `POST /api/auth/pin/setup`, `GET /api/auth/pos/staff`, `POST /api/auth/login/pin` | `AuthQuickPinAndPasswordIntegrationTest` | [02] | Đủ |
 | FR04 Quên mật khẩu qua OTP, hỗ trợ nhân sự (mở khóa, cấp lại mật khẩu/PIN) | `POST /api/auth/password/forgot\|reset`, `POST /api/auth/staff/{id}/unlock\|reset-password\|reset-pin` | `AuthRecoveryAndStaffSupportIntegrationTest` | — | Service |
 | Chính sách bảo mật (độ dài mật khẩu, số lần sai, TTL token) | `GET/PUT /api/auth/admin/policies` | `AuthStaffAdminIntegrationTest`, `PasswordPolicyValidatorTest` | — | Service |
@@ -36,14 +36,14 @@ Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = 
 
 | Yêu cầu | Endpoint | Test service (`inventory-service`) | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-INV01 Tồn kho: `S`, `R`, `A = S − R` | `GET /api/inventory/balances`, `/{productId}` | `InventoryBalanceApiIntegrationTest`, `InventoryDatabaseTest` | [03]–[09] | Đủ |
+| FR-INV01 Tồn kho: `S`, `R`, `A = S − R` | `GET /api/inventory/balances`, `/{productId}` | `InventoryBalanceApiIntegrationTest`, `InventoryDatabaseTest` | [03]–[11] | Đủ |
 | FR-INV02 Nhập kho, idempotent theo `Idempotency-Key` | `POST /api/inventory/stock-in` | `StockMovementApiIntegrationTest` | [04] | Đủ |
 | FR-INV03 Xuất kho có lý do, không vượt khả dụng | `POST /api/inventory/stock-out` → `409 INSUFFICIENT_STOCK` | `StockMovementApiIntegrationTest` | [04] | Đủ |
-| FR-INV04 Kiểm kê | — | — | — | Chưa làm |
-| FR-INV05 Điều chỉnh tồn có duyệt | — | — | — | Chưa làm |
+| FR-INV04 Kiểm kê: ghi số thực đếm, `cutoff_version`, chênh lệch so với `S`; không đổi tồn | `POST /api/inventory/counts`, `GET /api/inventory/counts?productId=` | `InventoryCountAdjustApiIntegrationTest` | [09] | Đủ |
+| FR-INV05 Điều chỉnh tồn có duyệt: một yêu cầu `PENDING`/sản phẩm, người duyệt khác người yêu cầu, cộng chênh lệch vào `S` hiện tại, idempotent | `POST /api/inventory/adjustments`, `GET .../adjustments?status=`, `POST .../adjustments/{id}/approve|reject` → `409 SELF_APPROVAL_FORBIDDEN`, `409 ADJUSTMENT_BELOW_RESERVED` | `InventoryCountAdjustApiIntegrationTest` | [09], [11] | Đủ |
 | FR-INV06 Ngưỡng tồn tối thiểu, cảnh báo sắp hết | `PUT /api/inventory/balances/{id}/minimum`, `GET /api/inventory/balances?lowStock=true` | `InventoryBalanceApiIntegrationTest` | [04] | Đủ |
 | FR-INV07 Lịch sử biến động | `GET /api/inventory/transactions`, `/reservations/history` | `InventoryBalanceApiIntegrationTest`, `StockMovementApiIntegrationTest` | [04] | Đủ |
-| FR-INV08 Giữ hàng khi xác nhận đơn, giải phóng, hết hạn 10 phút | `POST /internal/reservations`, `.../release`, scheduler hết hạn | `ReservationApiIntegrationTest` | [05], [09] | Đủ |
+| FR-INV08 Giữ hàng khi xác nhận đơn, giải phóng, hết hạn 10 phút | `POST /internal/reservations`, `.../release`, scheduler hết hạn | `ReservationApiIntegrationTest` | [05], [10] | Đủ |
 | FR-INV09 Trừ kho khi thanh toán xong (commit) | `POST /internal/reservations/{id}/commit` | `ReservationApiIntegrationTest` | [06] | Đủ |
 | FR-INV10 Nhận hàng trả về kho | `POST /api/inventory/return-receipts`, `.../{id}/confirm` | `ReturnReceiptApiIntegrationTest` | [08] | Đủ |
 
@@ -56,11 +56,11 @@ Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = 
 | FR-POS04 Tổng tiền tính ở server, số lượng theo `quantityScale` | trả về trong `OrderView` | `OrderDraftApiIntegrationTest` | [05] (gạo 1,5 kg) | Đủ |
 | FR-POS05 Giảm giá % hoặc số tiền, trong chính sách của Chủ hộ | `PUT /api/orders/{id}/discount`, `GET/PUT /api/discounts/policy` | `OrderDraftApiIntegrationTest` | [05] | Đủ |
 | FR-POS06 Xác nhận đơn, đối chiếu tổng, giữ hàng | `POST /api/orders/{id}/confirm` → `AWAITING_PAYMENT` | `OrderLifecycleApiIntegrationTest` | [05] | Đủ |
-| FR-POS07 Thanh toán tiền mặt (tiền khách đưa ≥ phải thu) | `POST /api/orders/{id}/payments {method: CASH}` | `OrderCheckoutApiIntegrationTest`, `PaymentApiIntegrationTest` | [09] | Đủ |
+| FR-POS07 Thanh toán tiền mặt (tiền khách đưa ≥ phải thu) | `POST /api/orders/{id}/payments {method: CASH}` | `OrderCheckoutApiIntegrationTest`, `PaymentApiIntegrationTest` | [10] | Đủ |
 | FR-POS07 Thanh toán QR, webhook có chữ ký, giả lập khách đã trả | `POST /api/orders/{id}/payments {method: QR}`, `GET .../payment-status`, `POST /api/payments/{id}/mock/confirm`, `POST /api/payments/webhooks/{provider}` | `PaymentApiIntegrationTest`, `SalesNotificationIntegrationTest` | [06] | Đủ |
 | FR-POS08 Hoàn tất đơn: trừ kho, phát sự kiện `OrderCompleted` | `POST /internal/orders/{id}/payment-result` → `COMPLETED` | `OrderCheckoutApiIntegrationTest` | [06] | Đủ |
-| FR-POS09 Lịch sử đơn theo quyền (`read.own` / `read.all`), chi tiết có nhật ký | `GET /api/orders`, `/{id}`, `/{id}/detail` | `OrderHistoryApiIntegrationTest` | [10] | Đủ |
-| FR-POS10 Hủy đơn theo quyền, giải phóng giữ hàng, chặn đơn đã thu tiền | `POST /api/orders/{id}/cancel` → `CANCELLED` / `409 ORDER_PAID` | `OrderHistoryApiIntegrationTest` | [09] | Đủ |
+| FR-POS09 Lịch sử đơn theo quyền (`read.own` / `read.all`), chi tiết có nhật ký | `GET /api/orders`, `/{id}`, `/{id}/detail` | `OrderHistoryApiIntegrationTest` | [12] | Đủ |
+| FR-POS10 Hủy đơn theo quyền, giải phóng giữ hàng, chặn đơn đã thu tiền | `POST /api/orders/{id}/cancel` → `CANCELLED` / `409 ORDER_PAID` | `OrderHistoryApiIntegrationTest` | [10] | Đủ |
 | FR-POS11 Trả hàng một phần, duyệt bởi người có quyền, hoàn tiền | `POST /api/returns`, `.../{id}/approve\|reject`, `GET /api/returns/{id}`, Payment `POST /internal/payments/{id}/refunds` | `ReturnApiIntegrationTest`, `PaymentApiIntegrationTest` | [08] | Đủ |
 
 ## Báo cáo (SRS 2.2.4, FR-REP)
@@ -78,10 +78,10 @@ Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = 
 
 | Yêu cầu | Endpoint | Test service (`rag-service`) | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-KG01 Kho văn bản luật: cây Chương/Điều/Khoản, quan hệ, hiệu lực | `GET /api/law/documents`, `/{id}`, `GET /api/law/nodes/{id}` | `LawApiIntegrationTest`, `LawDatabaseTest`, `SeedFilesValidationTest` | [11] (qua trích dẫn) | Đủ |
-| FR-KG01 Tra cứu lai (toàn văn bỏ dấu + vector) | `GET /api/law/search?q=` | `LawApiIntegrationTest` | [11] | Đủ |
-| FR-KG02 Hỏi đáp có trích dẫn, từ chối ngoài phạm vi | `POST /api/law/conversations/{id}/messages` → `ANSWERED` / `NO_EVIDENCE` / `OUT_OF_SCOPE` | `LawAssistantIntegrationTest` | [11] | Đủ |
-| FR-KG03 Lịch sử hội thoại theo người dùng | `GET/POST /api/law/conversations`, `GET .../{id}` | `LawAssistantIntegrationTest` | [11] | Đủ |
+| FR-KG01 Kho văn bản luật: cây Chương/Điều/Khoản, quan hệ, hiệu lực | `GET /api/law/documents`, `/{id}`, `GET /api/law/nodes/{id}` | `LawApiIntegrationTest`, `LawDatabaseTest`, `SeedFilesValidationTest` | [13] (qua trích dẫn) | Đủ |
+| FR-KG01 Tra cứu lai (toàn văn bỏ dấu + vector) | `GET /api/law/search?q=` | `LawApiIntegrationTest` | [13] | Đủ |
+| FR-KG02 Hỏi đáp có trích dẫn, từ chối ngoài phạm vi | `POST /api/law/conversations/{id}/messages` → `ANSWERED` / `NO_EVIDENCE` / `OUT_OF_SCOPE` | `LawAssistantIntegrationTest` | [13] | Đủ |
+| FR-KG03 Lịch sử hội thoại theo người dùng | `GET/POST /api/law/conversations`, `GET .../{id}` | `LawAssistantIntegrationTest` | [13] | Đủ |
 | Nạp lại kho văn bản | `POST /api/law/admin/reingest` (SYSTEM_ADMIN) | `LawApiIntegrationTest` | — | Service |
 
 ## Phi chức năng và hạ tầng

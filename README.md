@@ -127,7 +127,7 @@ Tài khoản demo sau khi seed (Admin hệ thống vẫn là `admin@ragpos.local
 | Thu ngân | `cashier.minh@example.com` | `Cashier@12345` | `234567` |
 | Nhân viên kho | `warehouse.tuan@example.com` | `Warehouse@12345` | `345678` |
 
-CI job `e2e` (`.github/workflows/verify.yml`) dựng toàn bộ compose từ `.env.example` rồi chạy `scripts/e2e-smoke.mjs`. Kịch bản không đi qua hồ sơ khách hàng, kiểm kê và điều chỉnh tồn vì các chức năng đó chưa có trong mã nguồn (xem [docs/traceability.md](docs/traceability.md)).
+CI job `e2e` (`.github/workflows/verify.yml`) dựng toàn bộ compose từ `.env.example` rồi chạy `scripts/e2e-smoke.mjs`. Kịch bản không đi qua hồ sơ khách hàng vì chức năng đó chưa có trong mã nguồn (xem [docs/traceability.md](docs/traceability.md)).
 
 ## Phát triển ngoài Docker
 
