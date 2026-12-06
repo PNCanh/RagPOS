@@ -3,7 +3,9 @@ package com.ragpos.inventory_service.adapter.out.persistence.repository;
 import com.ragpos.inventory_service.adapter.out.persistence.entity.InventoryBalanceEntity;
 import com.ragpos.inventory_service.adapter.out.persistence.entity.InventoryBalanceId;
 import org.springframework.data.jpa.repository.JpaRepository;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,11 @@ public interface InventoryBalanceRepository
         extends JpaRepository<InventoryBalanceEntity, InventoryBalanceId>, JpaSpecificationExecutor<InventoryBalanceEntity> {
 
     Optional<InventoryBalanceEntity> findByTenantIdAndProductId(UUID tenantId, UUID productId);
+
+    /** SELECT ... FOR UPDATE: every S change serialises on the product's balance row. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from InventoryBalanceEntity b where b.tenantId = :tenantId and b.productId = :productId")
+    Optional<InventoryBalanceEntity> lockByTenantIdAndProductId(@Param("tenantId") UUID tenantId, @Param("productId") UUID productId);
 
     long countByTenantId(UUID tenantId);
 

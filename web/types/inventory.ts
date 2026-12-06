@@ -49,6 +49,12 @@ export type StockTransaction = {
   occurredAt: string;
 };
 
+/** Result of POST /api/inventory/stock-in | stock-out. */
+export type StockMovementResult = {
+  transaction: StockTransaction;
+  balance: Balance;
+};
+
 export type ReservationAction = "RESERVE" | "RELEASE" | "COMMIT" | "EXPIRE" | "RECONCILE";
 
 export type ReservationHistory = {
