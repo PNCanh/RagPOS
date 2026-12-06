@@ -17,3 +17,5 @@ ragpos:
   clients:
     product-url: http://product-service.test
     customer-url: http://customer-service.test
+    inventory-url: http://inventory-service.test
+    payment-url: http://payment-service.test

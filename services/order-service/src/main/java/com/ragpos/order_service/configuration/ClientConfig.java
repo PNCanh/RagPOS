@@ -18,4 +18,14 @@ public class ClientConfig {
     public RestClient customerRestClient(InternalRestClientFactory factory, @Value("${ragpos.clients.customer-url}") String url) {
         return factory.forBaseUrl(url);
     }
+
+    @Bean
+    public RestClient inventoryRestClient(InternalRestClientFactory factory, @Value("${ragpos.clients.inventory-url}") String url) {
+        return factory.forBaseUrl(url);
+    }
+
+    @Bean
+    public RestClient paymentRestClient(InternalRestClientFactory factory, @Value("${ragpos.clients.payment-url}") String url) {
+        return factory.forBaseUrl(url);
+    }
 }

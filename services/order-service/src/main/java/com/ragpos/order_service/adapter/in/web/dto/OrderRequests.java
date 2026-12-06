@@ -25,6 +25,9 @@ public final class OrderRequests {
     public record SetCustomer(UUID customerId) {
     }
 
+    public record Confirm(BigDecimal expectedTotal) {
+    }
+
     public record SetPolicy(@NotNull(message = "Thiếu tỷ lệ giảm tối đa.") BigDecimal maxPercent, BigDecimal maxAmount) {
     }
 }

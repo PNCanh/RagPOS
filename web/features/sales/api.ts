@@ -21,6 +21,8 @@ export const orderApi = {
     api.delete<Order>(`/api/orders/${orderId}/items/${orderItemId}`),
   applyDiscount: (orderId: string, type: DiscountType, value: number) =>
     api.put<Order>(`/api/orders/${orderId}/discount`, { type, value }),
+  confirm: (orderId: string, expectedTotal: number) => api.post<Order>(`/api/orders/${orderId}/confirm`, { expectedTotal }),
+  reopen: (orderId: string) => api.post<Order>(`/api/orders/${orderId}/reopen`),
   setCustomer: (orderId: string, customerId: string | null) =>
     api.put<Order>(`/api/orders/${orderId}/customer`, { customerId }),
 };

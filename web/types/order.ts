@@ -46,6 +46,8 @@ export type Order = {
   currency: string;
   paymentId: string | null;
   reservationId: string | null;
+  /** Only while AWAITING_PAYMENT: when the stock hold lapses. */
+  reservationExpiresAt: string | null;
   confirmedAt: string | null;
   paidAt: string | null;
   completedAt: string | null;

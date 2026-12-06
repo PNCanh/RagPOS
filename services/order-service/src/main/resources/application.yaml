@@ -31,3 +31,5 @@ ragpos:
   clients:
     product-url: ${PRODUCT_SERVICE_URL:http://product-service:8086}
     customer-url: ${CUSTOMER_SERVICE_URL:http://customer-service:8087}
+    inventory-url: ${INVENTORY_SERVICE_URL:http://inventory-service:8082}
+    payment-url: ${PAYMENT_SERVICE_URL:http://payment-service:8088}
