@@ -30,6 +30,11 @@ ragpos:
     internal-secret: ${INTERNAL_AUTH_SECRET}
     # Provider callbacks carry an HMAC signature instead of a session.
     public-paths: ["/actuator/**", "/error", "/api/payments/webhooks/**"]
+  outbox:
+    # Relays OrderCompleted / RefundSucceeded to Report's inbox (SRS 5.3.10.2).
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    target-url: ${REPORT_SERVICE_URL:http://report-service:8085}/internal/events
+    source-service: payment-service
   clients:
     order-url: ${ORDER_SERVICE_URL:http://order-service:8083}
   payment:

@@ -14,6 +14,8 @@ ragpos:
     jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
     jwt-issuer: ragpos-auth
     internal-secret: test-internal-secret
+  outbox:
+    enabled: false
   clients:
     product-url: http://product-service.test
     customer-url: http://customer-service.test
