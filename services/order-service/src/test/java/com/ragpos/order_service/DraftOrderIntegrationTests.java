@@ -3,8 +3,11 @@ package com.ragpos.order_service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -12,8 +15,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConflict;
+import com.ragpos.order_service.application.query.FindOrder;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -35,6 +41,9 @@ class DraftOrderIntegrationTests {
 
     @Autowired
     private CreateDraftOrder createDraftOrder;
+
+    @Autowired
+    private FindOrder findOrder;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -126,6 +135,49 @@ class DraftOrderIntegrationTests {
                 "SELECT count(*) FROM operation_requests WHERE tenant_id = ?", Integer.class, tenant));
         createDraftOrder.execute(tenant, ACTOR, "rollback");
         assertEquals(1, orderCount(tenant));
+    }
+
+    @Test
+    void readsOnlyOrdersAllowedByTenantAndCreator() {
+        UUID tenant = UUID.randomUUID();
+        UUID otherUser = UUID.randomUUID();
+        UUID orderId = createDraftOrder.execute(tenant, ACTOR, "read").orderId();
+
+        assertEquals("DRAFT", findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow().status());
+        assertEquals(ACTOR, findOrder.execute(tenant, otherUser, true, orderId).orElseThrow().createdBy());
+        assertTrue(findOrder.execute(tenant, otherUser, false, orderId).isEmpty());
+        assertTrue(findOrder.execute(UUID.randomUUID(), ACTOR, true, orderId).isEmpty());
+    }
+
+    @Test
+    void readsAuthProfileOverHttpUsingBearerHeader() throws IOException {
+        UUID tenant = UUID.randomUUID();
+        HttpServer auth = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        auth.createContext("/api/auth/me", exchange -> {
+            try (exchange) {
+                if (!"Bearer sample".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    exchange.sendResponseHeaders(401, -1);
+                    return;
+                }
+                byte[] profile = """
+                        {"userId":"%s","tenantId":"%s","permissions":["sales.order.create"],
+                         "mustChangePassword":false,"mustSetupPin":false,"role":"SALES_STAFF"}
+                        """.formatted(ACTOR, tenant).getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, profile.length);
+                exchange.getResponseBody().write(profile);
+            }
+        });
+        auth.start();
+        try {
+            var result = new AuthProfileClient("http://127.0.0.1:" + auth.getAddress().getPort())
+                    .authenticate("Bearer sample");
+            assertEquals(tenant, result.tenantId());
+            assertEquals(ACTOR, result.userId());
+            assertTrue(result.allows("sales.order.create"));
+        } finally {
+            auth.stop(0);
+        }
     }
 
     private int orderCount(UUID tenant) {

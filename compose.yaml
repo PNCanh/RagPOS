@@ -76,6 +76,7 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_PORT: 8083
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       SPRING_DATASOURCE_URL: ${SALES_DATABASE_URL:?Set SALES_DATABASE_URL for sales_db}
       SPRING_DATASOURCE_USERNAME: ${SALES_DATABASE_USERNAME:-ragpos_sales_app}
       SPRING_DATASOURCE_PASSWORD: ${SALES_DATABASE_PASSWORD:?Set SALES_DATABASE_PASSWORD}

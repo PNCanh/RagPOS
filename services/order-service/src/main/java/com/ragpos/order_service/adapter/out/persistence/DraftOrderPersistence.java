@@ -1,23 +1,44 @@
 package com.ragpos.order_service.adapter.out.persistence;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConflict;
 import com.ragpos.order_service.application.command.CreateDraftOrder.Result;
 import com.ragpos.order_service.application.command.CreateDraftOrder.Store;
+import com.ragpos.order_service.application.query.FindOrder;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-class DraftOrderPersistence implements Store {
+class DraftOrderPersistence implements Store, FindOrder.Store {
 
     private final JdbcClient jdbc;
 
     DraftOrderPersistence(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public Optional<FindOrder.Result> find(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
+        return jdbc.sql("""
+                SELECT order_id, order_number, created_by, created_at, status, total_amount, currency
+                FROM orders
+                WHERE tenant_id = :tenantId AND order_id = :orderId
+                  AND (:canReadAll OR created_by = :actorUserId)
+                """)
+                .param("tenantId", tenantId)
+                .param("orderId", orderId)
+                .param("actorUserId", actorUserId)
+                .param("canReadAll", canReadAll)
+                .query((row, rowNumber) -> new FindOrder.Result(row.getObject("order_id", UUID.class),
+                        row.getString("order_number"), row.getObject("created_by", UUID.class),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                        row.getString("status"), row.getBigDecimal("total_amount"), row.getString("currency")))
+                .optional();
     }
 
     @Override
