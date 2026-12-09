@@ -142,9 +142,11 @@ public class StaffManagementController {
             HttpServletRequest request
     ) {
         String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
-        List<PermissionOverrideItem> items = body.overrides().stream()
-                .map(entry -> new PermissionOverrideItem(entry.permissionCode(), entry.effect()))
-                .toList();
+        List<PermissionOverrideItem> items = body.overrides() == null
+                ? List.of()
+                : body.overrides().stream()
+                        .map(entry -> entry == null ? null : new PermissionOverrideItem(entry.permissionCode(), entry.effect()))
+                        .toList();
         return ResponseEntity.ok(StaffPermissionsResponse.from(
                 staffPermissionUseCase.replaceStaffPermissions(new ReplaceStaffPermissionsCommand(
                         rawAccessToken,

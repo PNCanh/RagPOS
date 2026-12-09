@@ -9,7 +9,7 @@ import java.util.List;
 
 public record UpdateStaffPermissionsRequest(
         @NotNull(message = "Danh sách quyền ngoại lệ không được để trống.")
-        List<@Valid OverrideEntry> overrides
+        List<@NotNull(message = "Phần tử quyền ngoại lệ không được để trống.") @Valid OverrideEntry> overrides
 ) {
     public record OverrideEntry(
             @NotBlank(message = "Mã quyền không được để trống.")

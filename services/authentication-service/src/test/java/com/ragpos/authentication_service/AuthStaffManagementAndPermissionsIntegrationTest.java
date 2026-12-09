@@ -1,6 +1,7 @@
 package com.ragpos.authentication_service;
 
 import com.ragpos.authentication_service.adapter.in.web.AuthCookieService;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.AuthAuditLogEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.entity.PasswordHistoryEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.entity.TenantEntity;
 import com.ragpos.authentication_service.adapter.out.persistence.entity.UserEntity;
@@ -14,6 +15,7 @@ import com.ragpos.authentication_service.adapter.out.persistence.repository.Tena
 import com.ragpos.authentication_service.adapter.out.persistence.repository.UserPermissionRepository;
 import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
 import com.ragpos.authentication_service.application.port.out.SecretHasher;
+import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.PermissionEffect;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.TenantStatus;
@@ -258,6 +260,101 @@ class AuthStaffManagementAndPermissionsIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_TENANT_PERMISSION"));
+    }
+
+    @Test
+    void permissionOverridesEnforceValidationDenyPrecedenceHierarchySelfCheckIsolationAndAuditLogs() throws Exception {
+        TenantEntity tenantA = createActiveTenant("0312345680", "Cua Hang Perm Edge A");
+        TenantEntity tenantB = createActiveTenant("0312345681", "Cua Hang Perm Edge B");
+        UserEntity ownerA = createUser(tenantA.getTenantId(), RoleCode.OWNER, "owner.edge@ragpos.test", "0904000001", "Owner@123456");
+        UserEntity managerA = createUser(tenantA.getTenantId(), RoleCode.MANAGER, "mgr1.edge@ragpos.test", "0904000002", "Manager@123456");
+        UserEntity managerA2 = createUser(tenantA.getTenantId(), RoleCode.MANAGER, "mgr2.edge@ragpos.test", "0904000003", "Manager@123456");
+        UserEntity staffB = createUser(tenantB.getTenantId(), RoleCode.SALES_STAFF, "staff.edgeb@ragpos.test", "0904000004", "Staff@123456");
+
+        grantPermission(tenantA.getTenantId(), managerA.getUserId(), ownerA.getUserId(), "staff.permission.manage", PermissionEffect.ALLOW);
+
+        Cookie[] ownerACookies = login("owner.edge@ragpos.test", "Owner@123456");
+        Cookie[] managerACookies = login("mgr1.edge@ragpos.test", "Manager@123456");
+
+        // Null element inside overrides list returns 400 VALIDATION_ERROR (never 500 NPE).
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA2.getUserId())
+                        .cookie(ownerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"overrides\":[null]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        // Duplicate permission codes with ALLOW + DENY resolve to DENY (DENY takes precedence).
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA2.getUserId())
+                        .cookie(ownerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overrides", List.of(
+                                        Map.of("permissionCode", "report.view", "effect", "ALLOW"),
+                                        Map.of("permissionCode", "report.view", "effect", "DENY")
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overrides.length()").value(1))
+                .andExpect(jsonPath("$.overrides[0].permissionCode").value("report.view"))
+                .andExpect(jsonPath("$.overrides[0].effect").value("DENY"))
+                .andExpect(jsonPath("$.effectivePermissions", not(hasItem("report.view"))));
+
+        // Caller cannot modify their own permission overrides.
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA.getUserId())
+                        .cookie(managerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SELF_OPERATION_NOT_ALLOWED"));
+
+        // MANAGER with staff.permission.manage cannot modify OWNER or peer MANAGER permissions.
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", ownerA.getUserId())
+                        .cookie(managerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA2.getUserId())
+                        .cookie(managerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+
+        // Cross-tenant GET/PUT returns 404 STAFF_NOT_FOUND.
+        mockMvc.perform(get("/api/auth/staff/{userId}/permissions", staffB.getUserId()).cookie(ownerACookies))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("STAFF_NOT_FOUND"));
+
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", staffB.getUserId())
+                        .cookie(ownerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("STAFF_NOT_FOUND"));
+
+        // SYSTEM_ADMIN is blocked on tenant permission endpoints.
+        Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+        mockMvc.perform(get("/api/auth/staff/{userId}/permissions", managerA2.getUserId()).cookie(adminCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TENANT_CONTEXT_REQUIRED"));
+
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA2.getUserId())
+                        .cookie(adminCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TENANT_CONTEXT_REQUIRED"));
+
+        // Audit logs record both SUCCEEDED and FAILED STAFF_PERMISSIONS_UPDATE events.
+        List<AuthAuditLogEntity> permissionAuditLogs = authAuditLogRepository.findAll().stream()
+                .filter(log -> "STAFF_PERMISSIONS_UPDATE".equals(log.getAction()))
+                .toList();
+        assertThat(permissionAuditLogs)
+                .extracting(AuthAuditLogEntity::getResult)
+                .contains(AuditResult.SUCCEEDED, AuditResult.FAILED);
     }
 
     private TenantEntity createActiveTenant(String taxCode, String name) {
