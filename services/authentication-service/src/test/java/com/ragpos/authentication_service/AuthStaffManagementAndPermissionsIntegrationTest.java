@@ -36,10 +36,13 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -201,6 +204,60 @@ class AuthStaffManagementAndPermissionsIntegrationTest {
         mockMvc.perform(get("/api/auth/staff").cookie(adminCookies))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TENANT_CONTEXT_REQUIRED"));
+    }
+
+    @Test
+    void ownerCanManageAllowAndDenyOverridesWithImmediateEffectAndCannotGrantSystemPermissions() throws Exception {
+        TenantEntity tenant = createActiveTenant("0312345679", "Cua Hang Perm");
+        createUser(tenant.getTenantId(), RoleCode.OWNER, "owner.perm@ragpos.test", "0903000001", "Owner@123456");
+        UserEntity manager = createUser(tenant.getTenantId(), RoleCode.MANAGER, "mgr.perm@ragpos.test", "0903000002", "Manager@123456");
+
+        Cookie[] ownerCookies = login("owner.perm@ragpos.test", "Owner@123456");
+        Cookie[] managerCookies = login("mgr.perm@ragpos.test", "Manager@123456");
+
+        // Grant report.view (ALLOW) and revoke sales.return.create (DENY — overrides MANAGER role default).
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", manager.getUserId())
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overrides", List.of(
+                                        Map.of("permissionCode", "report.view", "effect", "ALLOW"),
+                                        Map.of("permissionCode", "sales.return.create", "effect", "DENY")
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.effectivePermissions", hasItem("report.view")))
+                .andExpect(jsonPath("$.effectivePermissions", not(hasItem("sales.return.create"))))
+                .andExpect(jsonPath("$.overrides.length()").value(2));
+
+        // Previous session was invalidated immediately via auth_version bump + session revoke.
+        mockMvc.perform(get("/api/auth/me").cookie(managerCookies))
+                .andExpect(status().isUnauthorized());
+
+        // Re-login sees updated effective permissions immediately.
+        Cookie[] newManagerCookies = login("mgr.perm@ragpos.test", "Manager@123456");
+        mockMvc.perform(get("/api/auth/me").cookie(newManagerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.permissions", hasItem("report.view")))
+                .andExpect(jsonPath("$.permissions", not(hasItem("sales.return.create"))));
+
+        // GET endpoint returns role defaults, explicit overrides, and effective permissions.
+        mockMvc.perform(get("/api/auth/staff/{userId}/permissions", manager.getUserId()).cookie(ownerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rolePermissions", hasItem("sales.return.create")))
+                .andExpect(jsonPath("$.effectivePermissions", not(hasItem("sales.return.create"))));
+
+        // System-scoped permission (tenant.manage) cannot be granted inside a tenant.
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", manager.getUserId())
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overrides", List.of(
+                                        Map.of("permissionCode", "tenant.manage", "effect", "ALLOW")
+                                )
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TENANT_PERMISSION"));
     }
 
     private TenantEntity createActiveTenant(String taxCode, String name) {

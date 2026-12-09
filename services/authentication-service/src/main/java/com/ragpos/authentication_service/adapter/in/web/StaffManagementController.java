@@ -2,10 +2,15 @@ package com.ragpos.authentication_service.adapter.in.web;
 
 import com.ragpos.authentication_service.adapter.in.web.dto.CreateStaffRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.StaffMemberResponse;
+import com.ragpos.authentication_service.adapter.in.web.dto.StaffPermissionsResponse;
+import com.ragpos.authentication_service.adapter.in.web.dto.UpdateStaffPermissionsRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.UpdateStaffRequest;
 import com.ragpos.authentication_service.application.port.in.StaffManagementUseCase;
 import com.ragpos.authentication_service.application.port.in.StaffManagementUseCase.CreateStaffCommand;
 import com.ragpos.authentication_service.application.port.in.StaffManagementUseCase.UpdateStaffCommand;
+import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase;
+import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase.PermissionOverrideItem;
+import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase.ReplaceStaffPermissionsCommand;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.UserStatus;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,13 +38,16 @@ import java.util.UUID;
 public class StaffManagementController {
 
     private final StaffManagementUseCase staffManagementUseCase;
+    private final StaffPermissionUseCase staffPermissionUseCase;
     private final AuthCookieService authCookieService;
 
     public StaffManagementController(
             StaffManagementUseCase staffManagementUseCase,
+            StaffPermissionUseCase staffPermissionUseCase,
             AuthCookieService authCookieService
     ) {
         this.staffManagementUseCase = staffManagementUseCase;
+        this.staffPermissionUseCase = staffPermissionUseCase;
         this.authCookieService = authCookieService;
     }
 
@@ -113,5 +122,35 @@ public class StaffManagementController {
     ) {
         String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
         return ResponseEntity.ok(StaffMemberResponse.from(staffManagementUseCase.disableStaff(rawAccessToken, userId)));
+    }
+
+    @GetMapping("/{userId}/permissions")
+    public ResponseEntity<StaffPermissionsResponse> getStaffPermissions(
+            @PathVariable UUID userId,
+            HttpServletRequest request
+    ) {
+        String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
+        return ResponseEntity.ok(StaffPermissionsResponse.from(
+                staffPermissionUseCase.getStaffPermissions(rawAccessToken, userId)
+        ));
+    }
+
+    @PutMapping("/{userId}/permissions")
+    public ResponseEntity<StaffPermissionsResponse> replaceStaffPermissions(
+            @PathVariable UUID userId,
+            @Valid @RequestBody UpdateStaffPermissionsRequest body,
+            HttpServletRequest request
+    ) {
+        String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
+        List<PermissionOverrideItem> items = body.overrides().stream()
+                .map(entry -> new PermissionOverrideItem(entry.permissionCode(), entry.effect()))
+                .toList();
+        return ResponseEntity.ok(StaffPermissionsResponse.from(
+                staffPermissionUseCase.replaceStaffPermissions(new ReplaceStaffPermissionsCommand(
+                        rawAccessToken,
+                        userId,
+                        items
+                ))
+        ));
     }
 }
