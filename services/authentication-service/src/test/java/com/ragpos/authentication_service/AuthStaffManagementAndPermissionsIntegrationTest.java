@@ -1,0 +1,280 @@
+package com.ragpos.authentication_service;
+
+import com.ragpos.authentication_service.adapter.in.web.AuthCookieService;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.PasswordHistoryEntity;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.TenantEntity;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.UserEntity;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.UserPermissionEntity;
+import com.ragpos.authentication_service.adapter.out.persistence.entity.UserPermissionId;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.AuthAuditLogRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.AuthSessionRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.PasswordHistoryRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.RecoveryChallengeRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.TenantRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.UserPermissionRepository;
+import com.ragpos.authentication_service.adapter.out.persistence.repository.UserRepository;
+import com.ragpos.authentication_service.application.port.out.SecretHasher;
+import com.ragpos.authentication_service.domain.model.PermissionEffect;
+import com.ragpos.authentication_service.domain.model.RoleCode;
+import com.ragpos.authentication_service.domain.model.TenantStatus;
+import com.ragpos.authentication_service.domain.model.UserStatus;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class AuthStaffManagementAndPermissionsIntegrationTest {
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private TenantRepository tenantRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private UserPermissionRepository userPermissionRepository;
+
+    @Autowired
+    private PasswordHistoryRepository passwordHistoryRepository;
+
+    @Autowired
+    private RecoveryChallengeRepository recoveryChallengeRepository;
+
+    @Autowired
+    private AuthSessionRepository authSessionRepository;
+
+    @Autowired
+    private AuthAuditLogRepository authAuditLogRepository;
+
+    @Autowired
+    private SecretHasher secretHasher;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+        cleanupTenantData();
+    }
+
+    @Test
+    void ownerCanListCreateUpdateLockAndDisableStaffWithImmediateSessionRevocation() throws Exception {
+        TenantEntity tenant = createActiveTenant("0312345678", "Cua Hang A");
+        UserEntity owner = createUser(tenant.getTenantId(), RoleCode.OWNER, "owner.a@ragpos.test", "0901000001", "Owner@123456");
+        Cookie[] ownerCookies = login("owner.a@ragpos.test", "Owner@123456");
+
+        MvcResult createResult = mockMvc.perform(post("/api/auth/staff")
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Nhan Vien Ban Hang",
+                                "email", "sales.a@ragpos.test",
+                                "phone", "0901000002",
+                                "roleCode", "SALES_STAFF",
+                                "temporaryPassword", "Staff@123456"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.roleCode").value("SALES_STAFF"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.mustChangePassword").value(true))
+                .andExpect(jsonPath("$.mustSetupPin").value(true))
+                .andReturn();
+
+        UUID staffId = UUID.fromString(objectMapper.readTree(createResult.getResponse().getContentAsString()).get("userId").asText());
+
+        mockMvc.perform(get("/api/auth/staff").cookie(ownerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        Cookie[] staffCookies = login("sales.a@ragpos.test", "Staff@123456");
+        mockMvc.perform(get("/api/auth/me").cookie(staffCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(staffId.toString()));
+
+        mockMvc.perform(patch("/api/auth/staff/{userId}", staffId)
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Nhan Vien Kho Moi",
+                                "roleCode", "WAREHOUSE_STAFF"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Nhan Vien Kho Moi"))
+                .andExpect(jsonPath("$.roleCode").value("WAREHOUSE_STAFF"));
+
+        // Role change bumped auth_version and revoked previous session immediately.
+        mockMvc.perform(get("/api/auth/me").cookie(staffCookies))
+                .andExpect(status().isUnauthorized());
+
+        // Re-login after role change, then lock -> immediate 401 on active session.
+        Cookie[] refreshedStaffCookies = login("sales.a@ragpos.test", "Staff@123456");
+        mockMvc.perform(post("/api/auth/staff/{userId}/lock", staffId).cookie(ownerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("LOCKED"));
+
+        mockMvc.perform(get("/api/auth/me").cookie(refreshedStaffCookies))
+                .andExpect(status().isUnauthorized());
+
+        // Disable transitions to DISABLED without deleting user row.
+        mockMvc.perform(post("/api/auth/staff/{userId}/disable", staffId).cookie(ownerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DISABLED"));
+
+        assertThat(userRepository.findById(staffId)).isPresent();
+        assertThat(userRepository.findById(staffId).orElseThrow().getStatus()).isEqualTo(UserStatus.DISABLED);
+    }
+
+    @Test
+    void managerHierarchyAndCrossTenantIsolationAreEnforcedAndSystemAdminIsBlocked() throws Exception {
+        TenantEntity tenantA = createActiveTenant("0312345671", "Cua Hang A");
+        TenantEntity tenantB = createActiveTenant("0312345672", "Cua Hang B");
+        UserEntity ownerA = createUser(tenantA.getTenantId(), RoleCode.OWNER, "owner.a2@ragpos.test", "0902000001", "Owner@123456");
+        UserEntity managerA = createUser(tenantA.getTenantId(), RoleCode.MANAGER, "mgr.a2@ragpos.test", "0902000002", "Manager@123456");
+        UserEntity managerA2 = createUser(tenantA.getTenantId(), RoleCode.MANAGER, "mgr2.a2@ragpos.test", "0902000003", "Manager@123456");
+        UserEntity staffB = createUser(tenantB.getTenantId(), RoleCode.SALES_STAFF, "staff.b2@ragpos.test", "0902000004", "Staff@123456");
+
+        grantPermission(tenantA.getTenantId(), managerA.getUserId(), ownerA.getUserId(), "staff.create", PermissionEffect.ALLOW);
+        grantPermission(tenantA.getTenantId(), managerA.getUserId(), ownerA.getUserId(), "staff.update", PermissionEffect.ALLOW);
+        grantPermission(tenantA.getTenantId(), managerA.getUserId(), ownerA.getUserId(), "staff.lock", PermissionEffect.ALLOW);
+
+        Cookie[] managerCookies = login("mgr.a2@ragpos.test", "Manager@123456");
+
+        // Manager cannot create another MANAGER or OWNER.
+        mockMvc.perform(post("/api/auth/staff")
+                        .cookie(managerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Unauthorized Manager",
+                                "email", "mgr3.a2@ragpos.test",
+                                "roleCode", "MANAGER",
+                                "temporaryPassword", "Manager@123456"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+
+        // Manager cannot lock peer MANAGER or OWNER.
+        mockMvc.perform(post("/api/auth/staff/{userId}/lock", managerA2.getUserId()).cookie(managerCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+
+        mockMvc.perform(post("/api/auth/staff/{userId}/lock", ownerA.getUserId()).cookie(managerCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_ROLE_HIERARCHY"));
+
+        // Cross-tenant staff cannot be modified by tenant A owner.
+        Cookie[] ownerACookies = login("owner.a2@ragpos.test", "Owner@123456");
+        mockMvc.perform(post("/api/auth/staff/{userId}/lock", staffB.getUserId()).cookie(ownerACookies))
+                .andExpect(status().isNotFound());
+
+        // SYSTEM_ADMIN cannot call tenant staff management endpoints.
+        Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+        mockMvc.perform(get("/api/auth/staff").cookie(adminCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TENANT_CONTEXT_REQUIRED"));
+    }
+
+    private TenantEntity createActiveTenant(String taxCode, String name) {
+        TenantEntity tenant = new TenantEntity();
+        tenant.setBusinessName(name);
+        tenant.setTaxCode(taxCode);
+        tenant.setPhone("0909999999");
+        tenant.setAddress("123 Le Loi");
+        tenant.setStatus(TenantStatus.ACTIVE);
+        return tenantRepository.save(tenant);
+    }
+
+    private UserEntity createUser(UUID tenantId, RoleCode roleCode, String email, String phone, String rawPassword) {
+        String hash = secretHasher.hash(rawPassword);
+        UserEntity user = new UserEntity();
+        user.setTenantId(tenantId);
+        user.setRoleCode(roleCode);
+        user.setFullName(roleCode.name() + " User");
+        user.setEmailNormalized(email);
+        user.setPhoneNormalized(phone);
+        user.setPasswordHash(hash);
+        user.setStatus(UserStatus.ACTIVE);
+        UserEntity saved = userRepository.save(user);
+
+        PasswordHistoryEntity history = new PasswordHistoryEntity();
+        history.setTenantId(tenantId);
+        history.setUserId(saved.getUserId());
+        history.setPasswordHash(hash);
+        passwordHistoryRepository.save(history);
+        return saved;
+    }
+
+    private void grantPermission(UUID tenantId, UUID userId, UUID grantedBy, String code, PermissionEffect effect) {
+        UserPermissionEntity entity = new UserPermissionEntity();
+        entity.setId(new UserPermissionId(tenantId, userId, code));
+        entity.setEffect(effect);
+        entity.setGrantedBy(grantedBy);
+        userPermissionRepository.save(entity);
+    }
+
+    private Cookie[] login(String identifier, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", identifier,
+                                "password", password
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<Cookie> cookies = result.getResponse().getHeaders("Set-Cookie").stream()
+                .map(header -> {
+                    String pair = header.split(";", 2)[0];
+                    String[] parts = pair.split("=", 2);
+                    return new Cookie(parts[0], parts.length > 1 ? parts[1] : "");
+                })
+                .filter(cookie -> AuthCookieService.ACCESS_TOKEN_COOKIE.equals(cookie.getName())
+                        || AuthCookieService.REFRESH_TOKEN_COOKIE.equals(cookie.getName()))
+                .toList();
+        return cookies.toArray(Cookie[]::new);
+    }
+
+    private void cleanupTenantData() {
+        authAuditLogRepository.deleteAll();
+        authSessionRepository.deleteAll();
+        recoveryChallengeRepository.deleteAll();
+        userPermissionRepository.deleteAll();
+        List<UserEntity> nonAdminUsers = userRepository.findAll().stream()
+                .filter(u -> u.getRoleCode() != RoleCode.SYSTEM_ADMIN)
+                .toList();
+        List<UUID> nonAdminIds = nonAdminUsers.stream().map(UserEntity::getUserId).toList();
+        passwordHistoryRepository.findAll().stream()
+                .filter(h -> nonAdminIds.contains(h.getUserId()))
+                .forEach(passwordHistoryRepository::delete);
+        userRepository.deleteAll(nonAdminUsers);
+        tenantRepository.deleteAll();
+    }
+}
