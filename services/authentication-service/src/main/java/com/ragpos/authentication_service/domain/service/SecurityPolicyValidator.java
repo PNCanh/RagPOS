@@ -27,7 +27,7 @@ public final class SecurityPolicyValidator {
             case SecurityPolicyDefaults.MAX_FAILED_ATTEMPTS -> requireIntRange(policyKey, rawValue, 1, 20);
             case SecurityPolicyDefaults.OTP_TTL_MINUTES -> requireIntRange(policyKey, rawValue, 1, 60);
             case SecurityPolicyDefaults.OTP_MAX_ATTEMPTS -> requireIntRange(policyKey, rawValue, 1, 20);
-            case SecurityPolicyDefaults.PASSWORD_MIN_LENGTH -> requireIntRange(policyKey, rawValue, 6, 128);
+            case SecurityPolicyDefaults.PASSWORD_MIN_LENGTH -> requireIntRange(policyKey, rawValue, 6, 72);
             case SecurityPolicyDefaults.PASSWORD_HISTORY_SIZE -> requireIntRange(policyKey, rawValue, 0, 24);
             case SecurityPolicyDefaults.PASSWORD_REQUIRE_UPPERCASE,
                  SecurityPolicyDefaults.PASSWORD_REQUIRE_DIGIT,

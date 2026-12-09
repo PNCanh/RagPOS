@@ -157,6 +157,21 @@ class AuthStaffManagementAndPermissionsIntegrationTest {
 
         assertThat(userRepository.findById(staffId)).isPresent();
         assertThat(userRepository.findById(staffId).orElseThrow().getStatus()).isEqualTo(UserStatus.DISABLED);
+
+        // Disabled staff cannot be updated or have permissions replaced.
+        mockMvc.perform(patch("/api/auth/staff/{userId}", staffId)
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("fullName", "Disabled Staff Rename"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("USER_DISABLED"));
+
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", staffId)
+                        .cookie(ownerCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("overrides", List.of()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("USER_DISABLED"));
     }
 
     @Test

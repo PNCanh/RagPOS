@@ -16,6 +16,7 @@ import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.AuthException;
 import com.ragpos.authentication_service.domain.model.PermissionEffect;
 import com.ragpos.authentication_service.domain.model.RoleCode;
+import com.ragpos.authentication_service.domain.model.UserStatus;
 import com.ragpos.authentication_service.domain.service.RoleHierarchyPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -129,6 +130,9 @@ public class StaffPermissionService implements StaffPermissionUseCase {
                     "Bạn không có quyền thực hiện thao tác này trên tài khoản đã chọn."
             );
         }
+        if (target.getStatus() == UserStatus.DISABLED) {
+            throw AuthException.conflict("USER_DISABLED", "Tài khoản nhân sự đã ngừng hoạt động.");
+        }
 
         // OWNER holds the complete universe of tenant-assignable permissions; system-only permissions are excluded.
         Set<String> tenantAssignablePermissions = rolePermissionRepository.findByIdRoleCode(RoleCode.OWNER).stream()
@@ -177,7 +181,7 @@ public class StaffPermissionService implements StaffPermissionUseCase {
         UserEntity savedTarget = userRepository.save(target);
         authSessionRepository.revokeAllActiveByUserId(savedTarget.getUserId(), now, "PERMISSIONS_CHANGED");
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 caller.getTenantId(),
                 caller.getUserId(),
                 savedTarget.getUserId(),

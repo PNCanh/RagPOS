@@ -11,8 +11,9 @@ public record InternalVerifySessionRequest(
         @NotNull(message = "userId is required.")
         UUID userId,
         UUID tenantId,
+        @NotNull(message = "userAuthVersion is required.")
         @Min(value = 0, message = "userAuthVersion must be >= 0.")
-        long userAuthVersion,
+        Long userAuthVersion,
         @Min(value = 0, message = "tenantAuthVersion must be >= 0.")
         Long tenantAuthVersion
 ) {

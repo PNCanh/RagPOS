@@ -148,7 +148,7 @@ public class SystemAdminService implements SystemAdminUseCase {
         }
 
         TenantEntity saved = tenantRepository.save(tenant);
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 saved.getTenantId(),
                 admin.getUserId(),
                 null,
@@ -181,7 +181,7 @@ public class SystemAdminService implements SystemAdminUseCase {
         }
         TenantEntity saved = tenantRepository.save(tenant);
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 saved.getTenantId(),
                 admin.getUserId(),
                 null,
@@ -205,7 +205,7 @@ public class SystemAdminService implements SystemAdminUseCase {
         TenantEntity saved = tenantRepository.save(tenant);
         authSessionRepository.revokeAllActiveByTenantId(saved.getTenantId(), now, "TENANT_LOCKED");
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 saved.getTenantId(),
                 admin.getUserId(),
                 null,
@@ -244,7 +244,7 @@ public class SystemAdminService implements SystemAdminUseCase {
         tenant.setStatus(TenantStatus.ACTIVE);
         TenantEntity saved = tenantRepository.save(tenant);
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 saved.getTenantId(),
                 admin.getUserId(),
                 null,
@@ -287,7 +287,7 @@ public class SystemAdminService implements SystemAdminUseCase {
         }
         securityPolicyRepository.flush();
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 null,
                 admin.getUserId(),
                 null,

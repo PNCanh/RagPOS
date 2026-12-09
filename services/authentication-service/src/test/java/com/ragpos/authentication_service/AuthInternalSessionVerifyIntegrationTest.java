@@ -104,6 +104,35 @@ class AuthInternalSessionVerifyIntegrationTest {
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_INTERNAL_SECRET"));
+
+        // Missing X-Internal-Secret must return 401 even when body is empty {} or malformed JSON {.
+        mockMvc.perform(post("/internal/auth/verify-session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_INTERNAL_SECRET"));
+
+        mockMvc.perform(post("/internal/auth/verify-session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_INTERNAL_SECRET"));
+    }
+
+    @Test
+    void rejectsMissingUserAuthVersionWith400ValidationError() throws Exception {
+        Map<String, Object> missingAuthVersionPayload = Map.of(
+                "sessionId", UUID.randomUUID().toString(),
+                "userId", UUID.randomUUID().toString()
+        );
+
+        mockMvc.perform(post("/internal/auth/verify-session")
+                        .header("X-Internal-Secret", INTERNAL_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(missingAuthVersionPayload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.userAuthVersion").value("userAuthVersion is required."));
     }
 
     @Test

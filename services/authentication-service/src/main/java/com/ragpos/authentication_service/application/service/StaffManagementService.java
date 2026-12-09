@@ -172,6 +172,10 @@ public class StaffManagementService implements StaffManagementUseCase {
         UserEntity target = findTargetInTenant(caller.getTenantId(), command.targetUserId());
         assertCanManageTargetUser(caller, target, "STAFF_UPDATE");
 
+        if (target.getStatus() == UserStatus.DISABLED) {
+            throw AuthException.conflict("USER_DISABLED", "Tài khoản nhân sự đã ngừng hoạt động.");
+        }
+
         boolean roleChanged = false;
         if (command.roleCode() != null && command.roleCode() != target.getRoleCode()) {
             if (!RoleHierarchyPolicy.isManagedStaffRole(command.roleCode())) {
@@ -215,7 +219,7 @@ public class StaffManagementService implements StaffManagementUseCase {
         }
 
         UserEntity saved = userRepository.save(target);
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 caller.getTenantId(),
                 caller.getUserId(),
                 saved.getUserId(),
@@ -256,7 +260,7 @@ public class StaffManagementService implements StaffManagementUseCase {
         UserEntity saved = userRepository.save(target);
         authSessionRepository.revokeAllActiveByUserId(saved.getUserId(), now, "STAFF_LOCKED");
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 caller.getTenantId(),
                 caller.getUserId(),
                 saved.getUserId(),
@@ -290,7 +294,7 @@ public class StaffManagementService implements StaffManagementUseCase {
         UserEntity saved = userRepository.save(target);
         authSessionRepository.revokeAllActiveByUserId(saved.getUserId(), now, "STAFF_DISABLED");
 
-        authAuditLogger.log(
+        authAuditLogger.logWithinTransaction(
                 caller.getTenantId(),
                 caller.getUserId(),
                 saved.getUserId(),

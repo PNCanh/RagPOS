@@ -161,30 +161,32 @@ class AuthSystemAdminIntegrationTest {
                 .andExpect(jsonPath("$.effective.maxFailedAttempts").value(5))
                 .andExpect(jsonPath("$.entries.length()").value(10));
 
-        mockMvc.perform(put("/api/auth/admin/security-policies")
-                        .cookie(adminCookies)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "policies", Map.of(
-                                        "auth.max_failed_attempts", 7,
-                                        "auth.password_min_length", 10
-                                )
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.effective.maxFailedAttempts").value(7))
-                .andExpect(jsonPath("$.effective.passwordMinLength").value(10));
-
-        // Restore defaults so other tests are unaffected.
-        mockMvc.perform(put("/api/auth/admin/security-policies")
-                        .cookie(adminCookies)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "policies", Map.of(
-                                        "auth.max_failed_attempts", 5,
-                                        "auth.password_min_length", 8
-                                )
-                        ))))
-                .andExpect(status().isOk());
+        try {
+            mockMvc.perform(put("/api/auth/admin/security-policies")
+                            .cookie(adminCookies)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "policies", Map.of(
+                                            "auth.max_failed_attempts", 7,
+                                            "auth.password_min_length", 10
+                                    )
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.effective.maxFailedAttempts").value(7))
+                    .andExpect(jsonPath("$.effective.passwordMinLength").value(10));
+        } finally {
+            // Restore defaults so other tests are unaffected.
+            mockMvc.perform(put("/api/auth/admin/security-policies")
+                            .cookie(adminCookies)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "policies", Map.of(
+                                            "auth.max_failed_attempts", 5,
+                                            "auth.password_min_length", 8
+                                    )
+                            ))))
+                    .andExpect(status().isOk());
+        }
 
         // Invalid policy type is rejected with 400.
         mockMvc.perform(put("/api/auth/admin/security-policies")

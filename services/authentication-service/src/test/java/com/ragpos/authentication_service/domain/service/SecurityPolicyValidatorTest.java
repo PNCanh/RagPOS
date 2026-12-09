@@ -13,6 +13,8 @@ class SecurityPolicyValidatorTest {
     void validatesIntegerAndBooleanPolicyValues() {
         assertThat(SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.ACCESS_TOKEN_TTL_MINUTES, 30))
                 .isEqualTo(30);
+        assertThat(SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.PASSWORD_MIN_LENGTH, 72))
+                .isEqualTo(72);
         assertThat(SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.PASSWORD_HISTORY_SIZE, 0))
                 .isEqualTo(0);
         assertThat(SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.PASSWORD_REQUIRE_SPECIAL, false))
@@ -33,7 +35,15 @@ class SecurityPolicyValidatorTest {
                 .isInstanceOf(AuthException.class)
                 .hasFieldOrPropertyWithValue("httpStatus", 400);
 
+        assertThatThrownBy(() -> SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.ACCESS_TOKEN_TTL_MINUTES, 1441))
+                .isInstanceOf(AuthException.class)
+                .hasFieldOrPropertyWithValue("httpStatus", 400);
+
         assertThatThrownBy(() -> SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.PASSWORD_MIN_LENGTH, 4))
+                .isInstanceOf(AuthException.class)
+                .hasFieldOrPropertyWithValue("httpStatus", 400);
+
+        assertThatThrownBy(() -> SecurityPolicyValidator.validateAndNormalize(SecurityPolicyDefaults.PASSWORD_MIN_LENGTH, 73))
                 .isInstanceOf(AuthException.class)
                 .hasFieldOrPropertyWithValue("httpStatus", 400);
 
