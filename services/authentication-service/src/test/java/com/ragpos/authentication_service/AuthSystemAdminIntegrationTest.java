@@ -38,6 +38,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -149,6 +150,90 @@ class AuthSystemAdminIntegrationTest {
         mockMvc.perform(post("/api/auth/admin/tenants/{tenantId}/approve", tenant.getTenantId()).cookie(adminCookies))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ACTIVE_OWNER_REQUIRED"));
+    }
+
+    @Test
+    void systemAdminCanReadAndUpdateSecurityPoliciesWithValidation() throws Exception {
+        Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+
+        mockMvc.perform(get("/api/auth/admin/security-policies").cookie(adminCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.effective.maxFailedAttempts").value(5))
+                .andExpect(jsonPath("$.entries.length()").value(10));
+
+        mockMvc.perform(put("/api/auth/admin/security-policies")
+                        .cookie(adminCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "policies", Map.of(
+                                        "auth.max_failed_attempts", 7,
+                                        "auth.password_min_length", 10
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.effective.maxFailedAttempts").value(7))
+                .andExpect(jsonPath("$.effective.passwordMinLength").value(10));
+
+        // Restore defaults so other tests are unaffected.
+        mockMvc.perform(put("/api/auth/admin/security-policies")
+                        .cookie(adminCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "policies", Map.of(
+                                        "auth.max_failed_attempts", 5,
+                                        "auth.password_min_length", 8
+                                )
+                        ))))
+                .andExpect(status().isOk());
+
+        // Invalid policy type is rejected with 400.
+        mockMvc.perform(put("/api/auth/admin/security-policies")
+                        .cookie(adminCookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "policies", Map.of("auth.max_failed_attempts", "not-a-number")
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_POLICY_VALUE"));
+    }
+
+    @Test
+    void systemAdminCanFilterAuditLogsByTenantActionAndTimeRange() throws Exception {
+        TenantEntity tenant = createTenant("0399990003", "Ho Audit", TenantStatus.PENDING);
+        createUser(tenant.getTenantId(), RoleCode.OWNER, "audit.owner@ragpos.test", "0911000003", "Owner@123456");
+
+        Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+        Instant beforeApprove = Instant.now().minusSeconds(5);
+
+        mockMvc.perform(post("/api/auth/admin/tenants/{tenantId}/approve", tenant.getTenantId()).cookie(adminCookies))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/auth/admin/audit-logs")
+                        .cookie(adminCookies)
+                        .param("tenantId", tenant.getTenantId().toString())
+                        .param("action", "TENANT_APPROVE")
+                        .param("result", "SUCCEEDED")
+                        .param("from", beforeApprove.toString())
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].action").value("TENANT_APPROVE"))
+                .andExpect(jsonPath("$.items[0].tenantId").value(tenant.getTenantId().toString()));
+    }
+
+    @Test
+    void nonSystemAdminCannotAccessSecurityPoliciesOrAuditLogs() throws Exception {
+        TenantEntity tenant = createTenant("0399990004", "Ho Non Admin", TenantStatus.ACTIVE);
+        createUser(tenant.getTenantId(), RoleCode.OWNER, "nonadmin.owner@ragpos.test", "0911000004", "Owner@123456");
+
+        Cookie[] ownerCookies = login("nonadmin.owner@ragpos.test", "Owner@123456");
+
+        mockMvc.perform(get("/api/auth/admin/security-policies").cookie(ownerCookies))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/auth/admin/audit-logs").cookie(ownerCookies))
+                .andExpect(status().isForbidden());
     }
 
     private TenantEntity createTenant(String taxCode, String name, TenantStatus status) {
