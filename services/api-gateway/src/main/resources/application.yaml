@@ -7,9 +7,62 @@ management:
   endpoints.web.exposure.include: health,info
   endpoint.health.probes.enabled: true
 spring.cloud.gateway.server.webmvc.routes:
+  - id: authentication-service
+    uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    predicates:
+      - Path=/api/auth/**
   - id: inventory-service
-    uri: ${INVENTORY_SERVICE_URL:http://inventory-service:8082}
+    uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
     predicates:
       - Path=/api/inventory/**
     filters:
       - StripPrefix=2
+  - id: authentication-service-api-docs
+    uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    predicates:
+      - Path=/api-docs/authentication-service
+    filters:
+      - SetPath=/v3/api-docs
+  - id: inventory-service-api-docs
+    uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+    predicates:
+      - Path=/api-docs/inventory-service
+    filters:
+      - SetPath=/v3/api-docs
+  - id: order-service-api-docs
+    uri: ${ORDER_SERVICE_URL:http://localhost:8083}
+    predicates:
+      - Path=/api-docs/order-service
+    filters:
+      - SetPath=/v3/api-docs
+  - id: rag-service-api-docs
+    uri: ${RAG_SERVICE_URL:http://localhost:8084}
+    predicates:
+      - Path=/api-docs/rag-service
+    filters:
+      - SetPath=/v3/api-docs
+  - id: report-service-api-docs
+    uri: ${REPORT_SERVICE_URL:http://localhost:8085}
+    predicates:
+      - Path=/api-docs/report-service
+    filters:
+      - SetPath=/v3/api-docs
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    urls-primary-name: Authentication Service
+    urls:
+      - name: Authentication Service
+        url: /api-docs/authentication-service
+      - name: Inventory Service
+        url: /api-docs/inventory-service
+      - name: Order Service
+        url: /api-docs/order-service
+      - name: RAG Service
+        url: /api-docs/rag-service
+      - name: Report Service
+        url: /api-docs/report-service
