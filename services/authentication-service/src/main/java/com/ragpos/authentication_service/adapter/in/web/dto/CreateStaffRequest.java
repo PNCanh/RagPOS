@@ -1,0 +1,17 @@
+package com.ragpos.authentication_service.adapter.in.web.dto;
+
+import com.ragpos.authentication_service.domain.model.RoleCode;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
+public record CreateStaffRequest(
+        @NotBlank(message = "Vui lòng nhập họ và tên nhân sự.")
+        String fullName,
+        String email,
+        String phone,
+        @NotNull(message = "Vui lòng chọn vai trò nhân sự.")
+        RoleCode roleCode,
+        @NotBlank(message = "Vui lòng nhập mật khẩu ban đầu.")
+        String temporaryPassword
+) {
+}

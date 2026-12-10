@@ -22,6 +22,12 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     boolean existsByPhoneNormalized(String phoneNormalized);
 
+    boolean existsByEmailNormalizedAndUserIdNot(String emailNormalized, UUID userId);
+
+    boolean existsByPhoneNormalizedAndUserIdNot(String phoneNormalized, UUID userId);
+
+    boolean existsByTenantIdAndRoleCodeAndStatus(UUID tenantId, RoleCode roleCode, UserStatus status);
+
     boolean existsByRoleCode(RoleCode roleCode);
 
     Optional<UserEntity> findFirstByRoleCodeOrderByCreatedAtAsc(RoleCode roleCode);

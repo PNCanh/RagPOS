@@ -29,6 +29,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/internal/auth/verify-session").permitAll()
                         .anyRequest().authenticated()
                 )
                 .build();

@@ -15,4 +15,6 @@ public interface TenantRepository extends JpaRepository<TenantEntity, UUID> {
     Optional<TenantEntity> findByTaxCode(String taxCode);
 
     List<TenantEntity> findByStatusOrderByCreatedAtDesc(TenantStatus status);
+
+    List<TenantEntity> findAllByOrderByCreatedAtDesc();
 }
