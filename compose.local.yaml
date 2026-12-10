@@ -136,6 +136,7 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_PORT: 8083
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}

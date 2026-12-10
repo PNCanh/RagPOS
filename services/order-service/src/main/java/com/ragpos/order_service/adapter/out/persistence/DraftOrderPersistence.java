@@ -1,23 +1,89 @@
 package com.ragpos.order_service.adapter.out.persistence;
 
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConflict;
 import com.ragpos.order_service.application.command.CreateDraftOrder.Result;
 import com.ragpos.order_service.application.command.CreateDraftOrder.Store;
+import com.ragpos.order_service.application.query.FindOrder;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-class DraftOrderPersistence implements Store {
+class DraftOrderPersistence implements Store, FindOrder.Store {
 
     private final JdbcClient jdbc;
 
     DraftOrderPersistence(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<FindOrder.Result> find(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
+        return jdbc.sql("""
+                SELECT order_id, order_number, created_by, created_at, status, total_amount, currency
+                FROM orders
+                WHERE tenant_id = :tenantId AND order_id = :orderId
+                  AND (:canReadAll OR created_by = :actorUserId)
+                """)
+                .param("tenantId", tenantId)
+                .param("orderId", orderId)
+                .param("actorUserId", actorUserId)
+                .param("canReadAll", canReadAll)
+                .query((row, rowNumber) -> new FindOrder.Result(row.getObject("order_id", UUID.class),
+                        row.getString("order_number"), row.getObject("created_by", UUID.class),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                        row.getString("status"), row.getBigDecimal("total_amount"), row.getString("currency"),
+                        findItems(tenantId, orderId)))
+                .optional();
+    }
+
+    private List<FindOrder.Item> findItems(UUID tenantId, UUID orderId) {
+        return jdbc.sql("""
+                SELECT product_id, sku_snapshot, product_name_snapshot, unit_snapshot, quantity, unit_price,
+                       line_total_amount FROM order_items
+                WHERE tenant_id = :tenantId AND order_id = :orderId
+                ORDER BY created_at, order_item_id
+                """)
+                .param("tenantId", tenantId)
+                .param("orderId", orderId)
+                .query((row, index) -> new FindOrder.Item(row.getObject("product_id", UUID.class),
+                        row.getString("sku_snapshot"), row.getString("product_name_snapshot"),
+                        row.getString("unit_snapshot"), row.getBigDecimal("quantity"),
+                        row.getBigDecimal("unit_price"), row.getBigDecimal("line_total_amount")))
+                .list();
+    }
+
+    @Override
+    public Optional<List<FindOrder.HistoryEntry>> history(
+            UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
+        List<FindOrder.HistoryEntry> history = jdbc.sql("""
+                SELECT h.action, h.old_status, h.new_status, h.actor_user_id, h.occurred_at
+                FROM orders o LEFT JOIN order_history h ON h.tenant_id = o.tenant_id AND h.order_id = o.order_id
+                WHERE o.tenant_id = :tenantId AND o.order_id = :orderId
+                  AND (:canReadAll OR o.created_by = :actorUserId)
+                ORDER BY h.occurred_at, h.history_id
+                """)
+                .param("tenantId", tenantId)
+                .param("orderId", orderId)
+                .param("actorUserId", actorUserId)
+                .param("canReadAll", canReadAll)
+                .query((row, index) -> {
+                    var occurredAt = row.getObject("occurred_at", OffsetDateTime.class);
+                    return new FindOrder.HistoryEntry(row.getString("action"), row.getString("old_status"),
+                            row.getString("new_status"), row.getObject("actor_user_id", UUID.class),
+                            occurredAt == null ? null : occurredAt.toInstant());
+                }).list();
+        if (history.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(history.getFirst().action() == null ? List.of() : history);
     }
 
     @Override
