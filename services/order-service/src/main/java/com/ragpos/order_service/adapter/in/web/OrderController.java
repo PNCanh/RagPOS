@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.in.web;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
@@ -54,11 +55,24 @@ class OrderController {
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @PathVariable UUID orderId) {
         var actor = auth.authenticate(authorization);
+        return findOrder.execute(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    }
+
+    @GetMapping("/{orderId}/history")
+    List<FindOrder.HistoryEntry> history(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable UUID orderId) {
+        var actor = auth.authenticate(authorization);
+        return findOrder.history(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    }
+
+    private boolean canReadAll(AuthProfileClient.Profile actor) {
         boolean canReadAll = actor.allows("sales.order.read.all");
         if (!canReadAll && !actor.allows("sales.order.read.own")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order read permission");
         }
-        return findOrder.execute(actor.tenantId(), actor.userId(), canReadAll, orderId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        return canReadAll;
     }
 }

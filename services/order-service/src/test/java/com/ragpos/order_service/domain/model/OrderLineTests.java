@@ -34,6 +34,8 @@ class OrderLineTests {
         assertThrows(IllegalArgumentException.class, () -> line("-1", "12500"));
         assertThrows(IllegalArgumentException.class, () -> line("0.0001", "12500"));
         assertThrows(IllegalArgumentException.class, () -> line("1000000000000000", "1"));
+        assertThrows(IllegalArgumentException.class, () -> line("1e1000000", "1"));
+        assertThrows(IllegalArgumentException.class, () -> line("1e-1000000", "1"));
     }
 
     @Test

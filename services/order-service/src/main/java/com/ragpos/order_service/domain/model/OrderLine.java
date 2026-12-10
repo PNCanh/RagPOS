@@ -1,7 +1,6 @@
 package com.ragpos.order_service.domain.model;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -25,15 +24,16 @@ public record OrderLine(UUID productId, BigDecimal quantity, BigDecimal unitPric
 
     private static BigDecimal normalize(BigDecimal value, int scale, String field) {
         Objects.requireNonNull(value, field);
-        BigDecimal normalized;
-        try {
-            normalized = value.setScale(scale, RoundingMode.UNNECESSARY);
-        } catch (ArithmeticException exception) {
-            throw new IllegalArgumentException(field + " has too many decimal places", exception);
+        if (value.signum() == 0) {
+            return BigDecimal.ZERO.setScale(scale);
         }
-        if (normalized.precision() > 18) {
+        if ((long) value.precision() - value.scale() > 18 - scale) {
             throw new IllegalArgumentException(field + " exceeds precision 18");
         }
-        return normalized;
+        BigDecimal exact = value.stripTrailingZeros();
+        if (exact.scale() > scale) {
+            throw new IllegalArgumentException(field + " has too many decimal places");
+        }
+        return exact.setScale(scale);
     }
 }
