@@ -4,6 +4,7 @@ import com.ragpos.authentication_service.adapter.in.web.dto.InternalVerifySessio
 import com.ragpos.authentication_service.adapter.in.web.dto.InternalVerifySessionResponse;
 import com.ragpos.authentication_service.application.port.in.VerifyInternalSessionUseCase;
 import com.ragpos.authentication_service.application.port.in.VerifyInternalSessionUseCase.VerifySessionCommand;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Internal-only authentication verification endpoints for api-gateway.
  * Must NEVER be exposed publicly through api-gateway routes.
  */
+@Hidden
 @RestController
 @RequestMapping("/internal/auth")
 public class InternalAuthController {

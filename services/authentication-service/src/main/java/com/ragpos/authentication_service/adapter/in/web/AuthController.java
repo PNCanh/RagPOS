@@ -30,6 +30,9 @@ import com.ragpos.authentication_service.application.port.in.RegisterOwnerUseCas
 import com.ragpos.authentication_service.application.port.in.RegisterOwnerUseCase.RegisterOwnerResult;
 import com.ragpos.authentication_service.application.port.in.SessionManagementUseCase;
 import com.ragpos.authentication_service.domain.model.AuthException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -46,6 +49,10 @@ import java.util.List;
 /**
  * Exposes registration, password and Quick PIN authentication, password recovery/change, refresh rotation, logout, and profile endpoints.
  */
+@Tag(
+        name = "Authentication",
+        description = "Đăng ký chủ hộ, đăng nhập mật khẩu/PIN, đổi và khôi phục mật khẩu, làm mới phiên và hồ sơ cá nhân"
+)
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -76,6 +83,8 @@ public class AuthController {
         this.authCookieService = authCookieService;
     }
 
+    @Operation(summary = "Đăng ký tài khoản chủ hộ kinh doanh mới (trạng thái chờ duyệt)")
+    @SecurityRequirements
     @PostMapping("/register")
     public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         RegisterOwnerResult result = registerOwnerUseCase.registerOwner(new RegisterOwnerCommand(
@@ -91,6 +100,8 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(RegisterResponse.from(result));
     }
 
+    @Operation(summary = "Đăng nhập bằng mật khẩu (email hoặc số điện thoại)")
+    @SecurityRequirements
     @PostMapping("/login")
     public ResponseEntity<AuthSessionResponse> login(
             @Valid @RequestBody LoginRequest request,
@@ -105,6 +116,8 @@ public class AuthController {
         return ResponseEntity.ok(AuthSessionResponse.from(result));
     }
 
+    @Operation(summary = "Làm mới phiên đăng nhập bằng HttpOnly refresh token")
+    @SecurityRequirements
     @PostMapping("/refresh")
     public ResponseEntity<AuthSessionResponse> refresh(
             HttpServletRequest request,
@@ -121,6 +134,7 @@ public class AuthController {
         }
     }
 
+    @Operation(summary = "Đăng xuất phiên hiện tại và xóa auth cookies")
     @PostMapping("/logout")
     public ResponseEntity<MessageResponse> logout(
             HttpServletRequest request,
@@ -133,6 +147,7 @@ public class AuthController {
         return ResponseEntity.ok(new MessageResponse("Đăng xuất thành công."));
     }
 
+    @Operation(summary = "Lấy hồ sơ người dùng đang đăng nhập và danh sách quyền hiệu lực")
     @GetMapping("/me")
     public ResponseEntity<UserProfileResponse> me(HttpServletRequest request) {
         String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
@@ -140,6 +155,7 @@ public class AuthController {
         return ResponseEntity.ok(UserProfileResponse.from(currentUser));
     }
 
+    @Operation(summary = "Liệt kê nhân sự POS trong hộ kinh doanh để chọn đăng nhập nhanh bằng PIN")
     @GetMapping("/pos/staff")
     public ResponseEntity<List<PosStaffResponse>> posStaff(HttpServletRequest request) {
         String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
@@ -150,6 +166,7 @@ public class AuthController {
         return ResponseEntity.ok(staff);
     }
 
+    @Operation(summary = "Thiết lập mã PIN cá nhân 4-6 chữ số cho tài khoản đang đăng nhập")
     @PostMapping("/pin/setup")
     public ResponseEntity<PinSetupResponse> setupPin(
             @Valid @RequestBody SetupPinRequest body,
@@ -167,6 +184,7 @@ public class AuthController {
         ));
     }
 
+    @Operation(summary = "Đăng nhập nhanh (Quick PIN) chuyển ca POS bằng mã PIN cá nhân")
     @PostMapping("/login/pin")
     public ResponseEntity<AuthSessionResponse> loginWithPin(
             @Valid @RequestBody PinLoginRequest body,
@@ -184,6 +202,7 @@ public class AuthController {
         return ResponseEntity.ok(AuthSessionResponse.from(result));
     }
 
+    @Operation(summary = "Đổi mật khẩu cá nhân và thu hồi toàn bộ phiên cũ")
     @PostMapping("/password/change")
     public ResponseEntity<MessageResponse> changePassword(
             @Valid @RequestBody ChangePasswordRequest body,
@@ -203,6 +222,8 @@ public class AuthController {
         ));
     }
 
+    @Operation(summary = "Yêu cầu gửi mã OTP khôi phục mật khẩu cho tài khoản chủ hộ")
+    @SecurityRequirements
     @PostMapping("/password/forgot")
     public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest body) {
         passwordRecoveryUseCase.requestPasswordRecovery(new ForgotPasswordCommand(body.identifier()));
@@ -211,6 +232,8 @@ public class AuthController {
         ));
     }
 
+    @Operation(summary = "Đặt lại mật khẩu chủ hộ bằng mã OTP khôi phục")
+    @SecurityRequirements
     @PostMapping("/password/reset")
     public ResponseEntity<MessageResponse> resetPassword(
             @Valid @RequestBody ResetPasswordRequest body,

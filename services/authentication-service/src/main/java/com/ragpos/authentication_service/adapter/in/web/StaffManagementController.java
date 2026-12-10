@@ -13,6 +13,8 @@ import com.ragpos.authentication_service.application.port.in.StaffPermissionUseC
 import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase.ReplaceStaffPermissionsCommand;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.UserStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -33,6 +35,10 @@ import java.util.UUID;
 /**
  * Exposes tenant staff directory, creation, updates, locking, and disabling endpoints.
  */
+@Tag(
+        name = "Staff Management & Permissions",
+        description = "Quản lý nhân sự nội bộ hộ kinh doanh và phân quyền ngoại lệ ALLOW/DENY"
+)
 @RestController
 @RequestMapping("/api/auth/staff")
 public class StaffManagementController {
@@ -51,6 +57,7 @@ public class StaffManagementController {
         this.authCookieService = authCookieService;
     }
 
+    @Operation(summary = "Liệt kê và tìm kiếm nhân sự trong hộ kinh doanh")
     @GetMapping
     public ResponseEntity<List<StaffMemberResponse>> listStaff(
             @RequestParam(required = false) RoleCode roleCode,
@@ -67,6 +74,7 @@ public class StaffManagementController {
         return ResponseEntity.ok(staff);
     }
 
+    @Operation(summary = "Tạo tài khoản nhân sự mới với mật khẩu tạm")
     @PostMapping
     public ResponseEntity<StaffMemberResponse> createStaff(
             @Valid @RequestBody CreateStaffRequest body,
@@ -86,6 +94,7 @@ public class StaffManagementController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    @Operation(summary = "Cập nhật thông tin hoặc vai trò của nhân sự")
     @PatchMapping("/{userId}")
     public ResponseEntity<StaffMemberResponse> updateStaff(
             @PathVariable UUID userId,
@@ -106,6 +115,7 @@ public class StaffManagementController {
         return ResponseEntity.ok(updated);
     }
 
+    @Operation(summary = "Khóa tài khoản nhân sự và thu hồi mọi phiên ngay lập tức")
     @PostMapping("/{userId}/lock")
     public ResponseEntity<StaffMemberResponse> lockStaff(
             @PathVariable UUID userId,
@@ -115,6 +125,7 @@ public class StaffManagementController {
         return ResponseEntity.ok(StaffMemberResponse.from(staffManagementUseCase.lockStaff(rawAccessToken, userId)));
     }
 
+    @Operation(summary = "Vô hiệu hóa vĩnh viễn tài khoản nhân sự")
     @PostMapping("/{userId}/disable")
     public ResponseEntity<StaffMemberResponse> disableStaff(
             @PathVariable UUID userId,
@@ -124,6 +135,7 @@ public class StaffManagementController {
         return ResponseEntity.ok(StaffMemberResponse.from(staffManagementUseCase.disableStaff(rawAccessToken, userId)));
     }
 
+    @Operation(summary = "Xem quyền theo vai trò, danh sách ngoại lệ ALLOW/DENY và quyền hiệu lực của nhân sự")
     @GetMapping("/{userId}/permissions")
     public ResponseEntity<StaffPermissionsResponse> getStaffPermissions(
             @PathVariable UUID userId,
@@ -135,6 +147,7 @@ public class StaffManagementController {
         ));
     }
 
+    @Operation(summary = "Thay thế toàn bộ quyền ngoại lệ ALLOW/DENY của nhân sự")
     @PutMapping("/{userId}/permissions")
     public ResponseEntity<StaffPermissionsResponse> replaceStaffPermissions(
             @PathVariable UUID userId,
