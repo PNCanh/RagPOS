@@ -1,6 +1,7 @@
 package com.ragpos.order_service.application.command;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,11 +64,26 @@ public class ManageOrderLifecycle {
 
         // Repeating a release for this reservation is safe. Return only after release is confirmed.
         void release(UUID tenantId, UUID orderId, UUID reservationId);
+
+        // Return the confirmed stock operation. A retry of the same operation must return the same reference.
+        UUID issue(UUID tenantId, UUID orderId, UUID reservationId, UUID operationId);
     }
 
     public interface Payment {
         // True means the order is unpaid and further payment attempts for it have been durably blocked.
         boolean closeUnpaidOrder(UUID tenantId, UUID orderId);
+
+        // Serialize new collections with closeUnpaidOrder. Verify the reservation before collecting.
+        // Replay a recorded outcome even after the reservation expires. Empty means definitely not collected.
+        Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID reservationId, UUID operationId,
+                                          BigDecimal amount, String currency);
+    }
+
+    public record CashPayment(UUID paymentId, Instant paidAt) {
+        public CashPayment {
+            java.util.Objects.requireNonNull(paymentId, "paymentId");
+            java.util.Objects.requireNonNull(paidAt, "paidAt");
+        }
     }
 
     public interface Store {

@@ -3,6 +3,7 @@ package com.ragpos.order_service.adapter.in.web;
 import java.util.UUID;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
+import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -23,10 +24,12 @@ class OrderLifecycleController {
 
     private final AuthProfileClient auth;
     private final ManageOrderLifecycle lifecycle;
+    private final CompleteCashOrder cashCheckout;
 
-    OrderLifecycleController(AuthProfileClient auth, ManageOrderLifecycle lifecycle) {
+    OrderLifecycleController(AuthProfileClient auth, ManageOrderLifecycle lifecycle, CompleteCashOrder cashCheckout) {
         this.auth = auth;
         this.lifecycle = lifecycle;
+        this.cashCheckout = cashCheckout;
     }
 
     @PostMapping("/confirm")
@@ -43,6 +46,15 @@ class OrderLifecycleController {
                 @PathVariable UUID orderId, @RequestBody CancelOrder request) {
         var actor = authorize(authorization, "sales.order.cancel");
         lifecycle.cancel(actor.tenantId(), actor.userId(), orderId, request.reason());
+    }
+
+    @PostMapping("/payments/cash")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void collectCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                     @RequestHeader(name = "Idempotency-Key", required = false) String requestKey,
+                     @PathVariable UUID orderId) {
+        var actor = authorize(authorization, "sales.order.create");
+        cashCheckout.execute(actor.tenantId(), actor.userId(), orderId, requestKey);
     }
 
     private AuthProfileClient.Profile authorize(String authorization, String permission) {
@@ -71,6 +83,11 @@ class OrderLifecycleController {
     @ExceptionHandler
     ProblemDetail invalidReason(ManageOrderLifecycle.InvalidReason exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "A valid cancellation reason is required");
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidKey(CompleteCashOrder.InvalidKey exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "A valid Idempotency-Key is required");
     }
 
     record CancelOrder(String reason) {
