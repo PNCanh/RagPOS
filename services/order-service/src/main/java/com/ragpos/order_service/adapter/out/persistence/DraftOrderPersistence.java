@@ -61,6 +61,23 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<FindOrder.Receipt> receipt(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
+        return jdbc.sql("""
+                SELECT order_id, order_number, completed_at, payment_id, total_amount, currency FROM orders
+                WHERE tenant_id = :tenantId AND order_id = :orderId
+                  AND (:canReadAll OR created_by = :actorUserId)
+                  AND status IN ('COMPLETED', 'RETURN_PROCESSING', 'PARTIALLY_RETURNED', 'RETURNED')
+                """).param("tenantId", tenantId).param("orderId", orderId)
+                .param("actorUserId", actorUserId).param("canReadAll", canReadAll)
+                .query((row, index) -> new FindOrder.Receipt(row.getObject("order_id", UUID.class),
+                        row.getString("order_number"), row.getObject("completed_at", OffsetDateTime.class).toInstant(),
+                        row.getObject("payment_id", UUID.class), row.getBigDecimal("total_amount"),
+                        row.getString("currency"), findItems(tenantId, orderId)))
+                .optional();
+    }
+
+    @Override
     public Optional<List<FindOrder.HistoryEntry>> history(
             UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
         List<FindOrder.HistoryEntry> history = jdbc.sql("""

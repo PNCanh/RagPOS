@@ -4,6 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -12,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,16 +29,19 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
+import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConflict;
 import com.ragpos.order_service.application.command.EditDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder.Product;
 import com.ragpos.order_service.application.command.EditDraftOrder.ProductCatalog;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.query.FindOrder;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.ArgumentCaptor;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -60,6 +72,18 @@ class DraftOrderIntegrationTests {
     private ProductCatalog catalog;
 
     @Autowired
+    private ManageOrderLifecycle lifecycle;
+
+    @Autowired
+    private CompleteCashOrder cashCheckout;
+
+    @MockitoBean
+    private ManageOrderLifecycle.Inventory inventory;
+
+    @MockitoBean
+    private ManageOrderLifecycle.Payment payment;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @DynamicPropertySource
@@ -69,6 +93,7 @@ class DraftOrderIntegrationTests {
         JdbcTemplate sales = new JdbcTemplate(testDatabase(SCHEMA));
         Path sql = Path.of("..", "..", "infra", "postgres", "sql");
         sales.execute(Files.readString(sql.resolve("common/operation_requests.sql")));
+        sales.execute(Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(Files.readString(sql.resolve("05_sales.sql")));
         sales.execute("""
                 ALTER TABLE order_history ADD CONSTRAINT reject_test_actor
@@ -220,6 +245,237 @@ class DraftOrderIntegrationTests {
 
     private static Product product(String price) {
         return new Product("SKU-1", "Sample", "kg", 3, new BigDecimal(price), "VND");
+    }
+
+    @Test
+    void confirmsAndCancelsReservedOrderOnceAcrossRetries() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
+
+        lifecycle.confirm(tenant, ACTOR, order);
+        lifecycle.confirm(tenant, ACTOR, order);
+        verify(inventory).reserve(eq(tenant), eq(order), any(), any());
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        assertEquals(reservation, jdbc.queryForObject(
+                "SELECT reservation_id FROM orders WHERE order_id = ?", UUID.class, order));
+
+        when(payment.closeUnpaidOrder(tenant, order)).thenReturn(true);
+        lifecycle.cancel(tenant, ACTOR, order, "Customer changed their mind");
+        lifecycle.cancel(tenant, ACTOR, order, "Customer changed their mind");
+        verify(inventory).release(tenant, order, reservation);
+        assertEquals("CANCELLED", orderStatus(tenant, order));
+        assertEquals(List.of("CREATE_ORDER", "ADD_ITEM", "CONFIRM_ORDER", "CANCEL_ORDER"),
+                findOrder.history(tenant, ACTOR, false, order).orElseThrow().stream()
+                        .map(FindOrder.HistoryEntry::action).toList());
+    }
+
+    @Test
+    void rejectsEmptyDraftAndKeepsOrderDraftAfterDefinitiveStockRefusal() {
+        UUID tenant = UUID.randomUUID();
+        UUID emptyOrder = createDraftOrder.execute(tenant, ACTOR, "empty-confirm").orderId();
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.confirm(tenant, ACTOR, emptyOrder));
+        verifyNoInteractions(inventory);
+
+        UUID productId = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, productId);
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.empty());
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.confirm(tenant, ACTOR, order));
+        assertEquals("DRAFT", orderStatus(tenant, order));
+        editDraftOrder.remove(tenant, ACTOR, order, productId);
+    }
+
+    @Test
+    void retriesUnknownReservationWithTheSameOperationAndFreezesEditingUntilReconciled() {
+        UUID tenant = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, productId);
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any()))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Reservation outcome unknown"));
+
+        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> lifecycle.confirm(tenant, ACTOR, order));
+        assertEquals("DRAFT", orderStatus(tenant, order));
+        assertThrows(EditDraftOrder.Conflict.class, () -> editDraftOrder.remove(tenant, ACTOR, order, productId));
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        UUID attempt = jdbc.queryForObject("""
+                SELECT operation_id FROM operation_requests WHERE tenant_id = ?
+                  AND operation_type = 'RESERVE_ORDER' AND request_key = ?
+                """, UUID.class, tenant, order.toString());
+        doReturn(Optional.of(reservation)).when(inventory).reserve(tenant, order, attempt,
+                List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))));
+        lifecycle.confirm(tenant, ACTOR, order);
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+    }
+
+    @Test
+    void keepsReservedOrderOpenWhenPaymentOrStockReleaseCannotBeConfirmed() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
+        lifecycle.confirm(tenant, ACTOR, order);
+
+        when(payment.closeUnpaidOrder(tenant, order)).thenReturn(false, true);
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        verify(inventory, never()).release(tenant, order, reservation);
+        doThrow(new ManageOrderLifecycle.Unavailable("Release outcome unknown"))
+                .when(inventory).release(tenant, order, reservation);
+        assertThrows(ManageOrderLifecycle.Unavailable.class,
+                () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+    }
+
+    @Test
+    void cancelsDraftWithoutCallingOtherServicesAndRejectsOtherTenant() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = createDraftOrder.execute(tenant, ACTOR, "draft-cancel").orderId();
+        assertThrows(ManageOrderLifecycle.NotFound.class,
+                () -> lifecycle.cancel(UUID.randomUUID(), ACTOR, order, "Cancel"));
+        lifecycle.cancel(tenant, ACTOR, order, "Cancel");
+        assertEquals("CANCELLED", orderStatus(tenant, order));
+        verifyNoInteractions(inventory, payment);
+    }
+
+    private UUID orderWithProduct(UUID tenant, UUID productId) {
+        UUID order = createDraftOrder.execute(tenant, ACTOR, "lifecycle").orderId();
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("12500")));
+        editDraftOrder.add(tenant, ACTOR, order, productId, new BigDecimal("2"));
+        return order;
+    }
+
+    @Test
+    void resumesStockAfterCashPaymentWithoutCollectingAgainAndProducesReceiptAndOneEvent() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        UUID paymentId = UUID.randomUUID();
+        UUID stockId = UUID.randomUUID();
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), eq(new BigDecimal("25000.00")), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any()))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Stock outcome unknown")).thenReturn(stockId);
+
+        assertThrows(ManageOrderLifecycle.Unavailable.class,
+                () -> cashCheckout.execute(tenant, ACTOR, order, "cash-1"));
+        assertEquals("PAID_PENDING_STOCK", orderStatus(tenant, order));
+        assertEquals(0, completionEvents(tenant, order));
+        assertTrue(findOrder.receipt(tenant, ACTOR, false, order).isEmpty());
+        assertThrows(ManageOrderLifecycle.Conflict.class,
+                () -> cashCheckout.execute(tenant, ACTOR, order, "different-key"));
+
+        cashCheckout.execute(tenant, ACTOR, order, "cash-1");
+        cashCheckout.execute(tenant, ACTOR, order, "cash-1");
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(),
+                eq(new BigDecimal("25000.00")), eq("VND"));
+        var issueIds = ArgumentCaptor.forClass(UUID.class);
+        verify(inventory, times(2)).issue(eq(tenant), eq(order), eq(reservation), issueIds.capture());
+        assertEquals(issueIds.getAllValues().getFirst(), issueIds.getAllValues().getLast());
+        assertEquals("COMPLETED", orderStatus(tenant, order));
+        assertEquals(1, completionEvents(tenant, order));
+        assertEquals(stockId.toString(), jdbc.queryForObject("""
+                SELECT payload ->> 'stock_operation_id' FROM outbox_events WHERE aggregate_id = ?
+                """, String.class, order));
+        var receipt = findOrder.receipt(tenant, ACTOR, false, order).orElseThrow();
+        assertEquals(paymentId, receipt.paymentId());
+        assertEquals(new BigDecimal("25000.00"), receipt.totalAmount());
+        assertEquals(1, receipt.items().size());
+        assertTrue(findOrder.receipt(UUID.randomUUID(), ACTOR, true, order).isEmpty());
+    }
+
+    @Test
+    void reusesPaymentOperationWhenTheFirstResponseIsUnknown() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND")))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Payment outcome unknown"))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+
+        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> cashCheckout.execute(tenant, ACTOR, order, "cash"));
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        verify(inventory, never()).issue(eq(tenant), eq(order), eq(reservation), any());
+        cashCheckout.execute(tenant, ACTOR, order, "cash");
+        var paymentOperations = ArgumentCaptor.forClass(UUID.class);
+        verify(payment, times(2)).collectCash(eq(tenant), eq(order), eq(reservation), paymentOperations.capture(),
+                eq(new BigDecimal("25000.00")), eq("VND"));
+        assertEquals(paymentOperations.getAllValues().getFirst(), paymentOperations.getAllValues().getLast());
+        assertEquals(1, completionEvents(tenant, order));
+    }
+
+    @Test
+    void rejectsAConcurrentCheckoutWithAnotherKey() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        var collectionStarted = new CountDownLatch(1);
+        var releaseCollection = new CountDownLatch(1);
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND")))
+                .thenAnswer(invocation -> {
+                    collectionStarted.countDown();
+                    assertTrue(releaseCollection.await(10, TimeUnit.SECONDS));
+                    return Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now()));
+                });
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = workers.submit(() -> cashCheckout.execute(tenant, ACTOR, order, "first-key"));
+            try {
+                assertTrue(collectionStarted.await(10, TimeUnit.SECONDS));
+                assertThrows(ManageOrderLifecycle.Conflict.class,
+                        () -> cashCheckout.execute(tenant, ACTOR, order, "second-key"));
+            } finally {
+                releaseCollection.countDown();
+            }
+            first.get(10, TimeUnit.SECONDS);
+        }
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND"));
+        assertEquals(1, completionEvents(tenant, order));
+    }
+
+    @Test
+    void rollsBackCompletionWhenTheOutboxWriteFailsAndFinishesOnRetry() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        UUID stockId = UUID.randomUUID();
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(stockId);
+        jdbc.execute("ALTER TABLE outbox_events ADD CONSTRAINT reject_test_event CHECK (aggregate_id <> '" + order + "')");
+        try {
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> cashCheckout.execute(tenant, ACTOR, order, "cash"));
+            assertEquals("PAID_PENDING_STOCK", orderStatus(tenant, order));
+            assertEquals(0, completionEvents(tenant, order));
+            assertTrue(findOrder.history(tenant, ACTOR, false, order).orElseThrow().stream()
+                    .noneMatch(entry -> "COMPLETE_ORDER".equals(entry.action())));
+        } finally {
+            jdbc.execute("ALTER TABLE outbox_events DROP CONSTRAINT reject_test_event");
+        }
+        cashCheckout.execute(tenant, ACTOR, order, "cash");
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND"));
+        assertEquals("COMPLETED", orderStatus(tenant, order));
+        assertEquals(1, completionEvents(tenant, order));
+    }
+
+    private UUID reserve(UUID tenant, UUID order) {
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
+        lifecycle.confirm(tenant, ACTOR, order);
+        return reservation;
+    }
+
+    private int completionEvents(UUID tenant, UUID order) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM outbox_events WHERE tenant_id = ? AND aggregate_id = ?
+                    AND event_type = 'OrderCompleted' AND status = 'PENDING'
+                """, Integer.class, tenant, order);
+    }
+
+    private String orderStatus(UUID tenant, UUID order) {
+        return findOrder.execute(tenant, ACTOR, false, order).orElseThrow().status();
     }
 
     @Test

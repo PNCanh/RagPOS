@@ -68,6 +68,15 @@ class OrderController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
 
+    @GetMapping("/{orderId}/receipt")
+    FindOrder.Receipt receipt(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable UUID orderId) {
+        var actor = auth.authenticate(authorization);
+        return findOrder.receipt(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Receipt not found"));
+    }
+
     private boolean canReadAll(AuthProfileClient.Profile actor) {
         boolean canReadAll = actor.allows("sales.order.read.all");
         if (!canReadAll && !actor.allows("sales.order.read.own")) {
