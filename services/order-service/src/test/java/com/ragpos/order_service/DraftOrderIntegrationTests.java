@@ -4,6 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -25,6 +32,7 @@ import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConf
 import com.ragpos.order_service.application.command.EditDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder.Product;
 import com.ragpos.order_service.application.command.EditDraftOrder.ProductCatalog;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.query.FindOrder;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -58,6 +66,15 @@ class DraftOrderIntegrationTests {
 
     @MockitoBean
     private ProductCatalog catalog;
+
+    @Autowired
+    private ManageOrderLifecycle lifecycle;
+
+    @MockitoBean
+    private ManageOrderLifecycle.Inventory inventory;
+
+    @MockitoBean
+    private ManageOrderLifecycle.Payment payment;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -220,6 +237,108 @@ class DraftOrderIntegrationTests {
 
     private static Product product(String price) {
         return new Product("SKU-1", "Sample", "kg", 3, new BigDecimal(price), "VND");
+    }
+
+    @Test
+    void confirmsAndCancelsReservedOrderOnceAcrossRetries() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
+
+        lifecycle.confirm(tenant, ACTOR, order);
+        lifecycle.confirm(tenant, ACTOR, order);
+        verify(inventory).reserve(eq(tenant), eq(order), any(), any());
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        assertEquals(reservation, jdbc.queryForObject(
+                "SELECT reservation_id FROM orders WHERE order_id = ?", UUID.class, order));
+
+        when(payment.closeUnpaidOrder(tenant, order)).thenReturn(true);
+        lifecycle.cancel(tenant, ACTOR, order, "Customer changed their mind");
+        lifecycle.cancel(tenant, ACTOR, order, "Customer changed their mind");
+        verify(inventory).release(tenant, order, reservation);
+        assertEquals("CANCELLED", orderStatus(tenant, order));
+        assertEquals(List.of("CREATE_ORDER", "ADD_ITEM", "CONFIRM_ORDER", "CANCEL_ORDER"),
+                findOrder.history(tenant, ACTOR, false, order).orElseThrow().stream()
+                        .map(FindOrder.HistoryEntry::action).toList());
+    }
+
+    @Test
+    void rejectsEmptyDraftAndKeepsOrderDraftAfterDefinitiveStockRefusal() {
+        UUID tenant = UUID.randomUUID();
+        UUID emptyOrder = createDraftOrder.execute(tenant, ACTOR, "empty-confirm").orderId();
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.confirm(tenant, ACTOR, emptyOrder));
+        verifyNoInteractions(inventory);
+
+        UUID productId = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, productId);
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.empty());
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.confirm(tenant, ACTOR, order));
+        assertEquals("DRAFT", orderStatus(tenant, order));
+        editDraftOrder.remove(tenant, ACTOR, order, productId);
+    }
+
+    @Test
+    void retriesUnknownReservationWithTheSameOperationAndFreezesEditingUntilReconciled() {
+        UUID tenant = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, productId);
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any()))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Reservation outcome unknown"));
+
+        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> lifecycle.confirm(tenant, ACTOR, order));
+        assertEquals("DRAFT", orderStatus(tenant, order));
+        assertThrows(EditDraftOrder.Conflict.class, () -> editDraftOrder.remove(tenant, ACTOR, order, productId));
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        UUID attempt = jdbc.queryForObject("""
+                SELECT operation_id FROM operation_requests WHERE tenant_id = ?
+                  AND operation_type = 'RESERVE_ORDER' AND request_key = ?
+                """, UUID.class, tenant, order.toString());
+        doReturn(Optional.of(reservation)).when(inventory).reserve(tenant, order, attempt,
+                List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))));
+        lifecycle.confirm(tenant, ACTOR, order);
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+    }
+
+    @Test
+    void keepsReservedOrderOpenWhenPaymentOrStockReleaseCannotBeConfirmed() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
+        lifecycle.confirm(tenant, ACTOR, order);
+
+        when(payment.closeUnpaidOrder(tenant, order)).thenReturn(false, true);
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        verify(inventory, never()).release(tenant, order, reservation);
+        doThrow(new ManageOrderLifecycle.Unavailable("Release outcome unknown"))
+                .when(inventory).release(tenant, order, reservation);
+        assertThrows(ManageOrderLifecycle.Unavailable.class,
+                () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+    }
+
+    @Test
+    void cancelsDraftWithoutCallingOtherServicesAndRejectsOtherTenant() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = createDraftOrder.execute(tenant, ACTOR, "draft-cancel").orderId();
+        assertThrows(ManageOrderLifecycle.NotFound.class,
+                () -> lifecycle.cancel(UUID.randomUUID(), ACTOR, order, "Cancel"));
+        lifecycle.cancel(tenant, ACTOR, order, "Cancel");
+        assertEquals("CANCELLED", orderStatus(tenant, order));
+        verifyNoInteractions(inventory, payment);
+    }
+
+    private UUID orderWithProduct(UUID tenant, UUID productId) {
+        UUID order = createDraftOrder.execute(tenant, ACTOR, "lifecycle").orderId();
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("12500")));
+        editDraftOrder.add(tenant, ACTOR, order, productId, new BigDecimal("2"));
+        return order;
+    }
+
+    private String orderStatus(UUID tenant, UUID order) {
+        return findOrder.execute(tenant, ACTOR, false, order).orElseThrow().status();
     }
 
     @Test

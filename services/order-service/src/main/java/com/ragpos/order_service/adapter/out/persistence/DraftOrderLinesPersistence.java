@@ -83,7 +83,7 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     }
 
     private String lockDraft(UUID tenantId, UUID actorId, UUID orderId) {
-        return jdbc.sql("""
+        String currency = jdbc.sql("""
                 SELECT status, currency FROM orders
                 WHERE tenant_id = :tenant AND order_id = :order AND created_by = :actor
                 FOR UPDATE
@@ -95,6 +95,15 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
                     }
                     return row.getString("currency");
                 }).optional().orElseThrow(() -> new NotFound("Order not found"));
+        boolean reserving = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests
+                    WHERE tenant_id = :tenant AND operation_type = 'RESERVE_ORDER'
+                      AND request_key = :key AND status = 'PROCESSING')
+                """).param("tenant", tenantId).param("key", orderId.toString()).query(Boolean.class).single();
+        if (reserving) {
+            throw new Conflict("Order reservation needs reconciliation");
+        }
+        return currency;
     }
 
     private void saveChange(UUID tenantId, UUID actorId, UUID orderId, UUID productId, String action) {

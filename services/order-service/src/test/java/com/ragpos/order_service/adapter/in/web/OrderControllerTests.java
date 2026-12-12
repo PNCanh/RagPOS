@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.in.web;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +16,7 @@ import java.util.UUID;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.query.FindOrder;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -66,6 +68,28 @@ class OrderControllerTests {
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/orders/{orderId}", order).header("Authorization", "Bearer sample"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void enforcesDifferentPermissionsForConfirmAndCancel() throws Exception {
+        var lifecycle = mock(ManageOrderLifecycle.class);
+        var lifecycleMvc = MockMvcBuilders.standaloneSetup(new OrderLifecycleController(auth, lifecycle)).build();
+        authenticate("sales.order.create");
+        lifecycleMvc.perform(post("/api/orders/{orderId}/confirm", order)
+                        .header("Authorization", "Bearer sample"))
+                .andExpect(status().isNoContent());
+        verify(lifecycle).confirm(tenant, user, order);
+        lifecycleMvc.perform(post("/api/orders/{orderId}/cancel", order)
+                        .header("Authorization", "Bearer sample").contentType("application/json")
+                        .content("{\"reason\":\"Customer request\"}"))
+                .andExpect(status().isForbidden());
+
+        authenticate("sales.order.cancel");
+        lifecycleMvc.perform(post("/api/orders/{orderId}/cancel", order)
+                        .header("Authorization", "Bearer sample").contentType("application/json")
+                        .content("{\"reason\":\"Customer request\"}"))
+                .andExpect(status().isNoContent());
+        verify(lifecycle).cancel(tenant, user, order, "Customer request");
     }
 
     private void authenticate(String... permissions) {
