@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -33,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
 import com.ragpos.order_service.application.command.CompleteCashOrder;
@@ -548,6 +551,138 @@ class DraftOrderIntegrationTests {
         verify(payment).collectCash(eq(tenant), eq(orderId), eq(reservation), any(),
                 eq(new BigDecimal("25000.00")), eq("VND"));
         assertEquals(1, completionEvents(tenant, orderId));
+    }
+
+    @Test
+    void exposesSavedDiscountAndCollectsOnlyTheServerCalculatedNetTotal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        // Seed a previously approved discount. Promotion eligibility is outside this test.
+        jdbc.update("UPDATE order_items SET line_discount_amount = 5000 WHERE order_id = ?", order);
+        jdbc.update("UPDATE orders SET discount_amount = 5000 WHERE order_id = ?", order);
+        editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("3"));
+        String authorization = "Bearer discounted-order";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create", "sales.order.read.own"), false, false));
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders/{orderId}", order).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossAmount").value(37500))
+                .andExpect(jsonPath("$.discountAmount").value(5000))
+                .andExpect(jsonPath("$.totalAmount").value(32500))
+                .andExpect(jsonPath("$.items[0].grossAmount").value(37500))
+                .andExpect(jsonPath("$.items[0].discountAmount").value(5000))
+                .andExpect(jsonPath("$.items[0].totalAmount").value(32500));
+
+        UUID reservation = reserve(tenant, order);
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(),
+                eq(new BigDecimal("32500.00")), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+        mvc.perform(post("/api/orders/{orderId}/payments/cash", order).header("Authorization", authorization)
+                        .header("Idempotency-Key", "discounted-cash").contentType("application/json")
+                        .content("{\"totalAmount\":1}"))
+                .andExpect(status().isNoContent());
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(),
+                eq(new BigDecimal("32500.00")), eq("VND"));
+        mvc.perform(get("/api/orders/{orderId}/receipt", order).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossAmount").value(37500))
+                .andExpect(jsonPath("$.discountAmount").value(5000))
+                .andExpect(jsonPath("$.totalAmount").value(32500))
+                .andExpect(jsonPath("$.items[0].discountAmount").value(5000));
+    }
+
+    @Test
+    void listsOrdersByTenantAndReadPermission() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID colleague = UUID.randomUUID();
+        UUID olderOwnOrder = listOrder(tenant, ACTOR, "POS-OWN", "DRAFT", "2026-12-13T09:00:00Z");
+        UUID newerColleagueOrder = listOrder(tenant, colleague, "POS-TEAM", "DRAFT", "2026-12-13T10:00:00Z");
+        UUID otherTenant = UUID.randomUUID();
+        listOrder(otherTenant, ACTOR, "POS-OUTSIDE", "DRAFT", "2026-12-13T11:00:00Z");
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        allowOrderList("Bearer all", tenant, "sales.order.read.all");
+        allowOrderList("Bearer create", tenant, "sales.order.create");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("tenantId", otherTenant.toString()).param("createdBy", colleague.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(olderOwnOrder.toString()))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer all"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].orderId").value(newerColleagueOrder.toString()))
+                .andExpect(jsonPath("$.items[1].orderId").value(olderOwnOrder.toString()));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer create"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void combinesOrderNumberStatusAndDateFilters() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID expected = listOrder(tenant, ACTOR, "POS-100", "AWAITING_PAYMENT", "2026-12-13T09:00:00Z");
+        listOrder(tenant, ACTOR, "POS-101", "AWAITING_PAYMENT", "2026-12-13T10:00:00Z");
+        listOrder(tenant, ACTOR, "POS-102", "AWAITING_PAYMENT", "2026-12-13T08:59:59Z");
+        listOrder(tenant, ACTOR, "POS-103", "DRAFT", "2026-12-13T09:30:00Z");
+        listOrder(tenant, ACTOR, "POS-200", "AWAITING_PAYMENT", "2026-12-13T09:30:00Z");
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("orderNumber", "pos-10").param("status", "AWAITING_PAYMENT")
+                        .param("createdFrom", "2026-12-13T16:00:00+07:00")
+                        .param("createdTo", "2026-12-13T10:00:00Z"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(expected.toString()));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("orderNumber", "POS-%"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    void paginatesTiedTimestampsAndRejectsInvalidFilters() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String sameTime = "2026-12-13T09:00:00Z";
+        String firstId = listOrder(tenant, ACTOR, "POS-1", "DRAFT", sameTime).toString();
+        String secondId = listOrder(tenant, ACTOR, "POS-2", "DRAFT", sameTime).toString();
+        List<String> sortedIds = Stream.of(firstId, secondId).sorted(Comparator.reverseOrder()).toList();
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.items[0].orderId").value(sortedIds.getFirst()))
+                .andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(sortedIds.getLast()))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "2").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("size", "101"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "-1"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("status", "UNKNOWN"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("createdFrom", sameTime).param("createdTo", sameTime))
+                .andExpect(status().isBadRequest());
+    }
+
+    private UUID listOrder(UUID tenant, UUID actor, String orderNumber, String status, String createdAt) {
+        UUID order = createDraftOrder.execute(tenant, actor, orderNumber).orderId();
+        jdbc.update("UPDATE orders SET order_number = ?, status = ?, created_at = ? WHERE order_id = ?",
+                orderNumber, status, OffsetDateTime.parse(createdAt), order);
+        return order;
+    }
+
+    private void allowOrderList(String authorization, UUID tenant, String permission) {
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(
+                ACTOR, tenant, Set.of(permission), false, false));
     }
 
     private int completionEvents(UUID tenant, UUID order) {

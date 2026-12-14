@@ -100,11 +100,20 @@ Remove-Item Env:SALES_TEST_JDBC_URL
 | FR-POS01 · Tạo đơn | `POST /api/orders` | Kiểm thử tạo đơn, gửi lặp và gửi đồng thời. |
 | FR-POS02 · Tìm sản phẩm | Chưa có API tra cứu danh mục | Bộ kiểm thử cấp sản phẩm theo mã qua mock. |
 | FR-POS03 · Chi tiết đơn | API thêm, đổi số lượng và xóa dòng | Kiểm thử PostgreSQL xác nhận tổng cập nhật và sửa đơn đã xác nhận bị từ chối. |
-| FR-POS04 · Tính tiền và giảm giá | Tính tiền từ đơn giá đã lưu | Có kiểm thử số lượng, tổng tiền và giá đã chốt. Chính sách giảm giá và làm tròn còn chờ chốt. |
+| FR-POS04 · Tính tiền và giảm giá | Tính tiền từ đơn giá đã lưu. Chi tiết đơn và biên nhận tách tiền gốc, giảm giá đã lưu và số phải thu. | Kiểm thử khoản giảm giá đã lưu được giữ lại khi đổi số lượng và Payment nhận số tiền do Sales tính. Chính sách áp dụng và làm tròn còn chờ chốt. |
 | FR-POS05 · Gắn khách hàng | Chưa triển khai | Chưa có ca nghiệm thu. |
 | FR-POS06 · Xác nhận và giữ hàng | `POST /api/orders/{id}/confirm` | Kiểm thử đủ hàng, thiếu hàng và thử lại với Inventory mock. |
 | FR-POS07 · Thanh toán | `POST /api/orders/{id}/payments/cash` | Tiền mặt kiểm thử với Payment mock. QR chưa triển khai. |
 | FR-POS08 · Hoàn tất và biên nhận | Xác nhận xuất kho, tạo biên nhận, lưu sự kiện | Đã kiểm tra thử lại sau timeout và hoàn tác khi ghi outbox lỗi. Sự kiện chưa được chuyển tới Reporting. |
-| FR-POS09 · Tra cứu đơn | API chi tiết và lịch sử theo mã đơn | Có kiểm thử phân quyền và cô lập hộ kinh doanh. Chưa có API danh sách và bộ lọc lịch sử bán hàng. |
+| FR-POS09 · Tra cứu đơn | `GET /api/orders`, API chi tiết và lịch sử theo mã đơn | Kiểm thử danh sách, lọc, phân trang, phân quyền và cô lập hộ kinh doanh. |
 | FR-POS10 · Hủy đơn | `POST /api/orders/{id}/cancel` | Hủy đơn nháp chạy với PostgreSQL. Hủy đơn đã giữ hàng kiểm thử bằng Payment và Inventory mock. |
 | FR-POS11 · Trả hàng và hoàn tiền | Chưa triển khai | Chưa có ca nghiệm thu. |
+
+### API danh sách đơn
+
+Ví dụ: `GET /api/orders?orderNumber=POS-12&status=COMPLETED&createdFrom=2026-12-01T00:00:00Z&createdTo=2026-12-14T00:00:00Z&page=0&size=20`.
+
+- `orderNumber` khớp tiền tố, không phân biệt hoa thường. `status` nhận một trạng thái đơn viết hoa.
+- `createdFrom` và `createdTo` lọc theo lúc tạo đơn. Cận dưới được tính, cận trên được loại. Dùng thời điểm ISO 8601, với `Z` hoặc độ lệch múi giờ.
+- `page` bắt đầu từ 0. `size` mặc định 20 và tối đa 100. Kết quả gồm `items`, `page`, `size` và `hasNext`, sắp xếp từ mới đến cũ.
+- Quyền `sales.order.read.own` chỉ đọc đơn của người gọi. Quyền `sales.order.read.all` đọc được mọi đơn thuộc hộ kinh doanh trong phiên Auth.
