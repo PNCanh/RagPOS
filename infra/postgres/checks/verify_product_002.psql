@@ -1,0 +1,180 @@
+-- Verification script for product_db after migration 002_product_spec_extensions.sql (V2-04, V3-07).
+-- Run immediately after applying 002_product_spec_extensions.sql:
+--   psql -U postgres -d product_db -v ON_ERROR_STOP=1 -f /db/checks/verify_product_002.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'categories',
+        'operation_requests',
+        'product_barcode_history',
+        'product_change_logs',
+        'product_initial_stock_intents',
+        'product_sku_sequences',
+        'products'
+    ];
+    actual_tables TEXT[];
+BEGIN
+    -- 1. Verify migration versions recorded
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'product_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_product_spec_extensions') THEN
+        RAISE EXCEPTION 'product_db: missing migration 002_product_spec_extensions';
+    END IF;
+
+    -- 2. Verify exact 7 public tables by name
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'product_db: expected 7 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    -- 3. Verify new columns on products (14 baseline + 2 extension = 16)
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products') <> 16 THEN
+        RAISE EXCEPTION 'product_db.products: expected 16 columns after migration 002';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'products'
+          AND column_name = 'version' AND data_type = 'bigint' AND is_nullable = 'NO'
+    ) THEN
+        RAISE EXCEPTION 'product_db.products.version: missing or type/nullability mismatch';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'products'
+          AND column_name = 'price_updated_at' AND data_type = 'timestamp with time zone' AND is_nullable = 'NO'
+    ) THEN
+        RAISE EXCEPTION 'product_db.products.price_updated_at: missing or type/nullability mismatch';
+    END IF;
+
+    -- 4. Verify operation_requests columns
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'operation_requests') <> 12 THEN
+        RAISE EXCEPTION 'product_db.operation_requests: expected 12 columns';
+    END IF;
+
+    -- 5. Verify product_sku_sequences columns
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_sku_sequences') <> 2 THEN
+        RAISE EXCEPTION 'product_db.product_sku_sequences: expected 2 columns';
+    END IF;
+
+    -- 6. Verify product_barcode_history columns and partial unique index
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_barcode_history') <> 7 THEN
+        RAISE EXCEPTION 'product_db.product_barcode_history: expected 7 columns';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'product_barcode_history'
+          AND indexname = 'product_barcode_history_current_idx'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_barcode_history: missing partial unique index product_barcode_history_current_idx';
+    END IF;
+
+    -- 7. Verify product_change_logs columns
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_change_logs') <> 8 THEN
+        RAISE EXCEPTION 'product_db.product_change_logs: expected 8 columns';
+    END IF;
+
+    -- 8. Verify product_initial_stock_intents columns including attempt_version & lease_token
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_initial_stock_intents') <> 18 THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: expected 18 columns';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'product_initial_stock_intents'
+          AND column_name = 'attempt_version' AND data_type = 'bigint' AND is_nullable = 'NO'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents.attempt_version: missing or mismatch';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'product_initial_stock_intents'
+          AND column_name = 'lease_token' AND data_type = 'uuid' AND is_nullable = 'YES'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents.lease_token: missing or mismatch';
+    END IF;
+
+    -- 9. Verify composite tenant FKs to products(tenant_id, product_id)
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_barcode_history'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, product_id) REFERENCES products(tenant_id, product_id)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_barcode_history: missing composite FK to products(tenant_id, product_id)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_change_logs'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, product_id) REFERENCES products(tenant_id, product_id)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_change_logs: missing composite FK to products(tenant_id, product_id)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, product_id) REFERENCES products(tenant_id, product_id)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing composite FK to products(tenant_id, product_id)';
+    END IF;
+
+    -- 10. Verify unique constraints on operation_requests, product_barcode_history, product_initial_stock_intents
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.operation_requests'::regclass AND contype = 'u'
+          AND pg_get_constraintdef(oid) LIKE '%UNIQUE (tenant_id, operation_type, request_key)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.operation_requests: missing UNIQUE (tenant_id, operation_type, request_key)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_barcode_history'::regclass AND contype = 'u'
+          AND pg_get_constraintdef(oid) LIKE '%UNIQUE (tenant_id, barcode)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_barcode_history: missing UNIQUE (tenant_id, barcode)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'u'
+          AND pg_get_constraintdef(oid) LIKE '%UNIQUE (tenant_id, stock_in_request_key)%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing UNIQUE (tenant_id, stock_in_request_key)';
+    END IF;
+
+    -- 11. Verify barcode backfill completeness
+    IF EXISTS (
+        SELECT 1 FROM products p
+        WHERE p.barcode IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM product_barcode_history h
+              WHERE h.tenant_id = p.tenant_id AND h.product_id = p.product_id
+                AND h.barcode = p.barcode AND h.is_current = true
+          )
+    ) THEN
+        RAISE EXCEPTION 'product_db: incomplete barcode backfill in product_barcode_history';
+    END IF;
+
+    -- 12. Verify SKU sequence backfill completeness (for valid ^SP[0-9]{1,18}$ SKUs)
+    IF EXISTS (
+        SELECT 1
+        FROM (
+            SELECT
+                tenant_id,
+                COALESCE(MAX(CASE WHEN sku ~ '^SP[0-9]{1,18}$' THEN substring(sku FROM 3)::BIGINT END), 0) AS expected_min
+            FROM products
+            GROUP BY tenant_id
+        ) s
+        LEFT JOIN product_sku_sequences seq ON seq.tenant_id = s.tenant_id
+        WHERE seq.tenant_id IS NULL OR seq.last_number < s.expected_min
+    ) THEN
+        RAISE EXCEPTION 'product_db: incomplete or regressed SKU sequence backfill';
+    END IF;
+END;
+$verify$;
+
+SELECT 'product_db: 7 tables, constraints, backfills, and migration 002_product_spec_extensions OK' AS result;

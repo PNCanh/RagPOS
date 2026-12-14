@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: product-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+server:
+  # Local default proposed in Plan 01; shared integration port awaits XN-DB-01 confirmation.
+  port: ${SERVER_PORT:8086}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+product:
+  auth:
+    base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+  internal-auth:
+    # Provisional per-service credential map pending XN-AUTH-03; empty by default (fail-closed).
+    credentials: {}
