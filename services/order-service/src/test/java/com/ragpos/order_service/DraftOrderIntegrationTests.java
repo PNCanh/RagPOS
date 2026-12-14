@@ -13,6 +13,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -23,6 +28,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -50,6 +56,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "SALES_TEST_JDBC_URL", matches = ".+")
@@ -83,8 +91,14 @@ class DraftOrderIntegrationTests {
     @MockitoBean
     private ManageOrderLifecycle.Payment payment;
 
+    @MockitoBean
+    private AuthProfileClient auth;
+
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private WebApplicationContext web;
 
     @DynamicPropertySource
     static void configureDatabase(DynamicPropertyRegistry registry) throws IOException {
@@ -465,6 +479,75 @@ class DraftOrderIntegrationTests {
         when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
         lifecycle.confirm(tenant, ACTOR, order);
         return reservation;
+    }
+
+    @Test
+    void demonstratesCashSaleThroughHttpApiWithSafeStockRetry() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID reservation = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        String authorization = "Bearer sales-demo";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create", "sales.order.read.own"), false, false));
+        when(auth.authenticate("Bearer other-tenant")).thenReturn(new AuthProfileClient.Profile(
+                UUID.randomUUID(), UUID.randomUUID(), Set.of("sales.order.read.all"), false, false));
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("12500")));
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        String orderPath = mvc.perform(post("/api/orders").header("Authorization", authorization)
+                        .header("Idempotency-Key", "demo-create"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        UUID orderId = UUID.fromString(orderPath.substring(orderPath.lastIndexOf('/') + 1));
+        mvc.perform(post(orderPath + "/items").header("Authorization", authorization)
+                        .contentType("application/json").content("""
+                                {"productId":"%s","quantity":1}
+                                """.formatted(productId)))
+                .andExpect(status().isNoContent());
+        mvc.perform(patch(orderPath + "/items/{productId}", productId).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"quantity\":2}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.totalAmount").value(25000))
+                .andExpect(jsonPath("$.items[0].unitPrice").value(12500));
+
+        when(inventory.reserve(eq(tenant), eq(orderId), any(),
+                eq(List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))))))
+                .thenReturn(Optional.of(reservation));
+        mvc.perform(post(orderPath + "/confirm").header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+
+        when(payment.collectCash(eq(tenant), eq(orderId), eq(reservation), any(),
+                eq(new BigDecimal("25000.00")), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
+        when(inventory.issue(eq(tenant), eq(orderId), eq(reservation), any()))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Stock outcome unknown")).thenReturn(UUID.randomUUID());
+        var cash = post(orderPath + "/payments/cash").header("Authorization", authorization)
+                .header("Idempotency-Key", "demo-cash");
+        mvc.perform(cash).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(jsonPath("$.status").value("PAID_PENDING_STOCK"));
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", authorization))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(cash).andExpect(status().isNoContent());
+        mvc.perform(cash).andExpect(status().isNoContent());
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(paymentId.toString()))
+                .andExpect(jsonPath("$.totalAmount").value(25000))
+                .andExpect(jsonPath("$.items[0].quantity").value(2));
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", "Bearer other-tenant"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(orderPath + "/history").header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[5].action").value("COMPLETE_ORDER"));
+        verify(payment).collectCash(eq(tenant), eq(orderId), eq(reservation), any(),
+                eq(new BigDecimal("25000.00")), eq("VND"));
+        assertEquals(1, completionEvents(tenant, orderId));
     }
 
     private int completionEvents(UUID tenant, UUID order) {

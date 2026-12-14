@@ -62,3 +62,49 @@ docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres p
 ```
 
 Bộ `.github/workflows/verify.yml` sẽ kiểm tra SQL, build/test6 backend và build/lint frontend khi push/PR. Kết quả CI tương lai cần được xem ở tab Actions.
+
+## Demo API bán hàng ngày 14/12/2026
+
+Ca `demonstratesCashSaleThroughHttpApiWithSafeStockRetry` chạy các yêu cầu qua bộ điều phối HTTP của Spring MVC và lưu dữ liệu bằng PostgreSQL. Hồ sơ Auth, danh mục sản phẩm, Inventory và Payment dùng dữ liệu giả lập trong bộ kiểm thử.
+
+### Cách chạy lại từ thư mục gốc RagPOS
+
+Chuẩn bị một database PostgreSQL dành riêng cho kiểm thử. Tài khoản cần quyền tạo schema trong database đó. Bộ kiểm thử tự tạo schema riêng, nạp DDL của Sales và xóa schema sau khi chạy. Thay các giá trị viết hoa trong ví dụ bằng thông tin của môi trường kiểm thử.
+
+```powershell
+Set-Location .\services\order-service
+$env:SALES_TEST_JDBC_URL = 'jdbc:postgresql://127.0.0.1:PORT/TEST_DB?user=TEST_USER&password=TEST_PASSWORD'
+.\mvnw.cmd '-Dtest=DraftOrderIntegrationTests#demonstratesCashSaleThroughHttpApiWithSafeStockRetry' test
+# Chạy cả bộ Sales với cùng database kiểm thử
+.\mvnw.cmd test
+Remove-Item Env:SALES_TEST_JDBC_URL
+```
+
+Đọc số bài chạy và số bài bỏ qua trong kết quả Maven. Các bài tích hợp PostgreSQL được bỏ qua nếu thiếu `SALES_TEST_JDBC_URL`.
+
+### Kịch bản trình bày
+
+| Bước | Yêu cầu | Kết quả mong đợi |
+| --- | --- | --- |
+| 1 | `POST /api/orders` với `Idempotency-Key` | HTTP 201. Header `Location` chứa đường dẫn của đơn `DRAFT`. |
+| 2 | Thêm một sản phẩm rồi đổi số lượng từ 1 lên 2 | Đơn vẫn là `DRAFT`. Giá đã lưu là 12.500 VND và tổng tiền là 25.000 VND. |
+| 3 | `POST /api/orders/{id}/confirm` | HTTP 204. Đơn chuyển sang `AWAITING_PAYMENT` sau khi nhận xác nhận giữ hàng. |
+| 4 | `POST /api/orders/{id}/payments/cash` với khóa `demo-cash` | Ca thử đã thu tiền, sau đó Inventory trả lỗi chưa rõ kết quả. HTTP 503, đơn ở `PAID_PENDING_STOCK`, biên nhận trả HTTP 404. |
+| 5 | Gửi lại yêu cầu thanh toán cùng khóa | HTTP 204. Xuất kho được xác nhận, đơn chuyển sang `COMPLETED` và chỉ có một sự kiện `OrderCompleted` ở trạng thái `PENDING`. Payment chỉ nhận một yêu cầu thu tiền. |
+| 6 | Xem biên nhận và lịch sử | Biên nhận có hai đơn vị hàng và tổng 25.000 VND. Lịch sử có thao tác hoàn tất. Người của hộ khác nhận HTTP 404 khi yêu cầu biên nhận. |
+
+### Truy vết yêu cầu Sales
+
+| Yêu cầu | Phần triển khai | Bằng chứng hoặc phần còn thiếu |
+| --- | --- | --- |
+| FR-POS01 · Tạo đơn | `POST /api/orders` | Kiểm thử tạo đơn, gửi lặp và gửi đồng thời. |
+| FR-POS02 · Tìm sản phẩm | Chưa có API tra cứu danh mục | Bộ kiểm thử cấp sản phẩm theo mã qua mock. |
+| FR-POS03 · Chi tiết đơn | API thêm, đổi số lượng và xóa dòng | Kiểm thử PostgreSQL xác nhận tổng cập nhật và sửa đơn đã xác nhận bị từ chối. |
+| FR-POS04 · Tính tiền và giảm giá | Tính tiền từ đơn giá đã lưu | Có kiểm thử số lượng, tổng tiền và giá đã chốt. Chính sách giảm giá và làm tròn còn chờ chốt. |
+| FR-POS05 · Gắn khách hàng | Chưa triển khai | Chưa có ca nghiệm thu. |
+| FR-POS06 · Xác nhận và giữ hàng | `POST /api/orders/{id}/confirm` | Kiểm thử đủ hàng, thiếu hàng và thử lại với Inventory mock. |
+| FR-POS07 · Thanh toán | `POST /api/orders/{id}/payments/cash` | Tiền mặt kiểm thử với Payment mock. QR chưa triển khai. |
+| FR-POS08 · Hoàn tất và biên nhận | Xác nhận xuất kho, tạo biên nhận, lưu sự kiện | Đã kiểm tra thử lại sau timeout và hoàn tác khi ghi outbox lỗi. Sự kiện chưa được chuyển tới Reporting. |
+| FR-POS09 · Tra cứu đơn | API chi tiết và lịch sử theo mã đơn | Có kiểm thử phân quyền và cô lập hộ kinh doanh. Chưa có API danh sách và bộ lọc lịch sử bán hàng. |
+| FR-POS10 · Hủy đơn | `POST /api/orders/{id}/cancel` | Hủy đơn nháp chạy với PostgreSQL. Hủy đơn đã giữ hàng kiểm thử bằng Payment và Inventory mock. |
+| FR-POS11 · Trả hàng và hoàn tiền | Chưa triển khai | Chưa có ca nghiệm thu. |
