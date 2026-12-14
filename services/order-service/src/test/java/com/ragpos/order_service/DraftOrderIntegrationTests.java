@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -250,14 +251,23 @@ class DraftOrderIntegrationTests {
     }
 
     @Test
-    void rejectsAmountsRequiringRoundingWithoutWritingAnItem() {
+    void roundsEachLineHalfUpBeforeSummingTheOrder() {
         UUID tenant = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
+        UUID otherProductId = UUID.randomUUID();
         UUID orderId = createDraftOrder.execute(tenant, ACTOR, "rounding").orderId();
         when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("2.03")));
-        assertThrows(EditDraftOrder.InvalidItem.class,
-                () -> editDraftOrder.add(tenant, ACTOR, orderId, productId, new BigDecimal("0.125")));
-        assertTrue(findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow().items().isEmpty());
+        when(catalog.findActive(tenant, otherProductId)).thenReturn(Optional.of(product("2.01")));
+        editDraftOrder.add(tenant, ACTOR, orderId, productId, new BigDecimal("0.122"));
+        editDraftOrder.add(tenant, ACTOR, orderId, otherProductId, new BigDecimal("0.500"));
+        var order = findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow();
+        assertEquals(List.of(new BigDecimal("0.25"), new BigDecimal("1.01")),
+                order.items().stream().map(FindOrder.Item::grossAmount).sorted().toList());
+        assertEquals(new BigDecimal("1.26"), order.totalAmount());
+
+        editDraftOrder.changeQuantity(tenant, ACTOR, orderId, productId, new BigDecimal("0.500"));
+        order = findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow();
+        assertEquals(new BigDecimal("2.03"), order.totalAmount());
     }
 
     private static Product product(String price) {
@@ -315,6 +325,8 @@ class DraftOrderIntegrationTests {
         assertThrows(ManageOrderLifecycle.Unavailable.class, () -> lifecycle.confirm(tenant, ACTOR, order));
         assertEquals("DRAFT", orderStatus(tenant, order));
         assertThrows(EditDraftOrder.Conflict.class, () -> editDraftOrder.remove(tenant, ACTOR, order, productId));
+        assertThrows(EditDraftOrder.Conflict.class,
+                () -> editDraftOrder.setDiscount(tenant, ACTOR, order, productId, BigDecimal.ONE));
         assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
         UUID attempt = jdbc.queryForObject("""
                 SELECT operation_id FROM operation_requests WHERE tenant_id = ?
@@ -554,18 +566,73 @@ class DraftOrderIntegrationTests {
     }
 
     @Test
+    void managesDiscountOnlyWithPermissionOnDraftsInTheSameTenant() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID manager = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        String authorization = "Bearer discount-manager";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(manager, tenant,
+                Set.of("sales.discount.manage"), false, false));
+        allowOrderList("Bearer cashier", tenant, "sales.order.create");
+        allowOrderList("Bearer other-tenant", UUID.randomUUID(), "sales.discount.manage");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+        String endpoint = "/api/orders/{orderId}/items/{productId}/discount";
+
+        mvc.perform(put(endpoint, order, product).header("Authorization", "Bearer cashier")
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(endpoint, order, product).header("Authorization", "Bearer other-tenant")
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(endpoint, order, UUID.randomUUID()).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isNotFound());
+        for (String amount : List.of("null", "-1", "1.001", "25000.01", "1e100")) {
+            mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                            .contentType("application/json").content("{\"amount\":" + amount + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        for (String amount : List.of("25000", "25000.000", "0")) {
+            mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                            .contentType("application/json").content("{\"amount\":" + amount + "}"))
+                    .andExpect(status().isNoContent());
+            assertEquals(new BigDecimal(amount).setScale(2),
+                    findOrder.execute(tenant, ACTOR, false, order).orElseThrow().discountAmount());
+        }
+        assertEquals(List.of("0.00 -> 25000.00", "25000.00 -> 0.00"), jdbc.queryForList("""
+                SELECT concat(details ->> 'previous_discount_amount', ' -> ', details ->> 'discount_amount')
+                FROM order_history
+                WHERE order_id = ? AND actor_user_id = ? AND action = 'SET_ITEM_DISCOUNT'
+                ORDER BY (details ->> 'discount_amount')::numeric DESC
+                """, String.class, order, manager));
+        assertEquals(new BigDecimal("25000.00"),
+                findOrder.execute(tenant, ACTOR, false, order).orElseThrow().totalAmount());
+
+        reserve(tenant, order);
+        mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void exposesSavedDiscountAndCollectsOnlyTheServerCalculatedNetTotal() throws Exception {
         UUID tenant = UUID.randomUUID();
         UUID product = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, product);
-        // Seed a previously approved discount. Promotion eligibility is outside this test.
-        jdbc.update("UPDATE order_items SET line_discount_amount = 5000 WHERE order_id = ?", order);
-        jdbc.update("UPDATE orders SET discount_amount = 5000 WHERE order_id = ?", order);
-        editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("3"));
         String authorization = "Bearer discounted-order";
         when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
-                Set.of("sales.order.create", "sales.order.read.own"), false, false));
+                Set.of("sales.order.create", "sales.order.read.own", "sales.discount.manage"), false, false));
         var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(put("/api/orders/{orderId}/items/{productId}/discount", order, product)
+                        .header("Authorization", authorization).contentType("application/json")
+                        .content("{\"amount\":5000}"))
+                .andExpect(status().isNoContent());
+        editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("3"));
+        assertThrows(EditDraftOrder.Conflict.class,
+                () -> editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("0.1")));
 
         mvc.perform(get("/api/orders/{orderId}", order).header("Authorization", authorization))
                 .andExpect(status().isOk())

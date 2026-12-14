@@ -40,6 +40,20 @@ public class EditDraftOrder {
         store.remove(tenantId, actorId, orderId, productId);
     }
 
+    public void setDiscount(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal amount) {
+        if (amount == null || amount.signum() < 0) {
+            throw new InvalidItem("Discount amount must be zero or positive");
+        }
+        if (amount.signum() != 0 && (long) amount.precision() - amount.scale() > 16) {
+            throw new InvalidItem("Discount amount exceeds the supported range");
+        }
+        BigDecimal normalized = amount.stripTrailingZeros();
+        if (normalized.scale() > 2) {
+            throw new InvalidItem("Discount amount has too many decimal places");
+        }
+        store.setDiscount(tenantId, actorId, orderId, productId, normalized.setScale(2));
+    }
+
     private static void requireQuantity(BigDecimal quantity) {
         if (quantity == null || quantity.signum() <= 0) {
             throw new InvalidItem("Quantity must be positive");
@@ -56,12 +70,7 @@ public class EditDraftOrder {
         if (line.quantity().stripTrailingZeros().scale() > quantityScale) {
             throw new InvalidItem("Quantity exceeds the product's allowed decimal places");
         }
-        BigDecimal amount;
-        try {
-            amount = line.grossAmount().setScale(2, RoundingMode.UNNECESSARY);
-        } catch (ArithmeticException exception) {
-            throw new InvalidItem("Line amount requires a rounding policy");
-        }
+        BigDecimal amount = line.grossAmount().setScale(2, RoundingMode.HALF_UP);
         if (amount.precision() > 18) {
             throw new InvalidItem("Line amount exceeds the supported range");
         }
@@ -79,6 +88,7 @@ public class EditDraftOrder {
         void add(UUID tenantId, UUID actorId, UUID orderId, UUID productId, Product product, BigDecimal quantity);
         void changeQuantity(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal quantity);
         void remove(UUID tenantId, UUID actorId, UUID orderId, UUID productId);
+        void setDiscount(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal amount);
     }
 
     public static class NotFound extends RuntimeException {

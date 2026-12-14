@@ -100,7 +100,7 @@ Remove-Item Env:SALES_TEST_JDBC_URL
 | FR-POS01 · Tạo đơn | `POST /api/orders` | Kiểm thử tạo đơn, gửi lặp và gửi đồng thời. |
 | FR-POS02 · Tìm sản phẩm | Chưa có API tra cứu danh mục | Bộ kiểm thử cấp sản phẩm theo mã qua mock. |
 | FR-POS03 · Chi tiết đơn | API thêm, đổi số lượng và xóa dòng | Kiểm thử PostgreSQL xác nhận tổng cập nhật và sửa đơn đã xác nhận bị từ chối. |
-| FR-POS04 · Tính tiền và giảm giá | Tính tiền từ đơn giá đã lưu. Chi tiết đơn và biên nhận tách tiền gốc, giảm giá đã lưu và số phải thu. | Kiểm thử khoản giảm giá đã lưu được giữ lại khi đổi số lượng và Payment nhận số tiền do Sales tính. Chính sách áp dụng và làm tròn còn chờ chốt. |
+| FR-POS04 · Tính tiền và giảm giá | Người có quyền `sales.discount.manage` có thể đặt khoản giảm cố định trên từng dòng của đơn nháp trong cùng hộ kinh doanh. Sales nhân số lượng với đơn giá đã lưu, làm tròn từng dòng đến 2 chữ số bằng `HALF_UP`, rồi trừ giảm giá và cộng các dòng. | Kiểm thử quyền và phạm vi hộ kinh doanh, đặt và gỡ giảm giá, ghi lịch sử, làm tròn từng dòng, giữ khoản giảm khi đổi số lượng và chuyển đúng số tiền phải thu sang Payment. |
 | FR-POS05 · Gắn khách hàng | Chưa triển khai | Chưa có ca nghiệm thu. |
 | FR-POS06 · Xác nhận và giữ hàng | `POST /api/orders/{id}/confirm` | Kiểm thử đủ hàng, thiếu hàng và thử lại với Inventory mock. |
 | FR-POS07 · Thanh toán | `POST /api/orders/{id}/payments/cash` | Tiền mặt kiểm thử với Payment mock. QR chưa triển khai. |
@@ -108,6 +108,12 @@ Remove-Item Env:SALES_TEST_JDBC_URL
 | FR-POS09 · Tra cứu đơn | `GET /api/orders`, API chi tiết và lịch sử theo mã đơn | Kiểm thử danh sách, lọc, phân trang, phân quyền và cô lập hộ kinh doanh. |
 | FR-POS10 · Hủy đơn | `POST /api/orders/{id}/cancel` | Hủy đơn nháp chạy với PostgreSQL. Hủy đơn đã giữ hàng kiểm thử bằng Payment và Inventory mock. |
 | FR-POS11 · Trả hàng và hoàn tiền | Chưa triển khai | Chưa có ca nghiệm thu. |
+
+### API giảm giá từng dòng
+
+Gửi `PUT /api/orders/{orderId}/items/{productId}/discount` với nội dung `{"amount":5000}` để đặt mức giảm 5.000 theo tiền tệ của đơn. Gửi `{"amount":0}` để gỡ giảm giá. API trả HTTP 204 khi thành công. Khoản giảm có tối đa 2 chữ số thập phân và không vượt quá thành tiền đã làm tròn của dòng.
+
+Khi đổi số lượng, khoản giảm cố định được giữ nguyên. Nếu thành tiền mới thấp hơn khoản giảm, cần giảm hoặc gỡ khoản giảm trước khi đổi số lượng. Lịch sử ghi người thực hiện cùng mức giảm trước và sau.
 
 ### API danh sách đơn
 
