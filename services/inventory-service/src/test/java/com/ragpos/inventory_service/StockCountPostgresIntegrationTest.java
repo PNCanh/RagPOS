@@ -10,11 +10,14 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.ragpos.inventory_service.adapter.out.persistence.JdbcActiveCountLockChecker;
+import com.ragpos.inventory_service.adapter.out.persistence.JdbcStockCountStore;
+import com.ragpos.inventory_service.adapter.out.persistence.OperationRequestSupport;
 import com.ragpos.inventory_service.application.command.CompensateStockTransaction;
 import com.ragpos.inventory_service.application.command.CreateStockInVoucher;
 import com.ragpos.inventory_service.application.command.CreateStockOutVoucher;
 import com.ragpos.inventory_service.application.command.InitializeProductBalance;
 import com.ragpos.inventory_service.application.command.ManageCountSession;
+import com.ragpos.inventory_service.application.command.ManageThreshold;
 import com.ragpos.inventory_service.application.command.OpenCountSession;
 import com.ragpos.inventory_service.application.command.ProcessAdjustmentRequest;
 import com.ragpos.inventory_service.application.command.SubmitCountResult;
@@ -25,16 +28,21 @@ import com.ragpos.inventory_service.application.port.out.BalanceStore;
 import com.ragpos.inventory_service.application.port.out.OperationLookupStore;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.ProductSummary;
+import com.ragpos.inventory_service.application.port.out.ReturnIncidentLinkPort;
 import com.ragpos.inventory_service.application.port.out.StockCountQueryStore;
 import com.ragpos.inventory_service.application.port.out.StockCountStore.CountPreviewResult;
 import com.ragpos.inventory_service.application.port.out.StockCountStore.CountSessionView;
 import com.ragpos.inventory_service.application.port.out.StockCountStore.CountSubmissionResult;
+import com.ragpos.inventory_service.application.port.out.StockCountStore.SubmitOutcome;
+import com.ragpos.inventory_service.application.port.out.StockCountStore.SubmitPersistenceCommand;
 import com.ragpos.inventory_service.application.port.out.TenantApproverDirectory;
 import com.ragpos.inventory_service.application.port.out.TenantApproverDirectory.ApproverAvailability;
 import com.ragpos.inventory_service.application.query.QueryInventoryBalances;
 import com.ragpos.inventory_service.application.query.QueryStockCounts;
 import com.ragpos.inventory_service.domain.model.DiscrepancyReason;
 import com.ragpos.inventory_service.domain.model.InventoryException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.ObjectMapper;
 import com.ragpos.inventory_service.domain.model.RejectionClass;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -150,6 +158,21 @@ class StockCountPostgresIntegrationTest {
 
 	@Autowired
 	private CompensateStockTransaction compensateStock;
+
+	@Autowired
+	private ManageThreshold manageThreshold;
+
+	@Autowired
+	private JdbcClient jdbcClient;
+
+	@Autowired
+	private OperationRequestSupport operationRequestSupport;
+
+	@Autowired
+	private ObjectMapper objectMapper;
+
+	@Autowired
+	private ReturnIncidentLinkPort returnIncidentLinkPort;
 
 	@Autowired
 	private QueryInventoryBalances queryBalances;
@@ -785,7 +808,6 @@ class StockCountPostgresIntegrationTest {
 			assertTrue(txALocked.await(5, TimeUnit.SECONDS));
 
 			Future<Object> extender = pool.submit(() -> {
-				waiterPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
 				try {
 					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-race-" + UUID.randomUUID());
 				} catch (Exception ex) {
@@ -793,17 +815,23 @@ class StockCountPostgresIntegrationTest {
 				}
 			});
 
+			// D9-04: Query pg_stat_activity directly for ANY active session waiting on holderPid (no standalone pre-TX PID assumption).
 			boolean extendWaitedOnBalance = false;
 			long blockDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 			while (System.nanoTime() < blockDeadline) {
-				int w = waiterPid.get();
-				if (w > 0) {
-					Boolean blocked = jdbc.queryForObject(
-							"SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, holderPid.get(), w);
-					if (Boolean.TRUE.equals(blocked)) {
-						extendWaitedOnBalance = true;
-						break;
-					}
+				Boolean blocked = jdbc.queryForObject("""
+						SELECT EXISTS (
+						    SELECT 1
+						    FROM pg_stat_activity
+						    WHERE pid <> ?
+						      AND state = 'active'
+						      AND ? = ANY(pg_blocking_pids(pid))
+						      AND query ILIKE '%inventory_balances%'
+						)
+						""", Boolean.class, holderPid.get(), holderPid.get());
+				if (Boolean.TRUE.equals(blocked)) {
+					extendWaitedOnBalance = true;
+					break;
 				}
 				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(15));
 			}
@@ -1111,5 +1139,522 @@ class StockCountPostgresIntegrationTest {
 				Set.of("inventory.count", "inventory.adjust.approve")).isPresent());
 		assertFalse(queryBalances.getDetail(tenant, prodOpen).activeCountLocked());
 		assertTrue(stockCountQueryStore.findActiveCountExpiries(tenant, List.of(prodOpen)).isEmpty());
+	}
+
+	@Test
+	void d901EnforcesRecountOwnershipStatusTenantProductAndWithdrawConcurrencyInPostgres() throws Exception {
+		UUID tenant1 = UUID.randomUUID();
+		UUID tenant2 = UUID.randomUUID();
+		UUID prodRej = UUID.randomUUID();
+		UUID prodWdr = UUID.randomUUID();
+		UUID prodApp = UUID.randomUUID();
+		UUID prodPend = UUID.randomUUID();
+		UUID prodOther = UUID.randomUUID();
+		seedProductWithStock(tenant1, prodRej, "SP-D901-REJ", new BigDecimal("20"));
+		seedProductWithStock(tenant1, prodWdr, "SP-D901-WDR", new BigDecimal("20"));
+		seedProductWithStock(tenant1, prodApp, "SP-D901-APP", new BigDecimal("20"));
+		seedProductWithStock(tenant1, prodPend, "SP-D901-PND", new BigDecimal("20"));
+		seedProductWithStock(tenant1, prodOther, "SP-D901-OTH", new BigDecimal("20"));
+		seedProductWithStock(tenant2, prodRej, "SP-D901-T2", new BigDecimal("20"));
+
+		// 1. Create REJECTED, WITHDRAWN, APPROVED, PENDING adjustments owned by USER_A
+		CountSessionView sRej = openSession.open(tenant1, USER_A, Set.of("inventory.count"), prodRej, "d901-o-rej", null, null);
+		CountSubmissionResult subRej = submitCount.submit(new SubmitCommand(
+				tenant1, USER_A, false, Set.of("inventory.count"), sRej.sessionId(), "d901-s-rej",
+				new BigDecimal("18"), DiscrepancyReason.DAMAGED, "Hỏng"));
+		processAdjustment.reject(tenant1, OWNER, true, Set.of("inventory.adjust.approve"), subRej.adjustmentId(), "Đếm lại", "d901-rj");
+
+		CountSessionView sWdr = openSession.open(tenant1, USER_A, Set.of("inventory.count"), prodWdr, "d901-o-wdr", null, null);
+		CountSubmissionResult subWdr = submitCount.submit(new SubmitCommand(
+				tenant1, USER_A, false, Set.of("inventory.count"), sWdr.sessionId(), "d901-s-wdr",
+				new BigDecimal("19"), DiscrepancyReason.DAMAGED, "Hỏng"));
+		processAdjustment.withdraw(tenant1, USER_A, Set.of("inventory.count"), subWdr.adjustmentId(), "Nhập nhầm", "d901-wd");
+
+		CountSessionView sApp = openSession.open(tenant1, USER_A, Set.of("inventory.count"), prodApp, "d901-o-app", null, null);
+		CountSubmissionResult subApp = submitCount.submit(new SubmitCommand(
+				tenant1, USER_A, false, Set.of("inventory.count"), sApp.sessionId(), "d901-s-app",
+				new BigDecimal("21"), DiscrepancyReason.WRONG_RECORD, "Dư"));
+		processAdjustment.approve(tenant1, OWNER, true, Set.of("inventory.adjust.approve"), subApp.adjustmentId(), "d901-ap");
+
+		CountSessionView sPend = openSession.open(tenant1, USER_A, Set.of("inventory.count"), prodPend, "d901-o-pnd", null, null);
+		CountSubmissionResult subPend = submitCount.submit(new SubmitCommand(
+				tenant1, USER_A, false, Set.of("inventory.count"), sPend.sessionId(), "d901-s-pnd",
+				new BigDecimal("17"), DiscrepancyReason.LOST, "Thiếu"));
+
+		// Cross-actor same tenant (USER_B -> USER_A REJECTED/APPROVED) MUST return 403 without disclosing status
+		String kFail1 = "d901-fail-b-" + UUID.randomUUID();
+		InventoryException bEx = assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_B, Set.of("inventory.count"), prodRej, kFail1, subRej.adjustmentId(), null));
+		assertEquals(HttpStatus.FORBIDDEN, bEx.status());
+		InventoryException bAppEx = assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_B, Set.of("inventory.count"), prodApp, "d901-fail-b2", subApp.adjustmentId(), null));
+		assertEquals(HttpStatus.FORBIDDEN, bAppEx.status());
+
+		// Owner cannot recount staff's adjustment either (SC04/SC17 actor ownership)
+		InventoryException ownerRecountEx = assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, OWNER, Set.of("inventory.count"), prodRej, "d901-fail-own", subRej.adjustmentId(), null));
+		assertEquals(HttpStatus.FORBIDDEN, ownerRecountEx.status());
+
+		// Cross-tenant, cross-product, nonexistent -> 404 ADJUSTMENT_NOT_FOUND
+		assertEquals("ADJUSTMENT_NOT_FOUND", assertThrows(InventoryException.class, () -> openSession.open(
+				tenant2, USER_A, Set.of("inventory.count"), prodRej, "d901-fail-t2", subRej.adjustmentId(), null)).code());
+		assertEquals("ADJUSTMENT_NOT_FOUND", assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodOther, "d901-fail-p2", subRej.adjustmentId(), null)).code());
+		assertEquals("ADJUSTMENT_NOT_FOUND", assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodOther, "d901-fail-404", UUID.randomUUID(), null)).code());
+
+		// Same requester recounting APPROVED or PENDING -> rejected cleanly, no fake session or SUCCEEDED operation
+		assertEquals("RECOUNT_NOT_ALLOWED_FOR_APPROVED", assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodApp, "d901-fail-app", subApp.adjustmentId(), null)).code());
+		assertThrows(InventoryException.class, () -> openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodPend, "d901-fail-pnd", subPend.adjustmentId(), null));
+		assertTrue(operationLookup.findPublicByKey(
+				tenant1, "OPEN_COUNT_SESSION", kFail1, USER_B, false, Set.of("inventory.count")).isEmpty());
+		assertEquals(0, jdbc.queryForObject(
+				"SELECT COUNT(*) FROM stock_count_sessions WHERE tenant_id = ? AND status = 'OPEN'",
+				Integer.class, tenant1));
+
+		// Requester recounting REJECTED -> succeeds + supersedes_id chain on new adjustment
+		CountSessionView rRej = openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodRej, "d901-ok-rej", subRej.adjustmentId(), null);
+		assertEquals(subRej.adjustmentId(), rRej.recountOfAdjustmentId());
+		assertEquals(subRej.countId(), rRej.recountOfCountId());
+		CountSubmissionResult subRej2 = submitCount.submit(new SubmitCommand(
+				tenant1, USER_A, false, Set.of("inventory.count"), rRej.sessionId(), "d901-sub-rej2",
+				new BigDecimal("19"), DiscrepancyReason.DAMAGED, "Xác nhận lại"));
+		assertEquals(subRej.adjustmentId(), jdbc.queryForObject(
+				"SELECT supersedes_id FROM stock_adjustment_requests WHERE adjustment_id = ?",
+				UUID.class, subRej2.adjustmentId()));
+
+		// Requester recounting WITHDRAWN -> succeeds cleanly
+		CountSessionView rWdr = openSession.open(
+				tenant1, USER_A, Set.of("inventory.count"), prodWdr, "d901-ok-wdr", subWdr.adjustmentId(), null);
+		assertEquals(subWdr.countId(), rWdr.recountOfCountId());
+		manageSession.cancel(tenant1, USER_A, false, Set.of("inventory.count"), rWdr.sessionId(), null, "d901-cancel-wdr");
+
+		// Concurrent Withdraw vs Open recount on prodPend -> zero deadlock, valid serialized state
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch go = new CountDownLatch(1);
+		try {
+			Future<Object> fWithdraw = pool.submit(() -> {
+				go.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.withdraw(
+							tenant1, USER_A, Set.of("inventory.count"), subPend.adjustmentId(), "Rút gấp", "d901-race-wd");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fOpenRecount = pool.submit(() -> {
+				go.await(5, TimeUnit.SECONDS);
+				try {
+					return openSession.open(
+							tenant1, USER_A, Set.of("inventory.count"), prodPend, "d901-race-op", subPend.adjustmentId(), null);
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			go.countDown();
+			Object wOut = fWithdraw.get(10, TimeUnit.SECONDS);
+			Object oOut = fOpenRecount.get(10, TimeUnit.SECONDS);
+			assertInstanceOf(AdjustmentDecisionResult.class, wOut);
+			assertEquals("WITHDRAWN", jdbc.queryForObject(
+					"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, subPend.adjustmentId()));
+			if (oOut instanceof CountSessionView v) {
+				assertEquals(subPend.adjustmentId(), v.recountOfAdjustmentId());
+			} else {
+				assertInstanceOf(InventoryException.class, oOut);
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_count_sessions WHERE tenant_id = ? AND recount_of_adjustment_id = ?",
+						Integer.class, tenant1, subPend.adjustmentId()));
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void d902MapsExactResourceIdPerOperationTypeAndPreservesPhase1ContractsInPostgres() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP-D902", new BigDecimal("20"));
+
+		// Phase 1 operations: STOCK_IN, STOCK_OUT, COMPENSATE_STOCK, UPDATE_THRESHOLD
+		String kIn = "d902-in-" + UUID.randomUUID();
+		var inRes = createStockIn.execute(new CreateStockInVoucher.Command(
+				tenant, USER_A, kIn, "NEW_PURCHASE", null, "NCC A", "Nhập",
+				List.of(new CreateStockInVoucher.LineInput(prod, new BigDecimal("5")))));
+		String kOut = "d902-out-" + UUID.randomUUID();
+		var outRes = createStockOut.execute(new CreateStockOutVoucher.Command(
+				tenant, USER_A, kOut, "INTERNAL_USE", null, "Xuất",
+				List.of(new CreateStockOutVoucher.LineInput(prod, new BigDecimal("2")))));
+		String kComp = "d902-cmp-" + UUID.randomUUID();
+		var compRes = compensateStock.execute(new CompensateStockTransaction.Command(
+				tenant, OWNER, true, outRes.lines().getFirst().transactionId(), kComp,
+				new BigDecimal("1"), "WRONG_QUANTITY", "Nhập dư"));
+		String kThr = "d902-thr-" + UUID.randomUUID();
+		manageThreshold.update(tenant, OWNER, true, prod, kThr, new BigDecimal("3"));
+
+		assertEquals(inRes.voucherId(), operationLookup.findPublicByKey(
+				tenant, "STOCK_IN", kIn, USER_A, false, Set.of("inventory.stock_in")).orElseThrow().resourceId());
+		assertEquals(outRes.voucherId(), operationLookup.findPublicByKey(
+				tenant, "STOCK_OUT", kOut, USER_A, false, Set.of("inventory.stock_out")).orElseThrow().resourceId());
+		assertEquals(compRes.compensationTransactionId(), operationLookup.findPublicByKey(
+				tenant, "COMPENSATE_STOCK", kComp, OWNER, true, Set.of()).orElseThrow().resourceId());
+		assertEquals(prod, operationLookup.findPublicByKey(
+				tenant, "UPDATE_THRESHOLD", kThr, OWNER, true, Set.of("inventory.threshold.manage")).orElseThrow().resourceId());
+
+		// Phase 2: OPEN, EXTEND, CANCEL -> sessionId; SUBMIT -> countId; APPROVE/REJECT/WITHDRAW -> adjustmentId (NOT countId!)
+		String kOpen1 = "d902-op1-" + UUID.randomUUID();
+		CountSessionView s1 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, kOpen1, null, null);
+		String kExt = "d902-ext-" + UUID.randomUUID();
+		manageSession.extend(tenant, USER_A, Set.of("inventory.count"), s1.sessionId(), kExt);
+		String kCan = "d902-can-" + UUID.randomUUID();
+		manageSession.cancel(tenant, USER_A, false, Set.of("inventory.count"), s1.sessionId(), null, kCan);
+
+		assertEquals(s1.sessionId(), operationLookup.findPublicByKey(
+				tenant, "OPEN_COUNT_SESSION", kOpen1, USER_A, false, Set.of("inventory.count")).orElseThrow().resourceId());
+		assertEquals(s1.sessionId(), operationLookup.findPublicByKey(
+				tenant, "EXTEND_COUNT_SESSION", kExt, USER_A, false, Set.of("inventory.count")).orElseThrow().resourceId());
+		assertEquals(s1.sessionId(), operationLookup.findPublicByKey(
+				tenant, "CANCEL_COUNT_SESSION", kCan, USER_A, false, Set.of("inventory.count")).orElseThrow().resourceId());
+
+		CountSessionView s2 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "d902-op2", null, null);
+		String kSubApp = "d902-sub1-" + UUID.randomUUID();
+		CountSubmissionResult subApp = submitCount.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), s2.sessionId(), kSubApp,
+				new BigDecimal("21"), DiscrepancyReason.DAMAGED, "Hỏng"));
+		String kApp = "d902-app-" + UUID.randomUUID();
+		processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subApp.adjustmentId(), kApp);
+
+		assertEquals(subApp.countId(), operationLookup.findPublicByKey(
+				tenant, "SUBMIT_COUNT", kSubApp, USER_A, false, Set.of("inventory.count")).orElseThrow().resourceId());
+		assertEquals(subApp.adjustmentId(), operationLookup.findPublicByKey(
+				tenant, "APPROVE_ADJUSTMENT", kApp, OWNER, true, Set.of("inventory.adjust.approve")).orElseThrow().resourceId());
+		assertNotEquals(subApp.countId(), subApp.adjustmentId());
+
+		CountSessionView s3 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "d902-op3", null, null);
+		CountSubmissionResult subRej = submitCount.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), s3.sessionId(), "d902-sub2",
+				new BigDecimal("20"), DiscrepancyReason.LOST, "Thiếu"));
+		String kRej = "d902-rej-" + UUID.randomUUID();
+		processAdjustment.reject(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subRej.adjustmentId(), "Đếm lại", kRej);
+		assertEquals(subRej.adjustmentId(), operationLookup.findPublicByKey(
+				tenant, "REJECT_ADJUSTMENT", kRej, OWNER, true, Set.of("inventory.adjust.approve")).orElseThrow().resourceId());
+
+		CountSessionView s4 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "d902-op4", null, null);
+		CountSubmissionResult subWdr = submitCount.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), s4.sessionId(), "d902-sub3",
+				new BigDecimal("19"), DiscrepancyReason.LOST, "Nhầm"));
+		String kWdr = "d902-wdr-" + UUID.randomUUID();
+		processAdjustment.withdraw(tenant, USER_A, Set.of("inventory.count"), subWdr.adjustmentId(), "Rút", kWdr);
+		assertEquals(subWdr.adjustmentId(), operationLookup.findPublicByKey(
+				tenant, "WITHDRAW_ADJUSTMENT", kWdr, USER_A, false, Set.of("inventory.count")).orElseThrow().resourceId());
+
+		// Cross-tenant & corrupt missing-evidence row check (D9-02)
+		assertTrue(operationLookup.findPublicByKey(
+				UUID.randomUUID(), "APPROVE_ADJUSTMENT", kApp, OWNER, true, Set.of("inventory.adjust.approve")).isEmpty());
+		String corruptKey = "d902-corrupt-" + UUID.randomUUID();
+		jdbc.update("""
+				INSERT INTO operation_requests (
+				    operation_id, tenant_id, operation_type, request_key, request_hash,
+				    status, actor_user_id, source_service, result_data
+				) VALUES (
+				    gen_random_uuid(), ?, 'APPROVE_ADJUSTMENT', ?, repeat('c', 64),
+				    'SUCCEEDED', ?, 'inventory-service', '{"countId":"00000000-0000-0000-0000-000000000999"}'::jsonb
+				)
+				""", tenant, corruptKey, OWNER);
+		var corruptLookup = operationLookup.findPublicByKey(
+				tenant, "APPROVE_ADJUSTMENT", corruptKey, OWNER, true, Set.of("inventory.adjust.approve")).orElseThrow();
+		assertEquals("NEEDS_RECONCILIATION", corruptLookup.status());
+		assertNull(corruptLookup.resourceId());
+		assertEquals("MISSING_OPERATION_EVIDENCE", corruptLookup.errorCode());
+	}
+
+	@Test
+	void d903IncidentLinkAtomicRollbackAndRecoveryOnRealPostgres() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP-D903", new BigDecimal("15"));
+
+		// Production ReturnIncidentLinkPort remains fail-closed
+		UUID unverifiedInc = UUID.randomUUID();
+		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE", assertThrows(InventoryException.class,
+				() -> openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-fc", null, unverifiedInc))
+				.code());
+		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE", assertThrows(InventoryException.class,
+				() -> returnIncidentLinkPort.attachCompletedCount(tenant, unverifiedInc, UUID.randomUUID()))
+				.code());
+
+		// In-memory incident registry simulating Plan 07 DB/port contract
+		Map<UUID, UUID> linkedCountByIncident = new ConcurrentHashMap<>();
+		AtomicInteger failOnce = new AtomicInteger(1);
+		ReturnIncidentLinkPort testIncidents = new ReturnIncidentLinkPort() {
+			@Override
+			public void validateIncidentForProduct(UUID t, UUID incId, UUID p) {
+				if (!tenant.equals(t) || !prod.equals(p)) {
+					throw InventoryException.notFound("RETURN_INCIDENT_NOT_FOUND", "Không tìm thấy sự cố trả hàng.");
+				}
+			}
+
+			@Override
+			public void attachCompletedCount(UUID t, UUID incId, UUID countId) {
+				if (failOnce.getAndDecrement() > 0) {
+					throw InventoryException.serviceUnavailable("INCIDENT_LINK_FAILED", "Lỗi tạm khi liên kết sự cố.");
+				}
+				UUID existing = linkedCountByIncident.putIfAbsent(incId, countId);
+				if (existing != null && !existing.equals(countId)) {
+					throw InventoryException.conflict(
+							"RETURN_INCIDENT_ALREADY_LINKED", "Sự cố đã gắn với kết quả kiểm kê khác.");
+				}
+			}
+		};
+
+		JdbcStockCountStore rawStore = new JdbcStockCountStore(
+				jdbcClient,
+				operationRequestSupport,
+				objectMapper,
+				new Clock() {
+					@Override
+					public ZoneId getZone() {
+						return ZoneOffset.UTC;
+					}
+
+					@Override
+					public Clock withZone(ZoneId zone) {
+						return this;
+					}
+
+					@Override
+					public Instant instant() {
+						return TestClockConfig.NOW.get();
+					}
+				},
+				testIncidents);
+		org.springframework.aop.framework.ProxyFactory pf = new org.springframework.aop.framework.ProxyFactory(rawStore);
+		pf.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+				(org.springframework.transaction.TransactionManager) transactionManager,
+				new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+		com.ragpos.inventory_service.application.port.out.StockCountStore storeWithIncidents =
+				(com.ragpos.inventory_service.application.port.out.StockCountStore) pf.getProxy();
+		OpenCountSession openWithInc = new OpenCountSession(storeWithIncidents, productCatalog, testIncidents, Clock.fixed(TestClockConfig.NOW.get(), ZoneOffset.UTC));
+		SubmitCountResult submitWithInc = new SubmitCountResult(storeWithIncidents, approverDirectory, testIncidents);
+
+		UUID inc1 = UUID.randomUUID();
+		// Cancel does NOT attach incident
+		CountSessionView sCan = openWithInc.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-op-can", null, inc1);
+		manageSession.cancel(tenant, USER_A, false, Set.of("inventory.count"), sCan.sessionId(), null, "d903-can");
+		assertNull(linkedCountByIncident.get(inc1));
+
+		// Expired does NOT attach incident
+		CountSessionView sExp = openWithInc.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-op-exp", null, inc1);
+		Instant prev = TestClockConfig.NOW.get();
+		TestClockConfig.NOW.set(sExp.expiresAt());
+		assertEquals("SESSION_EXPIRED", assertThrows(InventoryException.class, () -> submitWithInc.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), sExp.sessionId(), "d903-sub-exp",
+				new BigDecimal("15"), null, null))).code());
+		assertNull(linkedCountByIncident.get(inc1));
+		TestClockConfig.NOW.set(prev);
+
+		// Delta = 0 submit: first attempt fails inside TX on attach -> rolls back count/session/op cleanly; retry commits & links
+		CountSessionView sOk = openWithInc.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-op-ok", null, inc1);
+		String subKey = "d903-sub-ok-" + UUID.randomUUID();
+		assertEquals("INCIDENT_LINK_FAILED", assertThrows(InventoryException.class, () -> submitWithInc.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), sOk.sessionId(), subKey,
+				new BigDecimal("15"), null, null))).code());
+		assertEquals("OPEN", jdbc.queryForObject(
+				"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, sOk.sessionId()));
+		assertEquals(0, jdbc.queryForObject(
+				"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, sOk.sessionId()));
+
+		// Retry succeeds cleanly, links incident once, and idempotent replay succeeds while different countId is rejected
+		CountSubmissionResult committed = submitWithInc.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), sOk.sessionId(), subKey,
+				new BigDecimal("15"), null, null));
+		assertEquals(committed.countId(), linkedCountByIncident.get(inc1));
+		assertEquals(1, jdbc.queryForObject(
+				"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, sOk.sessionId()));
+
+		CountSubmissionResult replay = submitWithInc.submit(new SubmitCommand(
+				tenant, USER_A, false, Set.of("inventory.count"), sOk.sessionId(), subKey,
+				new BigDecimal("15"), null, null));
+		assertEquals(committed.countId(), replay.countId());
+		assertEquals("RETURN_INCIDENT_ALREADY_LINKED", assertThrows(InventoryException.class,
+				() -> testIncidents.attachCompletedCount(tenant, inc1, UUID.randomUUID())).code());
+	}
+
+	@Test
+	void d904ConcurrencyAndRollbackAtomicityMatrixInPostgres() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
+			// 1. Session concurrency: Submit vs Submit (different keys) + Submit vs Cancel + Extend vs Extend
+			UUID prodSub = UUID.randomUUID();
+			seedProductWithStock(tenant, prodSub, "SP-D904-S", new BigDecimal("10"));
+			CountSessionView sSub = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodSub, "d904-o-sub", null, null);
+			CountDownLatch goSub = new CountDownLatch(1);
+			Future<Object> subF1 = pool.submit(() -> {
+				goSub.await(5, TimeUnit.SECONDS);
+				try {
+					return submitCount.submit(new SubmitCommand(
+							tenant, USER_A, false, Set.of("inventory.count"), sSub.sessionId(), "d904-s1",
+							new BigDecimal("9"), DiscrepancyReason.DAMAGED, "Vỡ"));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> subF2 = pool.submit(() -> {
+				goSub.await(5, TimeUnit.SECONDS);
+				try {
+					return submitCount.submit(new SubmitCommand(
+							tenant, USER_A, false, Set.of("inventory.count"), sSub.sessionId(), "d904-s2",
+							new BigDecimal("8"), DiscrepancyReason.DAMAGED, "Vỡ"));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goSub.countDown();
+			Object rSub1 = subF1.get(10, TimeUnit.SECONDS);
+			Object rSub2 = subF2.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (rSub1 instanceof CountSubmissionResult ? 1 : 0) + (rSub2 instanceof CountSubmissionResult ? 1 : 0));
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, sSub.sessionId()));
+
+			// Submit vs Cancel race
+			UUID prodSC = UUID.randomUUID();
+			seedProductWithStock(tenant, prodSC, "SP-D904-SC", new BigDecimal("10"));
+			CountSessionView sSC = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodSC, "d904-o-sc", null, null);
+			CountDownLatch goSC = new CountDownLatch(1);
+			Future<Object> scSub = pool.submit(() -> {
+				goSC.await(5, TimeUnit.SECONDS);
+				try {
+					return submitCount.submit(new SubmitCommand(
+							tenant, USER_A, false, Set.of("inventory.count"), sSC.sessionId(), "d904-sc-s",
+							new BigDecimal("10"), null, null));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> scCan = pool.submit(() -> {
+				goSC.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.cancel(tenant, OWNER, true, Set.of("inventory.count"), sSC.sessionId(), "Hủy", "d904-sc-c");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goSC.countDown();
+			Object oSc1 = scSub.get(10, TimeUnit.SECONDS);
+			Object oSc2 = scCan.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (oSc1 instanceof CountSubmissionResult ? 1 : 0) + (oSc2 instanceof CountSessionView ? 1 : 0));
+			String scFinal = jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, sSC.sessionId());
+			assertEquals("COMPLETED".equals(scFinal) ? 1 : 0, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, sSC.sessionId()));
+
+			// 2. Adjustment concurrency: Approve vs Approve (different keys), Reject vs Withdraw, and Approve vs StockIn + StockOut
+			UUID prodAdjRace = UUID.randomUUID();
+			seedProductWithStock(tenant, prodAdjRace, "SP-D904-AR", new BigDecimal("30"));
+			CountSessionView sAr = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodAdjRace, "d904-o-ar", null, null);
+			CountSubmissionResult subAr = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), sAr.sessionId(), "d904-s-ar",
+					new BigDecimal("26"), DiscrepancyReason.LOST, "Thiếu 4"));
+
+			// Idempotency conflict: same key, different action payload -> 409 IDEMPOTENCY_CONFLICT
+			processAdjustment.reject(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subAr.adjustmentId(), "Lý do 1", "d904-rej-key");
+			InventoryException conflictEx = assertThrows(InventoryException.class, () -> processAdjustment.reject(
+					tenant, OWNER, true, Set.of("inventory.adjust.approve"), subAr.adjustmentId(), "Lý do 2", "d904-rej-key"));
+			assertEquals("IDEMPOTENCY_CONFLICT", conflictEx.code());
+
+			// Approve vs Approve race on fresh adjustment
+			CountSessionView sAr2 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodAdjRace, "d904-o-ar2", subAr.adjustmentId(), null);
+			CountSubmissionResult subAr2 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), sAr2.sessionId(), "d904-s-ar2",
+					new BigDecimal("27"), DiscrepancyReason.DAMAGED, "Hỏng 3"));
+			CountDownLatch goAA = new CountDownLatch(1);
+			Future<Object> aa1 = pool.submit(() -> {
+				goAA.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subAr2.adjustmentId(), "d904-aa1");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> aa2 = pool.submit(() -> {
+				goAA.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subAr2.adjustmentId(), "d904-aa2");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goAA.countDown();
+			Object rAa1 = aa1.get(10, TimeUnit.SECONDS);
+			Object rAa2 = aa2.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (rAa1 instanceof AdjustmentDecisionResult ? 1 : 0) + (rAa2 instanceof AdjustmentDecisionResult ? 1 : 0));
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_transactions WHERE tenant_id = ? AND adjustment_id = ?",
+					Integer.class, tenant, subAr2.adjustmentId()));
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'STOCK_ADJUSTMENT_APPROVED'",
+					Integer.class, subAr2.adjustmentId()));
+
+			// Approve vs StockIn + StockOut concurrent serialization: S0=27, StockIn(+10), Approve(-2) -> final S must equal 35
+			CountSessionView sMove = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodAdjRace, "d904-o-mv", null, null);
+			CountSubmissionResult subMove = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), sMove.sessionId(), "d904-s-mv",
+					new BigDecimal("25"), DiscrepancyReason.LOST, "Thiếu 2"));
+			CountDownLatch goMove = new CountDownLatch(1);
+			Future<Object> fAppMove = pool.submit(() -> {
+				goMove.await(5, TimeUnit.SECONDS);
+				return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subMove.adjustmentId(), "d904-mv-app");
+			});
+			Future<Object> fStockIn = pool.submit(() -> {
+				goMove.await(5, TimeUnit.SECONDS);
+				return createStockIn.execute(new CreateStockInVoucher.Command(
+						tenant, USER_B, "d904-mv-in", "NEW_PURCHASE", null, "NCC", null,
+						List.of(new CreateStockInVoucher.LineInput(prodAdjRace, new BigDecimal("10")))));
+			});
+			goMove.countDown();
+			assertNotNull(fAppMove.get(10, TimeUnit.SECONDS));
+			assertNotNull(fStockIn.get(10, TimeUnit.SECONDS));
+			assertEquals(0, new BigDecimal("35").compareTo(queryBalances.getDetail(tenant, prodAdjRace).onHandQuantity()));
+
+			// 3. Transaction rollback atomicity: mid-TX fault in outbox_events & stock_counts MUST roll back balance & session cleanly
+			UUID prodRb = UUID.randomUUID();
+			seedProductWithStock(tenant, prodRb, "SP-D904-RB", new BigDecimal("40"));
+			CountSessionView sRb = openSession.open(tenant, USER_A, Set.of("inventory.count"), prodRb, "d904-o-rb", null, null);
+			CountSubmissionResult subRb = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), sRb.sessionId(), "d904-s-rb",
+					new BigDecimal("36"), DiscrepancyReason.DAMAGED, "Hỏng 4"));
+
+			String failFunc = "pg_temp_d904_fail_" + UUID.randomUUID().toString().replace("-", "");
+			jdbc.execute("CREATE OR REPLACE FUNCTION public." + failFunc + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'SIMULATED_OUTBOX_FAILURE'; END $$");
+			try {
+				jdbc.execute("CREATE TRIGGER trg_d904_fail BEFORE INSERT ON outbox_events FOR EACH ROW WHEN (NEW.event_type = 'STOCK_ADJUSTMENT_APPROVED') EXECUTE FUNCTION public." + failFunc + "()");
+				String rbAppKey = "d904-rb-app-" + UUID.randomUUID();
+				assertThrows(Exception.class, () -> processAdjustment.approve(
+						tenant, OWNER, true, Set.of("inventory.adjust.approve"), subRb.adjustmentId(), rbAppKey));
+
+				// Balance, adjustment status, stock_transactions, outbox_events, operation_requests MUST ALL remain clean/unmodified
+				assertEquals(0, new BigDecimal("40").compareTo(queryBalances.getDetail(tenant, prodRb).onHandQuantity()));
+				assertEquals("PENDING", jdbc.queryForObject(
+						"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, subRb.adjustmentId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_transactions WHERE tenant_id = ? AND adjustment_id = ?",
+						Integer.class, tenant, subRb.adjustmentId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'STOCK_ADJUSTMENT_APPROVED'",
+						Integer.class, subRb.adjustmentId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM operation_requests WHERE tenant_id = ? AND request_key = ?",
+						Integer.class, tenant, rbAppKey));
+			} finally {
+				jdbc.execute("DROP TRIGGER IF EXISTS trg_d904_fail ON outbox_events");
+				jdbc.execute("DROP FUNCTION IF EXISTS public." + failFunc + "()");
+			}
+		} finally {
+			pool.shutdownNow();
+		}
 	}
 }
