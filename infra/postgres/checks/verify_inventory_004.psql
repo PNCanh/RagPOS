@@ -1,0 +1,162 @@
+-- Verification script for inventory_db after migration 004_stock_count_sessions.sql (Plan 04 Task 1).
+-- Run after applying 004_stock_count_sessions.sql:
+--   psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -f /db/checks/verify_inventory_004.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'inventory_alerts',
+        'inventory_balances',
+        'inventory_threshold_history',
+        'operation_requests',
+        'outbox_events',
+        'reservation_history',
+        'return_receipt_items',
+        'return_receipts',
+        'stock_adjustment_requests',
+        'stock_count_sessions',
+        'stock_counts',
+        'stock_reservation_items',
+        'stock_reservations',
+        'stock_transactions',
+        'stock_vouchers'
+    ];
+    actual_tables TEXT[];
+    col_name TEXT;
+    total_counts BIGINT;
+    total_sessions BIGINT;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'inventory_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_inventory_vouchers_and_alerts') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 002_inventory_vouchers_and_alerts';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '003_inventory_alerts_shared_schema') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 003_inventory_alerts_shared_schema';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '004_stock_count_sessions') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 004_stock_count_sessions';
+    END IF;
+
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'inventory_db: expected 15 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    -- Verify stock_count_sessions columns including legacy_count_session_id
+    FOREACH col_name IN ARRAY ARRAY[
+        'session_id', 'legacy_count_session_id', 'tenant_id', 'product_id', 'counted_by',
+        'status', 'cutoff_on_hand', 'cutoff_version', 'opened_at', 'expires_at',
+        'extension_count', 'closed_at', 'cancelled_by', 'cancel_reason',
+        'recount_of_count_id', 'recount_of_adjustment_id', 'source_incident_id'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'stock_count_sessions' AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.stock_count_sessions: missing column %', col_name;
+        END IF;
+    END LOOP;
+
+    -- Verify stock_counts columns & composite FK to stock_count_sessions
+    FOREACH col_name IN ARRAY ARRAY[
+        'reason_code', 'recount_of_count_id', 'recount_of_adjustment_id', 'source_incident_id'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'stock_counts' AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.stock_counts: missing column %', col_name;
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_counts'::regclass
+          AND contype = 'f'
+          AND conname = 'stock_counts_session_fk'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_counts: missing composite FK stock_counts_session_fk';
+    END IF;
+
+    -- Verify partial unique indexes on stock_count_sessions
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_count_sessions_open_product_uq'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_count_sessions: missing partial unique index stock_count_sessions_open_product_uq';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_count_sessions_open_user_uq'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_count_sessions: missing partial unique index stock_count_sessions_open_user_uq';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_count_sessions_open_expiry_idx'
+          AND ix.indpred IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_count_sessions: missing partial index stock_count_sessions_open_expiry_idx';
+    END IF;
+
+    -- Verify stock_adjustment_requests WITHDRAWN columns & named CHECK constraints
+    FOREACH col_name IN ARRAY ARRAY['withdrawn_at', 'withdraw_reason'] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'stock_adjustment_requests' AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: missing column %', col_name;
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_adjustment_requests'::regclass
+          AND contype = 'c'
+          AND conname = 'stock_adjustment_requests_status_chk'
+          AND pg_get_constraintdef(oid) LIKE '%WITHDRAWN%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: missing stock_adjustment_requests_status_chk with WITHDRAWN';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_adjustment_requests'::regclass
+          AND contype = 'c'
+          AND conname = 'stock_adjustment_requests_decision_chk'
+          AND pg_get_constraintdef(oid) LIKE '%WITHDRAWN%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: missing stock_adjustment_requests_decision_chk';
+    END IF;
+
+    -- Zero data loss check: every stock_counts row has a parent session
+    SELECT COUNT(*) INTO total_counts FROM stock_counts;
+    SELECT COUNT(*) INTO total_sessions FROM stock_count_sessions;
+    IF total_sessions < total_counts THEN
+        RAISE EXCEPTION 'inventory_db: backfill lost sessions (% < %)', total_sessions, total_counts;
+    END IF;
+END;
+$verify$;
