@@ -52,15 +52,23 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 		return jdbc.sql("""
 				SELECT actor_user_id,
 				       status,
-				       COALESCE(
-				           result_data ->> 'voucherId',
-				           result_data ->> 'compensationTransactionId',
-				           result_data ->> 'countId',
-				           result_data ->> 'adjustmentId',
-				           result_data ->> 'sessionId',
-				           result_data ->> 'resourceId',
-				           result_data ->> 'productId'
-				       ) AS resource_id,
+				       CASE operation_type
+				           WHEN 'STOCK_IN' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'voucherId')
+				           WHEN 'STOCK_OUT' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'voucherId')
+				           WHEN 'COMPENSATE_STOCK' THEN COALESCE(
+				               result_data ->> 'resourceId',
+				               result_data ->> 'compensationTransactionId',
+				               result_data ->> 'transactionId')
+				           WHEN 'UPDATE_THRESHOLD' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'productId')
+				           WHEN 'OPEN_COUNT_SESSION' THEN COALESCE(result_data ->> 'sessionId', result_data ->> 'resourceId')
+				           WHEN 'EXTEND_COUNT_SESSION' THEN COALESCE(result_data ->> 'sessionId', result_data ->> 'resourceId')
+				           WHEN 'CANCEL_COUNT_SESSION' THEN COALESCE(result_data ->> 'sessionId', result_data ->> 'resourceId')
+				           WHEN 'SUBMIT_COUNT' THEN COALESCE(result_data ->> 'countId', result_data ->> 'resourceId')
+				           WHEN 'APPROVE_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
+				           WHEN 'REJECT_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
+				           WHEN 'WITHDRAW_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
+				           ELSE NULL
+				       END AS resource_id,
 				       result_data ->> 'voucherCode' AS resource_code,
 				       result_data ->> 'errorCode' AS error_code,
 				       result_data ->> 'rejectionClass' AS rejection_class,
@@ -80,21 +88,44 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 						return (OperationStatusView) null;
 					}
 					String rawResId = rs.getString("resource_id");
-					UUID resId = rawResId == null || rawResId.isBlank() ? null : UUID.fromString(rawResId);
+					UUID resId = parseUuidOrNull(rawResId);
+					String dbStatus = rs.getString("status");
+					String effectiveStatus = dbStatus;
+					String errorCode = rs.getString("error_code");
+					String rejectionClass = rs.getString("rejection_class");
+					String errorMessage = rs.getString("error_message");
+					if ("SUCCEEDED".equals(dbStatus) && resId == null) {
+						// D9-02: Missing target resource evidence on a SUCCEEDED row must not be treated as confirmed.
+						effectiveStatus = "NEEDS_RECONCILIATION";
+						errorCode = "MISSING_OPERATION_EVIDENCE";
+						rejectionClass = "TRANSIENT_OR_UNCERTAIN";
+						errorMessage = "Thao tác thiếu mã tài nguyên đích hợp lệ, cần đối chiếu trước khi thử lại.";
+					}
 					Timestamp ts = rs.getTimestamp("updated_at");
 					return new OperationStatusView(
 							opType.name(),
 							normalizedKey,
-							rs.getString("status"),
+							effectiveStatus,
 							resId,
 							rs.getString("resource_code"),
-							rs.getString("error_code"),
-							rs.getString("rejection_class"),
-							rs.getString("error_message"),
+							errorCode,
+							rejectionClass,
+							errorMessage,
 							ts == null ? null : ts.toInstant());
 				})
 				.optional()
 				.filter(java.util.Objects::nonNull);
+	}
+
+	private static UUID parseUuidOrNull(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		try {
+			return UUID.fromString(raw.trim());
+		} catch (IllegalArgumentException ex) {
+			return null;
+		}
 	}
 
 	@Override

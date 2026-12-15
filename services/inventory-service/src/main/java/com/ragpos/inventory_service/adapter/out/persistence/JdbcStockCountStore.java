@@ -199,23 +199,36 @@ public class JdbcStockCountStore implements StockCountStore {
 		UUID recountOfCountId = null;
 		if (cmd.recountOfAdjustmentId() != null) {
 			RecountTarget target = jdbc.sql("""
-					SELECT count_id, status
+					SELECT count_id, status, requested_by
 					FROM stock_adjustment_requests
 					WHERE tenant_id = :tenantId AND product_id = :productId AND adjustment_id = :adjId
+					FOR UPDATE
 					""")
 					.param("tenantId", cmd.tenantId())
 					.param("productId", cmd.productId())
 					.param("adjId", cmd.recountOfAdjustmentId())
 					.query((rs, rowNum) -> new RecountTarget(
 							rs.getObject("count_id", UUID.class),
-							AdjustmentStatus.valueOf(rs.getString("status"))))
+							AdjustmentStatus.valueOf(rs.getString("status")),
+							rs.getObject("requested_by", UUID.class)))
 					.optional()
 					.orElseThrow(() -> InventoryException.notFound(
 							"ADJUSTMENT_NOT_FOUND", "Không tìm thấy yêu cầu điều chỉnh để kiểm kê lại."));
+			// D9-01: Verify recount ownership BEFORE disclosing adjustment status (SC04, SC13, SC17).
+			if (!target.requestedBy().equals(cmd.actorUserId())) {
+				throw InventoryException.forbidden(
+						"FORBIDDEN",
+						"Chỉ người đã gửi yêu cầu điều chỉnh mới được mở phiên kiểm kê lại cho yêu cầu này.");
+			}
 			if (target.status() == AdjustmentStatus.APPROVED) {
 				throw InventoryException.conflict(
 						"RECOUNT_NOT_ALLOWED_FOR_APPROVED",
-						"Yêu cầu điều chỉnh đã được duyệt không cần kiểm kê lại theo liên kết cũ.");
+						"Yêu cầu điều chỉnh đã được duyệt không được kiểm kê lại theo liên kết cũ.");
+			}
+			if (target.status() != AdjustmentStatus.REJECTED && target.status() != AdjustmentStatus.WITHDRAWN) {
+				throw InventoryException.conflict(
+						"RECOUNT_NOT_ALLOWED_FOR_STATUS",
+						"Chỉ được kiểm kê lại từ yêu cầu điều chỉnh ở trạng thái REJECTED hoặc WITHDRAWN.");
 			}
 			recountOfCountId = target.countId();
 		}
@@ -940,7 +953,7 @@ public class JdbcStockCountStore implements StockCountStore {
 	private record LockedBalance(BigDecimal onHand, long version) {
 	}
 
-	private record RecountTarget(UUID countId, AdjustmentStatus status) {
+	private record RecountTarget(UUID countId, AdjustmentStatus status, UUID requestedBy) {
 	}
 
 	private record SessionRow(
