@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CompleteCashOrder.Checkout;
+import com.ragpos.order_service.application.command.CompleteCashOrder.InvalidCash;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.CashPayment;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
@@ -26,7 +27,8 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
 
     @Override
     @Transactional
-    public Optional<Checkout> prepare(UUID tenant, UUID actor, UUID order, String requestKey, boolean canCollect) {
+    public Optional<Checkout> prepare(UUID tenant, UUID actor, UUID order, String requestKey,
+                                      BigDecimal cashReceived, boolean canCollect) {
         Order current = lockOrder(tenant, order);
         if (!actor.equals(current.createdBy())) {
             throw new NotFound();
@@ -49,12 +51,18 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
             throw new Conflict("Cash payment was refused");
         }
         Optional<Attempt> previous = requestSql("""
-                SELECT operation_id, request_hash, status FROM operation_requests
+                SELECT operation_id, request_hash, status, (result_data ->> 'cash_received')::numeric AS cash_received
+                FROM operation_requests
                 WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT' AND request_key = :orderKey
                 """, tenant, order).query((row, index) -> new Attempt(row.getObject("operation_id", UUID.class),
-                        row.getString("request_hash"), row.getString("status"))).optional();
+                        row.getString("request_hash"), row.getString("status"), row.getBigDecimal("cash_received")))
+                .optional();
         if (previous.isPresent()) {
             Attempt attempt = previous.get();
+            if (hash.equals(attempt.hash()) && attempt.cashReceived() != null && cashReceived != null
+                    && cashReceived.compareTo(attempt.cashReceived()) != 0) {
+                throw new Conflict("Cash received differs from the original checkout");
+            }
             if (!"FAILED".equals(attempt.status())) {
                 if (!hash.equals(attempt.hash())) {
                     throw new Conflict("A different cash checkout request already exists for this order");
@@ -62,8 +70,11 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                 if ("COMPLETED".equals(current.status())) {
                     return Optional.empty();
                 }
+                if ("AWAITING_PAYMENT".equals(current.status()) && attempt.cashReceived() == null) {
+                    throw new Conflict("Previous cash checkout needs reconciliation");
+                }
                 return Optional.of(new Checkout(attempt.id(), current.reservationId(), current.total(),
-                        current.currency(), "PAID_PENDING_STOCK".equals(current.status())));
+                        current.currency(), attempt.cashReceived(), "PAID_PENDING_STOCK".equals(current.status())));
             }
             if (hash.equals(attempt.hash())) {
                 throw new Conflict("Cash payment was refused");
@@ -71,6 +82,12 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         }
         if (!"AWAITING_PAYMENT".equals(current.status()) || current.paymentId() != null) {
             throw new Conflict("Order has an existing payment");
+        }
+        if (cashReceived == null || cashReceived.compareTo(current.total()) < 0) {
+            throw new InvalidCash("Cash received is required and must cover the order total");
+        }
+        if (current.total().signum() == 0 && cashReceived.signum() != 0) {
+            throw new InvalidCash("A zero-total order must record zero cash received");
         }
         if (!canCollect) {
             throw new Unavailable("Payment and Inventory integrations are required for cash checkout");
@@ -87,10 +104,40 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         UUID operationId = UUID.randomUUID();
         requestSql("""
                 INSERT INTO operation_requests (operation_id, tenant_id, operation_type, request_key,
-                    request_hash, actor_user_id, status)
-                VALUES (:operation, :tenant, 'CASH_CHECKOUT', :orderKey, :hash, :actor, 'PROCESSING')
-                """, tenant, order).param("operation", operationId).param("hash", hash).param("actor", actor).update();
-        return Optional.of(new Checkout(operationId, current.reservationId(), current.total(), current.currency(), false));
+                    request_hash, actor_user_id, status, result_data)
+                VALUES (:operation, :tenant, 'CASH_CHECKOUT', :orderKey, :hash, :actor, 'PROCESSING',
+                    jsonb_build_object('cash_received', CAST(:cashReceived AS numeric)))
+                """, tenant, order).param("operation", operationId).param("hash", hash).param("actor", actor)
+                .param("cashReceived", cashReceived).update();
+        return Optional.of(new Checkout(operationId, current.reservationId(), current.total(), current.currency(),
+                cashReceived, false));
+    }
+
+    @Override
+    @Transactional
+    public Optional<Checkout> recover(UUID tenant, UUID actor, UUID order) {
+        Order current = lockOrder(tenant, order);
+        if (!actor.equals(current.createdBy())) {
+            throw new NotFound();
+        }
+        boolean paid = current.paymentId() != null;
+        boolean recoverable = paid
+                ? "PAID_PENDING_STOCK".equals(current.status()) || "COMPLETED".equals(current.status())
+                : "AWAITING_PAYMENT".equals(current.status());
+        if (current.reservationId() == null || !recoverable) {
+            throw new Conflict("Order is not ready for cash recovery");
+        }
+        UUID operation = requestSql("""
+                SELECT operation_id FROM operation_requests
+                WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT' AND request_key = :orderKey
+                  AND status = :status
+                """, tenant, order).param("status", paid ? "SUCCEEDED" : "PROCESSING")
+                .query(UUID.class).optional().orElseThrow(() -> new Conflict("No recoverable cash checkout"));
+        if ("COMPLETED".equals(current.status())) {
+            return Optional.empty();
+        }
+        return Optional.of(new Checkout(operation, current.reservationId(), current.total(),
+                current.currency(), null, paid));
     }
 
     @Override
@@ -196,6 +243,6 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                          BigDecimal total, String currency) {
     }
 
-    private record Attempt(UUID id, String hash, String status) {
+    private record Attempt(UUID id, String hash, String status, BigDecimal cashReceived) {
     }
 }

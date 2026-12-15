@@ -45,7 +45,8 @@ public class FindOrder {
 
     public record Result(UUID orderId, String orderNumber, UUID createdBy, Instant createdAt,
                          String status, BigDecimal grossAmount, BigDecimal discountAmount, BigDecimal totalAmount,
-                         String currency, List<Item> items) {
+                         String currency, List<Item> items, Instant updatedAt, Instant cancelledAt,
+                         String cancellationReason) {
     }
 
     public record Filters(String orderNumber, OrderStatus status, Instant createdFrom, Instant createdTo,
@@ -70,7 +71,8 @@ public class FindOrder {
     }
 
     public record Summary(UUID orderId, String orderNumber, UUID createdBy, Instant createdAt,
-                          String status, BigDecimal totalAmount, String currency) {
+                          String status, BigDecimal totalAmount, String currency, Instant updatedAt,
+                          BigDecimal grossAmount, BigDecimal discountAmount) {
     }
 
     public record OrderPage(List<Summary> items, int page, int size, boolean hasNext) {
@@ -83,7 +85,7 @@ public class FindOrder {
 
     public record Receipt(UUID orderId, String orderNumber, Instant completedAt, UUID paymentId,
                           BigDecimal grossAmount, BigDecimal discountAmount, BigDecimal totalAmount,
-                          String currency, List<Item> items) {
+                          String currency, List<Item> items, BigDecimal cashReceived, BigDecimal cashChange) {
     }
 
     public record HistoryEntry(String action, String oldStatus, String newStatus, UUID actorUserId,
