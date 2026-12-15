@@ -137,6 +137,8 @@ services:
     environment:
       SERVER_PORT: 8083
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-false}
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}
@@ -147,6 +149,27 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8083/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 30s
+
+  payment-service:
+    profiles: ["payments"]
+    build:
+      context: services/payment-service
+      dockerfile: Dockerfile
+    environment:
+      SERVER_PORT: 8086
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db
+      SPRING_DATASOURCE_USERNAME: ragpos_payment_app
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env.local-db}
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 36

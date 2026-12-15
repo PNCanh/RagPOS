@@ -41,7 +41,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api-gateway, authentication-service, inventory-service, order-service, rag-service, report-service]
+        service: [api-gateway, authentication-service, inventory-service, order-service, payment-service, rag-service, report-service]
+    services:
+      postgres:
+        image: ${{ (matrix.service == 'order-service' || matrix.service == 'payment-service') && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_PASSWORD: ci-only-test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 5s --health-retries 15
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -53,7 +61,23 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Build and test service
+        env:
+          SALES_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
+          PAYMENT_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
         run: bash ./mvnw -B verify
+      - name: Require PostgreSQL integration tests
+        if: matrix.service == 'order-service' || matrix.service == 'payment-service'
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          reports = glob.glob("target/surefire-reports/TEST-*IntegrationTests.xml")
+          if not reports:
+              raise SystemExit("No PostgreSQL integration report found")
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              if not int(suite.get("tests")) or int(suite.get("skipped")):
+                  raise SystemExit("Missing or skipped integration tests in " + report)
+          PY
   frontend:
     runs-on: ubuntu-latest
     defaults:

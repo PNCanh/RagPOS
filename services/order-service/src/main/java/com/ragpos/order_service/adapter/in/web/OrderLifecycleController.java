@@ -1,5 +1,6 @@
 package com.ragpos.order_service.adapter.in.web;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
@@ -52,9 +53,18 @@ class OrderLifecycleController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void collectCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
                      @RequestHeader(name = "Idempotency-Key", required = false) String requestKey,
+                     @PathVariable UUID orderId, @RequestBody(required = false) CashCheckout request) {
+        var actor = authorize(authorization, "sales.order.create");
+        cashCheckout.execute(actor.tenantId(), actor.userId(), orderId, requestKey,
+                request == null ? null : request.cashReceived());
+    }
+
+    @PostMapping("/payments/cash/recover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void recoverCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
                      @PathVariable UUID orderId) {
         var actor = authorize(authorization, "sales.order.create");
-        cashCheckout.execute(actor.tenantId(), actor.userId(), orderId, requestKey);
+        cashCheckout.recover(actor.tenantId(), actor.userId(), orderId);
     }
 
     private AuthProfileClient.Profile authorize(String authorization, String permission) {
@@ -88,6 +98,14 @@ class OrderLifecycleController {
     @ExceptionHandler
     ProblemDetail invalidKey(CompleteCashOrder.InvalidKey exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "A valid Idempotency-Key is required");
+    }
+
+    @ExceptionHandler
+    ProblemDetail invalidCash(CompleteCashOrder.InvalidCash exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    record CashCheckout(BigDecimal cashReceived) {
     }
 
     record CancelOrder(String reason) {

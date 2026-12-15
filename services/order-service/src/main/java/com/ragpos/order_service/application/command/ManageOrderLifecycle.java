@@ -51,7 +51,7 @@ public class ManageOrderLifecycle {
         if (stock == null || payments == null) {
             throw new Unavailable("Inventory and Payment are required to cancel a reserved order");
         }
-        if (!payments.closeUnpaidOrder(tenantId, orderId)) {
+        if (!payments.closeUnpaidOrder(tenantId, orderId, actorId)) {
             throw new Conflict("Payment has succeeded or its result is still uncertain");
         }
         stock.release(tenantId, orderId, reservation.get());
@@ -70,13 +70,16 @@ public class ManageOrderLifecycle {
     }
 
     public interface Payment {
+        // Empty only for a recorded refusal. Unknown and pending results must throw.
+        Optional<CashPayment> lookupCash(UUID tenantId, UUID orderId, UUID operationId);
+
         // True means the order is unpaid and further payment attempts for it have been durably blocked.
-        boolean closeUnpaidOrder(UUID tenantId, UUID orderId);
+        boolean closeUnpaidOrder(UUID tenantId, UUID orderId, UUID actorId);
 
         // Serialize new collections with closeUnpaidOrder. Verify the reservation before collecting.
         // Replay a recorded outcome even after the reservation expires. Empty means definitely not collected.
-        Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID reservationId, UUID operationId,
-                                          BigDecimal amount, String currency);
+        Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID actorId, UUID reservationId,
+                                          UUID operationId, BigDecimal amount, String currency, BigDecimal cashReceived);
     }
 
     public record CashPayment(UUID paymentId, Instant paidAt) {

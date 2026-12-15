@@ -25,30 +25,45 @@ public class CompleteCashOrder {
         this.payment = payment;
     }
 
-    public void execute(UUID tenantId, UUID actorId, UUID orderId, String requestKey) {
+    public void execute(UUID tenantId, UUID actorId, UUID orderId, String requestKey, BigDecimal cashReceived) {
         if (requestKey == null || requestKey.isBlank() || requestKey.length() > 128 || requestKey.indexOf(0) >= 0) {
             throw new InvalidKey();
+        }
+        if (cashReceived != null && (cashReceived.signum() < 0
+                || (cashReceived.signum() != 0 && ((long) cashReceived.precision() - cashReceived.scale() > 16
+                || cashReceived.stripTrailingZeros().scale() > 2)))) {
+            throw new InvalidCash("Invalid cashReceived amount");
         }
         Inventory stock = inventory.getIfAvailable();
         Payment payments = payment.getIfAvailable();
         Optional<Checkout> pending = store.prepare(
-                tenantId, actorId, orderId, requestKey, payments != null && stock != null);
-        if (pending.isEmpty()) {
-            return;
-        }
-        Checkout order = pending.get();
+                tenantId, actorId, orderId, requestKey, cashReceived == null ? null : cashReceived.setScale(2),
+                payments != null && stock != null);
+        pending.ifPresent(order -> finish(tenantId, actorId, orderId, order, false));
+    }
+
+    public void recover(UUID tenantId, UUID actorId, UUID orderId) {
+        store.recover(tenantId, actorId, orderId)
+                .ifPresent(order -> finish(tenantId, actorId, orderId, order, true));
+    }
+
+    private void finish(UUID tenantId, UUID actorId, UUID orderId, Checkout order, boolean lookupOnly) {
         if (!order.paid()) {
+            Payment payments = payment.getIfAvailable();
             if (payments == null) {
                 throw new Unavailable("Payment integration is unavailable");
             }
-            Optional<CashPayment> collected = payments.collectCash(tenantId, orderId, order.reservationId(),
-                    order.operationId(), order.total(), order.currency());
+            Optional<CashPayment> collected = lookupOnly
+                    ? payments.lookupCash(tenantId, orderId, order.operationId())
+                    : payments.collectCash(tenantId, orderId, actorId, order.reservationId(),
+                            order.operationId(), order.total(), order.currency(), order.cashReceived());
             if (collected.isEmpty()) {
                 store.recordRefusal(tenantId, orderId, order.operationId());
                 throw new Conflict("Cash payment was refused");
             }
             store.recordPayment(tenantId, actorId, orderId, order.operationId(), collected.get());
         }
+        Inventory stock = inventory.getIfAvailable();
         if (stock == null) {
             throw new Unavailable("Inventory integration is unavailable");
         }
@@ -60,15 +75,24 @@ public class CompleteCashOrder {
     }
 
     public interface Store {
-        Optional<Checkout> prepare(UUID tenantId, UUID actorId, UUID orderId, String requestKey, boolean canCollect);
+        Optional<Checkout> recover(UUID tenantId, UUID actorId, UUID orderId);
+        Optional<Checkout> prepare(UUID tenantId, UUID actorId, UUID orderId, String requestKey,
+                                   BigDecimal cashReceived, boolean canCollect);
         void recordRefusal(UUID tenantId, UUID orderId, UUID operationId);
         void recordPayment(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, CashPayment payment);
         void complete(UUID tenantId, UUID actorId, UUID orderId, UUID stockOperationId);
     }
 
-    public record Checkout(UUID operationId, UUID reservationId, BigDecimal total, String currency, boolean paid) {
+    public record Checkout(UUID operationId, UUID reservationId, BigDecimal total, String currency,
+                           BigDecimal cashReceived, boolean paid) {
     }
 
     public static class InvalidKey extends RuntimeException {
+    }
+
+    public static class InvalidCash extends RuntimeException {
+        public InvalidCash(String message) {
+            super(message);
+        }
     }
 }
