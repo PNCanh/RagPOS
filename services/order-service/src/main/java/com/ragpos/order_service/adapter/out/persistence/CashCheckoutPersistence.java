@@ -40,6 +40,14 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         }
         String hash = jdbc.sql("SELECT encode(sha256(convert_to(:key, 'UTF8')), 'hex')")
                 .param("key", requestKey).query(String.class).single();
+        boolean previouslyRefused = requestSql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests
+                    WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT'
+                      AND request_key = :orderKey || ':' || :hash AND status = 'FAILED')
+                """, tenant, order).param("hash", hash).query(Boolean.class).single();
+        if (previouslyRefused) {
+            throw new Conflict("Cash payment was refused");
+        }
         Optional<Attempt> previous = requestSql("""
                 SELECT operation_id, request_hash, status FROM operation_requests
                 WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT' AND request_key = :orderKey
@@ -67,19 +75,21 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         if (!canCollect) {
             throw new Unavailable("Payment and Inventory integrations are required for cash checkout");
         }
+        if (previous.isPresent()) {
+            // Keep the refused key replayable while freeing the per-order slot for a new attempt.
+            requestSql("""
+                    UPDATE operation_requests
+                    SET request_key = :orderKey || ':' || request_hash, updated_at = CURRENT_TIMESTAMP
+                    WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT' AND request_key = :orderKey
+                      AND status = 'FAILED'
+                    """, tenant, order).update();
+        }
         UUID operationId = UUID.randomUUID();
-        int claimed = requestSql("""
+        requestSql("""
                 INSERT INTO operation_requests (operation_id, tenant_id, operation_type, request_key,
                     request_hash, actor_user_id, status)
                 VALUES (:operation, :tenant, 'CASH_CHECKOUT', :orderKey, :hash, :actor, 'PROCESSING')
-                ON CONFLICT (tenant_id, operation_type, request_key) DO UPDATE
-                SET operation_id = EXCLUDED.operation_id, request_hash = EXCLUDED.request_hash,
-                    status = 'PROCESSING', updated_at = CURRENT_TIMESTAMP
-                WHERE operation_requests.status = 'FAILED'
                 """, tenant, order).param("operation", operationId).param("hash", hash).param("actor", actor).update();
-        if (claimed != 1) {
-            throw new Conflict("Cash checkout needs reconciliation");
-        }
         return Optional.of(new Checkout(operationId, current.reservationId(), current.total(), current.currency(), false));
     }
 

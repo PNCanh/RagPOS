@@ -435,6 +435,28 @@ class DraftOrderIntegrationTests {
     }
 
     @Test
+    void replaysEachDefinitiveCashRefusalWithoutCollectingAgain() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), any(), eq("VND")))
+                .thenReturn(Optional.empty(), Optional.empty());
+
+        for (String key : List.of("cash-A", "cash-B", "cash-A", "cash-B")) {
+            var refusal = assertThrows(ManageOrderLifecycle.Conflict.class,
+                    () -> cashCheckout.execute(tenant, ACTOR, order, key));
+            assertEquals("Cash payment was refused", refusal.getMessage());
+        }
+        var operations = ArgumentCaptor.forClass(UUID.class);
+        verify(payment, times(2)).collectCash(eq(tenant), eq(order), eq(reservation), operations.capture(),
+                eq(new BigDecimal("25000.00")), eq("VND"));
+        assertNotEquals(operations.getAllValues().getFirst(), operations.getAllValues().getLast());
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        assertEquals(0, completionEvents(tenant, order));
+        verify(inventory, never()).issue(eq(tenant), eq(order), eq(reservation), any());
+    }
+
+    @Test
     void rejectsAConcurrentCheckoutWithAnotherKey() throws Exception {
         UUID tenant = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, UUID.randomUUID());
@@ -660,6 +682,38 @@ class DraftOrderIntegrationTests {
                 .andExpect(jsonPath("$.discountAmount").value(5000))
                 .andExpect(jsonPath("$.totalAmount").value(32500))
                 .andExpect(jsonPath("$.items[0].discountAmount").value(5000));
+    }
+
+    @Test
+    void keepsZeroTotalConsistentAcrossOrderReceiptAndReportingEvent() {
+        UUID tenant = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        editDraftOrder.setDiscount(tenant, ACTOR, order, product, new BigDecimal("25000.00"));
+        BigDecimal zero = new BigDecimal("0.00");
+        var filters = new FindOrder.Filters(null, null, null, null, 0, 20);
+        assertEquals(zero, findOrder.list(tenant, ACTOR, false, filters).items().getFirst().totalAmount());
+
+        UUID reservation = reserve(tenant, order);
+        UUID paymentId = UUID.randomUUID();
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(), eq(zero), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+        cashCheckout.execute(tenant, ACTOR, order, "zero-total");
+        cashCheckout.execute(tenant, ACTOR, order, "zero-total");
+
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(), eq(zero), eq("VND"));
+        var receipt = findOrder.receipt(tenant, ACTOR, false, order).orElseThrow();
+        assertEquals(paymentId, receipt.paymentId());
+        assertEquals(zero, receipt.totalAmount());
+        assertEquals(new BigDecimal("25000.00"), receipt.discountAmount());
+        assertEquals(zero, receipt.items().getFirst().totalAmount());
+        assertEquals(1, completionEvents(tenant, order));
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("""
+                SELECT (payload ->> 'total_amount')::numeric = 0
+                  AND (payload -> 'items' -> 0 ->> 'line_total_amount')::numeric = 0
+                FROM outbox_events WHERE tenant_id = ? AND aggregate_id = ? AND event_type = 'OrderCompleted'
+                """, Boolean.class, tenant, order));
     }
 
     @Test
