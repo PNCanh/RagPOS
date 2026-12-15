@@ -13,6 +13,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -21,12 +27,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
 import com.ragpos.order_service.application.command.CompleteCashOrder;
@@ -50,6 +60,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "SALES_TEST_JDBC_URL", matches = ".+")
@@ -83,8 +95,14 @@ class DraftOrderIntegrationTests {
     @MockitoBean
     private ManageOrderLifecycle.Payment payment;
 
+    @MockitoBean
+    private AuthProfileClient auth;
+
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private WebApplicationContext web;
 
     @DynamicPropertySource
     static void configureDatabase(DynamicPropertyRegistry registry) throws IOException {
@@ -233,14 +251,23 @@ class DraftOrderIntegrationTests {
     }
 
     @Test
-    void rejectsAmountsRequiringRoundingWithoutWritingAnItem() {
+    void roundsEachLineHalfUpBeforeSummingTheOrder() {
         UUID tenant = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
+        UUID otherProductId = UUID.randomUUID();
         UUID orderId = createDraftOrder.execute(tenant, ACTOR, "rounding").orderId();
         when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("2.03")));
-        assertThrows(EditDraftOrder.InvalidItem.class,
-                () -> editDraftOrder.add(tenant, ACTOR, orderId, productId, new BigDecimal("0.125")));
-        assertTrue(findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow().items().isEmpty());
+        when(catalog.findActive(tenant, otherProductId)).thenReturn(Optional.of(product("2.01")));
+        editDraftOrder.add(tenant, ACTOR, orderId, productId, new BigDecimal("0.122"));
+        editDraftOrder.add(tenant, ACTOR, orderId, otherProductId, new BigDecimal("0.500"));
+        var order = findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow();
+        assertEquals(List.of(new BigDecimal("0.25"), new BigDecimal("1.01")),
+                order.items().stream().map(FindOrder.Item::grossAmount).sorted().toList());
+        assertEquals(new BigDecimal("1.26"), order.totalAmount());
+
+        editDraftOrder.changeQuantity(tenant, ACTOR, orderId, productId, new BigDecimal("0.500"));
+        order = findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow();
+        assertEquals(new BigDecimal("2.03"), order.totalAmount());
     }
 
     private static Product product(String price) {
@@ -298,6 +325,8 @@ class DraftOrderIntegrationTests {
         assertThrows(ManageOrderLifecycle.Unavailable.class, () -> lifecycle.confirm(tenant, ACTOR, order));
         assertEquals("DRAFT", orderStatus(tenant, order));
         assertThrows(EditDraftOrder.Conflict.class, () -> editDraftOrder.remove(tenant, ACTOR, order, productId));
+        assertThrows(EditDraftOrder.Conflict.class,
+                () -> editDraftOrder.setDiscount(tenant, ACTOR, order, productId, BigDecimal.ONE));
         assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Cancel"));
         UUID attempt = jdbc.queryForObject("""
                 SELECT operation_id FROM operation_requests WHERE tenant_id = ?
@@ -465,6 +494,262 @@ class DraftOrderIntegrationTests {
         when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenReturn(Optional.of(reservation));
         lifecycle.confirm(tenant, ACTOR, order);
         return reservation;
+    }
+
+    @Test
+    void demonstratesCashSaleThroughHttpApiWithSafeStockRetry() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID reservation = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        String authorization = "Bearer sales-demo";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create", "sales.order.read.own"), false, false));
+        when(auth.authenticate("Bearer other-tenant")).thenReturn(new AuthProfileClient.Profile(
+                UUID.randomUUID(), UUID.randomUUID(), Set.of("sales.order.read.all"), false, false));
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("12500")));
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        String orderPath = mvc.perform(post("/api/orders").header("Authorization", authorization)
+                        .header("Idempotency-Key", "demo-create"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        UUID orderId = UUID.fromString(orderPath.substring(orderPath.lastIndexOf('/') + 1));
+        mvc.perform(post(orderPath + "/items").header("Authorization", authorization)
+                        .contentType("application/json").content("""
+                                {"productId":"%s","quantity":1}
+                                """.formatted(productId)))
+                .andExpect(status().isNoContent());
+        mvc.perform(patch(orderPath + "/items/{productId}", productId).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"quantity\":2}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.totalAmount").value(25000))
+                .andExpect(jsonPath("$.items[0].unitPrice").value(12500));
+
+        when(inventory.reserve(eq(tenant), eq(orderId), any(),
+                eq(List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))))))
+                .thenReturn(Optional.of(reservation));
+        mvc.perform(post(orderPath + "/confirm").header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
+
+        when(payment.collectCash(eq(tenant), eq(orderId), eq(reservation), any(),
+                eq(new BigDecimal("25000.00")), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
+        when(inventory.issue(eq(tenant), eq(orderId), eq(reservation), any()))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Stock outcome unknown")).thenReturn(UUID.randomUUID());
+        var cash = post(orderPath + "/payments/cash").header("Authorization", authorization)
+                .header("Idempotency-Key", "demo-cash");
+        mvc.perform(cash).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(orderPath).header("Authorization", authorization))
+                .andExpect(jsonPath("$.status").value("PAID_PENDING_STOCK"));
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", authorization))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(cash).andExpect(status().isNoContent());
+        mvc.perform(cash).andExpect(status().isNoContent());
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(paymentId.toString()))
+                .andExpect(jsonPath("$.totalAmount").value(25000))
+                .andExpect(jsonPath("$.items[0].quantity").value(2));
+        mvc.perform(get(orderPath + "/receipt").header("Authorization", "Bearer other-tenant"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(orderPath + "/history").header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[5].action").value("COMPLETE_ORDER"));
+        verify(payment).collectCash(eq(tenant), eq(orderId), eq(reservation), any(),
+                eq(new BigDecimal("25000.00")), eq("VND"));
+        assertEquals(1, completionEvents(tenant, orderId));
+    }
+
+    @Test
+    void managesDiscountOnlyWithPermissionOnDraftsInTheSameTenant() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID manager = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        String authorization = "Bearer discount-manager";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(manager, tenant,
+                Set.of("sales.discount.manage"), false, false));
+        allowOrderList("Bearer cashier", tenant, "sales.order.create");
+        allowOrderList("Bearer other-tenant", UUID.randomUUID(), "sales.discount.manage");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+        String endpoint = "/api/orders/{orderId}/items/{productId}/discount";
+
+        mvc.perform(put(endpoint, order, product).header("Authorization", "Bearer cashier")
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(endpoint, order, product).header("Authorization", "Bearer other-tenant")
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(endpoint, order, UUID.randomUUID()).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isNotFound());
+        for (String amount : List.of("null", "-1", "1.001", "25000.01", "1e100")) {
+            mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                            .contentType("application/json").content("{\"amount\":" + amount + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        for (String amount : List.of("25000", "25000.000", "0")) {
+            mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                            .contentType("application/json").content("{\"amount\":" + amount + "}"))
+                    .andExpect(status().isNoContent());
+            assertEquals(new BigDecimal(amount).setScale(2),
+                    findOrder.execute(tenant, ACTOR, false, order).orElseThrow().discountAmount());
+        }
+        assertEquals(List.of("0.00 -> 25000.00", "25000.00 -> 0.00"), jdbc.queryForList("""
+                SELECT concat(details ->> 'previous_discount_amount', ' -> ', details ->> 'discount_amount')
+                FROM order_history
+                WHERE order_id = ? AND actor_user_id = ? AND action = 'SET_ITEM_DISCOUNT'
+                ORDER BY (details ->> 'discount_amount')::numeric DESC
+                """, String.class, order, manager));
+        assertEquals(new BigDecimal("25000.00"),
+                findOrder.execute(tenant, ACTOR, false, order).orElseThrow().totalAmount());
+
+        reserve(tenant, order);
+        mvc.perform(put(endpoint, order, product).header("Authorization", authorization)
+                        .contentType("application/json").content("{\"amount\":5000}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void exposesSavedDiscountAndCollectsOnlyTheServerCalculatedNetTotal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        String authorization = "Bearer discounted-order";
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create", "sales.order.read.own", "sales.discount.manage"), false, false));
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(put("/api/orders/{orderId}/items/{productId}/discount", order, product)
+                        .header("Authorization", authorization).contentType("application/json")
+                        .content("{\"amount\":5000}"))
+                .andExpect(status().isNoContent());
+        editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("3"));
+        assertThrows(EditDraftOrder.Conflict.class,
+                () -> editDraftOrder.changeQuantity(tenant, ACTOR, order, product, new BigDecimal("0.1")));
+
+        mvc.perform(get("/api/orders/{orderId}", order).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossAmount").value(37500))
+                .andExpect(jsonPath("$.discountAmount").value(5000))
+                .andExpect(jsonPath("$.totalAmount").value(32500))
+                .andExpect(jsonPath("$.items[0].grossAmount").value(37500))
+                .andExpect(jsonPath("$.items[0].discountAmount").value(5000))
+                .andExpect(jsonPath("$.items[0].totalAmount").value(32500));
+
+        UUID reservation = reserve(tenant, order);
+        when(payment.collectCash(eq(tenant), eq(order), eq(reservation), any(),
+                eq(new BigDecimal("32500.00")), eq("VND")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+        mvc.perform(post("/api/orders/{orderId}/payments/cash", order).header("Authorization", authorization)
+                        .header("Idempotency-Key", "discounted-cash").contentType("application/json")
+                        .content("{\"totalAmount\":1}"))
+                .andExpect(status().isNoContent());
+        verify(payment).collectCash(eq(tenant), eq(order), eq(reservation), any(),
+                eq(new BigDecimal("32500.00")), eq("VND"));
+        mvc.perform(get("/api/orders/{orderId}/receipt", order).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossAmount").value(37500))
+                .andExpect(jsonPath("$.discountAmount").value(5000))
+                .andExpect(jsonPath("$.totalAmount").value(32500))
+                .andExpect(jsonPath("$.items[0].discountAmount").value(5000));
+    }
+
+    @Test
+    void listsOrdersByTenantAndReadPermission() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID colleague = UUID.randomUUID();
+        UUID olderOwnOrder = listOrder(tenant, ACTOR, "POS-OWN", "DRAFT", "2026-12-13T09:00:00Z");
+        UUID newerColleagueOrder = listOrder(tenant, colleague, "POS-TEAM", "DRAFT", "2026-12-13T10:00:00Z");
+        UUID otherTenant = UUID.randomUUID();
+        listOrder(otherTenant, ACTOR, "POS-OUTSIDE", "DRAFT", "2026-12-13T11:00:00Z");
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        allowOrderList("Bearer all", tenant, "sales.order.read.all");
+        allowOrderList("Bearer create", tenant, "sales.order.create");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("tenantId", otherTenant.toString()).param("createdBy", colleague.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(olderOwnOrder.toString()))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer all"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].orderId").value(newerColleagueOrder.toString()))
+                .andExpect(jsonPath("$.items[1].orderId").value(olderOwnOrder.toString()));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer create"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void combinesOrderNumberStatusAndDateFilters() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID expected = listOrder(tenant, ACTOR, "POS-100", "AWAITING_PAYMENT", "2026-12-13T09:00:00Z");
+        listOrder(tenant, ACTOR, "POS-101", "AWAITING_PAYMENT", "2026-12-13T10:00:00Z");
+        listOrder(tenant, ACTOR, "POS-102", "AWAITING_PAYMENT", "2026-12-13T08:59:59Z");
+        listOrder(tenant, ACTOR, "POS-103", "DRAFT", "2026-12-13T09:30:00Z");
+        listOrder(tenant, ACTOR, "POS-200", "AWAITING_PAYMENT", "2026-12-13T09:30:00Z");
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("orderNumber", "pos-10").param("status", "AWAITING_PAYMENT")
+                        .param("createdFrom", "2026-12-13T16:00:00+07:00")
+                        .param("createdTo", "2026-12-13T10:00:00Z"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(expected.toString()));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("orderNumber", "POS-%"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    void paginatesTiedTimestampsAndRejectsInvalidFilters() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String sameTime = "2026-12-13T09:00:00Z";
+        String firstId = listOrder(tenant, ACTOR, "POS-1", "DRAFT", sameTime).toString();
+        String secondId = listOrder(tenant, ACTOR, "POS-2", "DRAFT", sameTime).toString();
+        List<String> sortedIds = Stream.of(firstId, secondId).sorted(Comparator.reverseOrder()).toList();
+        allowOrderList("Bearer own", tenant, "sales.order.read.own");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.items[0].orderId").value(sortedIds.getFirst()))
+                .andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(sortedIds.getLast()))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "2").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("size", "101"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("page", "-1"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own").param("status", "UNKNOWN"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/orders").header("Authorization", "Bearer own")
+                        .param("createdFrom", sameTime).param("createdTo", sameTime))
+                .andExpect(status().isBadRequest());
+    }
+
+    private UUID listOrder(UUID tenant, UUID actor, String orderNumber, String status, String createdAt) {
+        UUID order = createDraftOrder.execute(tenant, actor, orderNumber).orderId();
+        jdbc.update("UPDATE orders SET order_number = ?, status = ?, created_at = ? WHERE order_id = ?",
+                orderNumber, status, OffsetDateTime.parse(createdAt), order);
+        return order;
+    }
+
+    private void allowOrderList(String authorization, UUID tenant, String permission) {
+        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(
+                ACTOR, tenant, Set.of(permission), false, false));
     }
 
     private int completionEvents(UUID tenant, UUID order) {
