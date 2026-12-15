@@ -144,7 +144,8 @@ public class SubmitCountResult {
 					"SESSION_EXPIRED", "Phiên kiểm kê đã hết hạn, không thể gửi kết quả.");
 		}
 		CountSubmissionResult res = ((SubmitOutcome.Submitted) outcome).result();
-		if (res.newlySubmitted() && res.sourceIncidentId() != null && res.countId() != null) {
+		if ("COMPLETED".equals(res.sessionStatus()) && res.sourceIncidentId() != null && res.countId() != null) {
+			// D9-03: Never gate recovery on newlySubmitted=true; idempotent hook ensures replay heals missed links.
 			returnIncidents.attachCompletedCount(cmd.tenantId(), res.sourceIncidentId(), res.countId());
 		}
 		return res;

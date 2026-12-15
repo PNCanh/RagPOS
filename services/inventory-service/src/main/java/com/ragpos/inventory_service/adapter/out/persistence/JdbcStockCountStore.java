@@ -1,5 +1,6 @@
 package com.ragpos.inventory_service.adapter.out.persistence;
 
+import com.ragpos.inventory_service.application.port.out.ReturnIncidentLinkPort;
 import com.ragpos.inventory_service.application.port.out.StockCountStore;
 import com.ragpos.inventory_service.domain.model.AdjustmentStatus;
 import com.ragpos.inventory_service.domain.model.CountSessionStatus;
@@ -41,14 +42,21 @@ public class JdbcStockCountStore implements StockCountStore {
 	private final OperationRequestSupport operations;
 	private final ObjectMapper objectMapper;
 	private final Clock clock;
+	private final ReturnIncidentLinkPort returnIncidents;
 
 	@Autowired
 	public JdbcStockCountStore(
 			JdbcClient jdbc,
 			OperationRequestSupport operations,
 			ObjectMapper objectMapper,
-			ObjectProvider<Clock> clockProvider) {
-		this(jdbc, operations, objectMapper, clockProvider.getIfAvailable(Clock::systemUTC));
+			ObjectProvider<Clock> clockProvider,
+			ObjectProvider<ReturnIncidentLinkPort> returnIncidentsProvider) {
+		this(
+				jdbc,
+				operations,
+				objectMapper,
+				clockProvider.getIfAvailable(Clock::systemUTC),
+				returnIncidentsProvider.getIfAvailable(FailClosedReturnIncidentLinkPort::new));
 	}
 
 	public JdbcStockCountStore(
@@ -56,10 +64,20 @@ public class JdbcStockCountStore implements StockCountStore {
 			OperationRequestSupport operations,
 			ObjectMapper objectMapper,
 			Clock clock) {
+		this(jdbc, operations, objectMapper, clock, new FailClosedReturnIncidentLinkPort());
+	}
+
+	public JdbcStockCountStore(
+			JdbcClient jdbc,
+			OperationRequestSupport operations,
+			ObjectMapper objectMapper,
+			Clock clock,
+			ReturnIncidentLinkPort returnIncidents) {
 		this.jdbc = jdbc;
 		this.operations = operations;
 		this.objectMapper = objectMapper;
 		this.clock = clock;
+		this.returnIncidents = returnIncidents;
 	}
 
 	@Override
@@ -653,6 +671,12 @@ public class JdbcStockCountStore implements StockCountStore {
 					.query(UUID.class)
 					.single();
 			adjustmentStatus = AdjustmentStatus.PENDING.name();
+		}
+
+		if (row.sourceIncidentId() != null) {
+			// D9-03: Attach atomically inside the same TX when ReturnIncidentLinkPort uses local DB (Plan 07),
+			// failing closed and rolling back count/session/operation if unverified or conflicting.
+			returnIncidents.attachCompletedCount(cmd.tenantId(), row.sourceIncidentId(), insertedCount.countId());
 		}
 
 		CountSubmissionResult freshResult = new CountSubmissionResult(

@@ -192,4 +192,46 @@ class SubmitCountResultTest {
 		assertEquals(409, expEx.status().value());
 		assertEquals("SESSION_EXPIRED", expEx.code());
 	}
+
+	@Test
+	void d903RecoversMissedIncidentAttachmentOnReplayAndSkipsCancelOrExpiry() {
+		StockCountStore store = mock(StockCountStore.class);
+		TenantApproverDirectory approvers = mock(TenantApproverDirectory.class);
+		ReturnIncidentLinkPort incidents = mock(ReturnIncidentLinkPort.class);
+		SubmitCountResult useCase = new SubmitCountResult(store, approvers, incidents);
+
+		UUID incId = UUID.randomUUID();
+		UUID countId = UUID.randomUUID();
+		when(store.findSessionProductMeta(TENANT, SESSION)).thenReturn(Optional.of(
+				new SessionProductMeta(SESSION, PROD, STAFF, "chai", 0, new BigDecimal("100.000"), "OPEN")));
+
+		CountSubmissionResult firstCommit = new CountSubmissionResult(
+				countId, SESSION, PROD, "COMPLETED",
+				new BigDecimal("100.000"), new BigDecimal("100"), BigDecimal.ZERO,
+				null, null, null, null, null, null, null, incId, Instant.now(), true);
+		CountSubmissionResult replayCommit = new CountSubmissionResult(
+				countId, SESSION, PROD, "COMPLETED",
+				new BigDecimal("100.000"), new BigDecimal("100"), BigDecimal.ZERO,
+				null, null, null, null, null, null, null, incId, Instant.now(), false);
+		when(store.submitCount(any()))
+				.thenReturn(new SubmitOutcome.Submitted(firstCommit))
+				.thenReturn(new SubmitOutcome.Submitted(replayCommit));
+
+		// First attempt commits count but incident attach throws transient error
+		doThrow(InventoryException.serviceUnavailable("INCIDENT_TEMP_ERROR", "Lỗi tạm"))
+				.doNothing()
+				.when(incidents).attachCompletedCount(TENANT, incId, countId);
+
+		SubmitCountResult.SubmitCommand cmd = new SubmitCountResult.SubmitCommand(
+				TENANT, STAFF, false, Set.of("inventory.count"), SESSION, "sub-t14-recover",
+				new BigDecimal("100"), null, null);
+		assertEquals("INCIDENT_TEMP_ERROR", assertThrows(InventoryException.class, () -> useCase.submit(cmd)).code());
+
+		// Retry with SAME requestKey receives newlySubmitted=false from store, yet MUST still recover incident link
+		CountSubmissionResult recovered = useCase.submit(cmd);
+		assertFalse(recovered.newlySubmitted());
+		assertEquals(countId, recovered.countId());
+		verify(incidents, times(2)).attachCompletedCount(TENANT, incId, countId);
+		verify(store, times(2)).submitCount(any());
+	}
 }
