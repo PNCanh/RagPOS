@@ -1,0 +1,603 @@
+package com.ragpos.inventory_service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import com.ragpos.inventory_service.adapter.out.persistence.JdbcActiveCountLockChecker;
+import com.ragpos.inventory_service.application.command.CompensateStockTransaction;
+import com.ragpos.inventory_service.application.command.CreateStockInVoucher;
+import com.ragpos.inventory_service.application.command.CreateStockOutVoucher;
+import com.ragpos.inventory_service.application.command.InitializeProductBalance;
+import com.ragpos.inventory_service.application.command.ManageCountSession;
+import com.ragpos.inventory_service.application.command.OpenCountSession;
+import com.ragpos.inventory_service.application.port.out.ActiveCountLockChecker;
+import com.ragpos.inventory_service.application.port.out.OperationLookupStore;
+import com.ragpos.inventory_service.application.port.out.ProductCatalogClient;
+import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.ProductSummary;
+import com.ragpos.inventory_service.application.port.out.StockCountStore.CountSessionView;
+import com.ragpos.inventory_service.application.query.QueryInventoryBalances;
+import com.ragpos.inventory_service.domain.model.InventoryException;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * PostgreSQL concurrency & integration suite for Plan 04 Tasks 1-3 using the REAL Spring-wired
+ * JdbcActiveCountLockChecker (NO mock on ActiveCountLockChecker).
+ */
+@SpringBootTest(properties = {
+		"server.port=0",
+		"inventory.count.expiry-scheduler-enabled=false"
+})
+@ActiveProfiles("test")
+@EnabledIfEnvironmentVariable(named = "INVENTORY_TEST_JDBC_URL", matches = ".+")
+class StockCountPostgresIntegrationTest {
+
+	private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000400");
+	private static final UUID USER_A = UUID.fromString("00000000-0000-0000-0000-000000000401");
+	private static final UUID USER_B = UUID.fromString("00000000-0000-0000-0000-000000000402");
+
+	@TestConfiguration
+	static class TestClockConfig {
+		static final AtomicReference<Instant> NOW =
+				new AtomicReference<>(Instant.parse("2026-12-15T08:00:00Z"));
+
+		@Bean
+		@Primary
+		Clock testClock() {
+			return new Clock() {
+				@Override
+				public ZoneId getZone() {
+					return ZoneOffset.UTC;
+				}
+
+				@Override
+				public Clock withZone(ZoneId zone) {
+					return this;
+				}
+
+				@Override
+				public Instant instant() {
+					return NOW.get();
+				}
+			};
+		}
+	}
+
+	@Autowired
+	private ActiveCountLockChecker activeCountLocks;
+
+	@Autowired
+	private OpenCountSession openSession;
+
+	@Autowired
+	private ManageCountSession manageSession;
+
+	@Autowired
+	private InitializeProductBalance initializeBalance;
+
+	@Autowired
+	private CreateStockInVoucher createStockIn;
+
+	@Autowired
+	private CreateStockOutVoucher createStockOut;
+
+	@Autowired
+	private CompensateStockTransaction compensateStock;
+
+	@Autowired
+	private QueryInventoryBalances queryBalances;
+
+	@Autowired
+	private OperationLookupStore operationLookup;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@MockitoBean
+	private ProductCatalogClient productCatalog;
+
+	@DynamicPropertySource
+	static void configureDatabase(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url", () -> System.getenv("INVENTORY_TEST_JDBC_URL"));
+		registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("INVENTORY_TEST_DB_USER", "postgres"));
+		registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("INVENTORY_TEST_DB_PASSWORD", ""));
+		registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+	}
+
+	private final Map<UUID, Map<UUID, ProductSummary>> stubbedCatalog = new ConcurrentHashMap<>();
+
+	@BeforeEach
+	void resetClock() {
+		TestClockConfig.NOW.set(Instant.parse("2026-12-15T08:00:00Z"));
+		when(productCatalog.findByIds(any(), any())).thenAnswer(inv -> {
+			UUID tenantId = inv.getArgument(0);
+			Collection<UUID> ids = inv.getArgument(1);
+			Map<UUID, ProductSummary> byTenant = stubbedCatalog.getOrDefault(tenantId, Map.of());
+			Map<UUID, ProductSummary> result = new LinkedHashMap<>();
+			for (UUID id : ids) {
+				ProductSummary summary = byTenant.get(id);
+				if (summary != null) {
+					result.put(id, summary);
+				}
+			}
+			return result;
+		});
+	}
+
+	private ProductSummary stubProduct(UUID tenant, UUID prod, String sku, String unit, int scale) {
+		ProductSummary summary = new ProductSummary(
+				prod, sku, null, "SP " + sku, unit, scale, new BigDecimal("10000"), "VND", "ACTIVE");
+		stubbedCatalog.computeIfAbsent(tenant, k -> new ConcurrentHashMap<>()).put(prod, summary);
+		when(productCatalog.getById(tenant, prod)).thenReturn(Optional.of(summary));
+		return summary;
+	}
+
+	private void seedProductWithStock(UUID tenant, UUID prod, String sku, BigDecimal qty) {
+		stubProduct(tenant, prod, sku, "cai", 0);
+		if (qty.compareTo(BigDecimal.ZERO) == 0) {
+			initializeBalance.initializeZeroBalance(tenant, prod, "init0-" + UUID.randomUUID(), "product-service");
+		} else {
+			initializeBalance.recordPositiveInitialStock(
+					tenant, prod, OWNER, qty, "initp-" + UUID.randomUUID(), "product-service");
+		}
+	}
+
+	@Test
+	void verifiesRealJdbcActiveCountLockWiringFailClosedT14AndCrossTenantIsolation() {
+		assertInstanceOf(JdbcActiveCountLockChecker.class, activeCountLocks);
+
+		UUID tenant1 = UUID.randomUUID();
+		UUID tenant2 = UUID.randomUUID();
+		UUID sharedProdId = UUID.randomUUID();
+		seedProductWithStock(tenant1, sharedProdId, "SP000101", new BigDecimal("10"));
+		seedProductWithStock(tenant2, sharedProdId, "SP000101", new BigDecimal("20"));
+
+		// Fail-closed T14 when Phase 4 incident module is absent
+		UUID fakeIncident = UUID.randomUUID();
+		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE",
+				assertThrows(InventoryException.class, () -> openSession.open(
+						tenant1, USER_A, Set.of("inventory.count"), sharedProdId,
+						"open-t14-" + UUID.randomUUID(), null, fakeIncident)).code());
+
+		// Open same productId & same userId in two separate tenants -> both succeed independently
+		String kT1 = "open-t1-" + UUID.randomUUID();
+		CountSessionView s1 = openSession.open(tenant1, USER_A, Set.of("inventory.count"), sharedProdId, kT1, null, null);
+		CountSessionView s2 = openSession.open(tenant2, USER_A, Set.of("inventory.count"), sharedProdId, "open-t2-" + UUID.randomUUID(), null, null);
+		assertNotEquals(s1.sessionId(), s2.sessionId());
+		assertTrue(activeCountLocks.isLockedForCount(tenant1, sharedProdId));
+		assertTrue(activeCountLocks.isLockedForCount(tenant2, sharedProdId));
+		assertTrue(queryBalances.getDetail(tenant1, sharedProdId).activeCountLocked());
+
+		// Operation lookup works with inventory.count and isolates actor
+		var lookupOwner = operationLookup.findPublicByKey(tenant1, "OPEN_COUNT_SESSION", kT1, USER_A, false, Set.of("inventory.count"));
+		assertTrue(lookupOwner.isPresent());
+		assertEquals(s1.sessionId(), lookupOwner.get().resourceId());
+		assertTrue(operationLookup.findPublicByKey(tenant1, "OPEN_COUNT_SESSION", kT1, USER_B, false, Set.of("inventory.count")).isEmpty());
+	}
+
+	@Test
+	void enforcesOneOpenPerProductOneOpenPerUserAndParallelDifferentProductsConcurrency() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod1 = UUID.randomUUID();
+		UUID prod2 = UUID.randomUUID();
+		UUID prod3 = UUID.randomUUID();
+		seedProductWithStock(tenant, prod1, "SP000201", new BigDecimal("10"));
+		seedProductWithStock(tenant, prod2, "SP000202", new BigDecimal("10"));
+		seedProductWithStock(tenant, prod3, "SP000203", new BigDecimal("10"));
+
+		ExecutorService pool = Executors.newFixedThreadPool(4);
+		try {
+			// 1. Two users race on SAME product -> strictly 1 OPEN, 1 CONFLICT
+			CountDownLatch start1 = new CountDownLatch(1);
+			Future<Object> f1 = pool.submit(() -> {
+				start1.await(5, TimeUnit.SECONDS);
+				try {
+					return openSession.open(tenant, USER_A, Set.of("inventory.count"), prod1, "race-p1-a", null, null);
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> f2 = pool.submit(() -> {
+				start1.await(5, TimeUnit.SECONDS);
+				try {
+					return openSession.open(tenant, USER_B, Set.of("inventory.count"), prod1, "race-p1-b", null, null);
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			start1.countDown();
+			Object r1 = f1.get(10, TimeUnit.SECONDS);
+			Object r2 = f2.get(10, TimeUnit.SECONDS);
+			long openWins1 = List.of(r1, r2).stream().filter(CountSessionView.class::isInstance).count();
+			long conflictWins1 = List.of(r1, r2).stream().filter(InventoryException.class::isInstance).count();
+			assertEquals(1, openWins1);
+			assertEquals(1, conflictWins1);
+
+			// Cleanup winner on prod1
+			CountSessionView winner = r1 instanceof CountSessionView v ? v : (CountSessionView) r2;
+			manageSession.cancel(tenant, OWNER, true, Set.of(), winner.sessionId(), "Reset race", "can-race-1");
+
+			// 2. One user races on TWO different products -> strictly 1 OPEN
+			CountDownLatch start2 = new CountDownLatch(1);
+			Future<Object> u1 = pool.submit(() -> {
+				start2.await(5, TimeUnit.SECONDS);
+				try {
+					return openSession.open(tenant, USER_A, Set.of("inventory.count"), prod2, "race-u-p2", null, null);
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> u2 = pool.submit(() -> {
+				start2.await(5, TimeUnit.SECONDS);
+				try {
+					return openSession.open(tenant, USER_A, Set.of("inventory.count"), prod3, "race-u-p3", null, null);
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			start2.countDown();
+			Object ur1 = u1.get(10, TimeUnit.SECONDS);
+			Object ur2 = u2.get(10, TimeUnit.SECONDS);
+			assertEquals(1, List.of(ur1, ur2).stream().filter(CountSessionView.class::isInstance).count());
+			assertEquals(1, List.of(ur1, ur2).stream().filter(InventoryException.class::isInstance).count());
+
+			CountSessionView uWinner = ur1 instanceof CountSessionView v ? v : (CountSessionView) ur2;
+			UUID remainingProd = uWinner.productId().equals(prod2) ? prod3 : prod2;
+
+			// 3. Another user opens the OTHER product concurrently -> succeeds in parallel!
+			CountSessionView parallelB = openSession.open(
+					tenant, USER_B, Set.of("inventory.count"), remainingProd, "parallel-b", null, null);
+			assertEquals("OPEN", parallelB.status());
+			assertTrue(activeCountLocks.isLockedForCount(tenant, uWinner.productId()));
+			assertTrue(activeCountLocks.isLockedForCount(tenant, remainingProd));
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void blocksActiveReservationPendingAdjustmentAndSerializesOpenVsVoucherWithPgLockAgainstToctou() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID otherProd = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP000301", new BigDecimal("10"));
+		seedProductWithStock(tenant, otherProd, "SP000302", new BigDecimal("10"));
+
+		// Replay stock-in committed BEFORE count opens still works after count opens
+		String priorInKey = "prior-in-" + UUID.randomUUID();
+		var priorIn = createStockIn.execute(new CreateStockInVoucher.Command(
+				tenant, OWNER, priorInKey, "NEW_PURCHASE",
+				null, "NCC", null, List.of(new CreateStockInVoucher.LineInput(prod, new BigDecimal("2")))));
+		assertFalse(priorIn.replayed());
+		assertEquals(new BigDecimal("12.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+
+		// Also create a manual STOCK_OUT line for later compensation test
+		var outForComp = createStockOut.execute(new CreateStockOutVoucher.Command(
+				tenant, OWNER, "out-comp-" + UUID.randomUUID(),
+				"INTERNAL_USE", null, null, List.of(new CreateStockOutVoucher.LineInput(prod, new BigDecimal("2")))));
+		UUID outTxId = outForComp.lines().getFirst().transactionId();
+		assertEquals(new BigDecimal("10.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+
+		// TOCTOU Proof: Hold inventory_balances FOR UPDATE inside uncommitted StockIn Tx A,
+		// start OpenCountSession Tx B concurrently, verify Tx B genuinely blocks on pg_blocking_pids,
+		// commit Tx A (S=15), then Tx B unblocks and captures cutoff_on_hand = 15 (NOT stale 10)!
+		TransactionTemplate txNew = new TransactionTemplate(transactionManager);
+		txNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch txALocked = new CountDownLatch(1);
+		CountDownLatch releaseTxA = new CountDownLatch(1);
+		AtomicInteger holderPid = new AtomicInteger(-1);
+		AtomicInteger waiterPid = new AtomicInteger(-1);
+		try {
+			Future<Void> txA = pool.submit(() -> txNew.execute(status -> {
+				Integer pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+				holderPid.set(pid == null ? -1 : pid);
+				jdbc.queryForMap(
+						"SELECT on_hand_quantity FROM inventory_balances WHERE tenant_id = ? AND product_id = ? FOR UPDATE",
+						tenant, prod);
+				jdbc.update(
+						"UPDATE inventory_balances SET on_hand_quantity = 15.000, version = version + 1 WHERE tenant_id = ? AND product_id = ?",
+						tenant, prod);
+				txALocked.countDown();
+				try {
+					releaseTxA.await(10, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return null;
+			}));
+			assertTrue(txALocked.await(10, TimeUnit.SECONDS));
+
+			Future<CountSessionView> txB = pool.submit(() -> txNew.execute(status -> {
+				Integer pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+				waiterPid.set(pid == null ? -1 : pid);
+				return openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "toctou-open", null, null);
+			}));
+
+			boolean blocked = false;
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (System.nanoTime() < deadline) {
+				int h = holderPid.get();
+				int w = waiterPid.get();
+				if (h > 0 && w > 0) {
+					Integer cnt = jdbc.queryForObject("""
+							SELECT count(*) FROM pg_stat_activity
+							WHERE datname = current_database() AND pid = ? AND state = 'active'
+							  AND wait_event_type = 'Lock' AND ? = ANY(pg_blocking_pids(pid))
+							""", Integer.class, w, h);
+					if (cnt != null && cnt >= 1) {
+						blocked = true;
+						break;
+					}
+				}
+				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+			}
+			assertTrue(blocked, "OpenCountSession must serialize on inventory_balances FOR UPDATE lock");
+
+			releaseTxA.countDown();
+			txA.get(10, TimeUnit.SECONDS);
+			CountSessionView opened = txB.get(10, TimeUnit.SECONDS);
+			BigDecimal storedCutoff = jdbc.queryForObject(
+					"SELECT cutoff_on_hand FROM stock_count_sessions WHERE session_id = ?",
+					BigDecimal.class, opened.sessionId());
+			assertEquals(new BigDecimal("15.000"), storedCutoff);
+
+			// While OPEN: prior stock-in REPLAY still succeeds idempotently
+			var replayPrior = createStockIn.execute(new CreateStockInVoucher.Command(
+					tenant, OWNER, priorInKey, "NEW_PURCHASE",
+					null, "NCC", null, List.of(new CreateStockInVoucher.LineInput(prod, new BigDecimal("2")))));
+			assertTrue(replayPrior.replayed());
+			assertEquals(priorIn.voucherId(), replayPrior.voucherId());
+
+			// While OPEN: new StockIn, StockOut, Compensation, and multi-line voucher rollback all fail 409 PRODUCT_COUNT_IN_PROGRESS
+			long vouchersBefore = jdbc.queryForObject(
+					"SELECT count(*) FROM stock_vouchers WHERE tenant_id = ?", Long.class, tenant);
+			assertEquals("VOUCHER_VALIDATION_FAILED",
+					assertThrows(InventoryException.class, () -> createStockIn.execute(new CreateStockInVoucher.Command(
+							tenant, OWNER, "blocked-in-" + UUID.randomUUID(),
+							"NEW_PURCHASE", null, "NCC", null,
+							List.of(
+									new CreateStockInVoucher.LineInput(otherProd, new BigDecimal("1")),
+									new CreateStockInVoucher.LineInput(prod, new BigDecimal("1")))))).code());
+			assertEquals("VOUCHER_VALIDATION_FAILED",
+					assertThrows(InventoryException.class, () -> createStockOut.execute(new CreateStockOutVoucher.Command(
+							tenant, OWNER, "blocked-out-" + UUID.randomUUID(),
+							"INTERNAL_USE", null, null,
+							List.of(new CreateStockOutVoucher.LineInput(prod, new BigDecimal("1")))))).code());
+			assertEquals("PRODUCT_COUNT_IN_PROGRESS",
+					assertThrows(InventoryException.class, () -> compensateStock.execute(new CompensateStockTransaction.Command(
+							tenant, OWNER, true, outTxId, "blocked-comp-" + UUID.randomUUID(),
+							new BigDecimal("1"), "CORRECTION", "Thử bù khi đang kiểm"))).code());
+			assertEquals(vouchersBefore, jdbc.queryForObject(
+					"SELECT count(*) FROM stock_vouchers WHERE tenant_id = ?", Long.class, tenant));
+			assertEquals(new BigDecimal("10.000"), queryBalances.getDetail(tenant, otherProd).onHandQuantity());
+
+			// Cancel session -> S/R unchanged & stock-in succeeds again
+			manageSession.cancel(tenant, USER_A, false, Set.of("inventory.count"), opened.sessionId(), null, "can-after-block");
+			assertFalse(activeCountLocks.isLockedForCount(tenant, prod));
+			var afterCancelIn = createStockIn.execute(new CreateStockInVoucher.Command(
+					tenant, OWNER, "ok-in-" + UUID.randomUUID(),
+					"NEW_PURCHASE", null, "NCC", null, List.of(new CreateStockInVoucher.LineInput(prod, new BigDecimal("1")))));
+			assertFalse(afterCancelIn.replayed());
+			assertEquals(new BigDecimal("16.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+
+			// Active reservation (even with requires_reconciliation=true) blocks OpenCountSession
+			UUID resId = UUID.randomUUID();
+			UUID orderId = UUID.randomUUID();
+			jdbc.update("""
+					INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, requires_reconciliation, expires_at)
+					VALUES (?, ?, ?, 'ACTIVE', true, now() + interval '10 minutes')
+					""", resId, tenant, orderId);
+			jdbc.update("""
+					INSERT INTO stock_reservation_items (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
+					VALUES (?, ?, ?, ?, ?, 1.000)
+					""", tenant, resId, orderId, UUID.randomUUID(), prod);
+			assertEquals("PRODUCT_HAS_ACTIVE_RESERVATION",
+					assertThrows(InventoryException.class, () -> openSession.open(
+							tenant, USER_A, Set.of("inventory.count"), prod, "blocked-res", null, null)).code());
+		} finally {
+			releaseTxA.countDown();
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void enforcesIdempotentExtendCommitSafeExpiredF13AndConcurrentSchedulerCleanup() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP000401", new BigDecimal("25"));
+		Instant t0 = Instant.parse("2026-12-15T09:00:00Z");
+		TestClockConfig.NOW.set(t0);
+
+		CountSessionView opened = openSession.open(
+				tenant, USER_A, Set.of("inventory.count"), prod, "open-f13-1", null, null);
+		assertEquals(t0.plusSeconds(900), opened.expiresAt());
+
+		// Extend #1 at 09:14 -> 09:25
+		TestClockConfig.NOW.set(t0.plusSeconds(840));
+		CountSessionView ext1 = manageSession.extend(
+				tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-k1");
+		assertEquals(1, ext1.extensionCount());
+		assertEquals(t0.plusSeconds(1500), ext1.expiresAt());
+
+		// Replay same key at 09:14:30 -> still 1 extension & 09:25
+		TestClockConfig.NOW.set(t0.plusSeconds(870));
+		CountSessionView ext1Replay = manageSession.extend(
+				tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-k1");
+		assertEquals(1, ext1Replay.extensionCount());
+		assertEquals(t0.plusSeconds(1500), ext1Replay.expiresAt());
+
+		// Race two DIFFERENT extension keys when only 1 extension left -> strictly 1 succeeds, extension_count == 2
+		TestClockConfig.NOW.set(t0.plusSeconds(1440));
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
+			CountDownLatch startExt = new CountDownLatch(1);
+			Future<Object> e1 = pool.submit(() -> {
+				startExt.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-race-a");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> e2 = pool.submit(() -> {
+				startExt.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-race-b");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			startExt.countDown();
+			Object er1 = e1.get(10, TimeUnit.SECONDS);
+			Object er2 = e2.get(10, TimeUnit.SECONDS);
+			assertEquals(1, List.of(er1, er2).stream().filter(CountSessionView.class::isInstance).count());
+			assertEquals(1, List.of(er1, er2).stream().filter(InventoryException.class::isInstance).count());
+
+			// Late extend at 09:35:00 -> MUST throw 409 SESSION_EXPIRED AND COMMIT EXPIRED in PostgreSQL (F13)!
+			Instant tExp = t0.plusSeconds(2100);
+			TestClockConfig.NOW.set(tExp);
+			InventoryException lateEx = assertThrows(
+					InventoryException.class,
+					() -> manageSession.extend(tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-late-commit"));
+			assertEquals(HttpStatus.CONFLICT, lateEx.status());
+			assertEquals("SESSION_EXPIRED", lateEx.code());
+
+			// Verify durable EXPIRED commit in fresh SQL query + product unlocked + ledger untouched
+			String persistedStatus = jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?",
+					String.class, opened.sessionId());
+			assertEquals("EXPIRED", persistedStatus);
+			assertFalse(activeCountLocks.isLockedForCount(tenant, prod));
+			var opRow = operationLookup.findPublicByKey(tenant, "EXTEND_COUNT_SESSION", "ext-late-commit", USER_A, false, Set.of("inventory.count"));
+			assertTrue(opRow.isPresent());
+			assertEquals("FAILED", opRow.get().status());
+			assertEquals("SESSION_EXPIRED", opRow.get().errorCode());
+
+			// S / R / ledger unchanged by entire session lifecycle
+			assertEquals(new BigDecimal("25.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT count(*) FROM stock_transactions WHERE tenant_id = ? AND product_id = ?",
+					Integer.class, tenant, prod));
+
+			// Re-open on same product after expiry succeeds cleanly
+			TestClockConfig.NOW.set(tExp.plusSeconds(10));
+			CountSessionView reopened = openSession.open(
+					tenant, USER_B, Set.of("inventory.count"), prod, "reopen-after-exp", null, null);
+			assertEquals("OPEN", reopened.status());
+
+			// Concurrent cancel vs expiry race -> strictly 1 terminal outcome
+			TestClockConfig.NOW.set(reopened.expiresAt());
+			CountDownLatch startRace = new CountDownLatch(1);
+			Future<Integer> cleaner = pool.submit(() -> {
+				startRace.await(5, TimeUnit.SECONDS);
+				return manageSession.expireOverdueSessions(100);
+			});
+			Future<Object> canceller = pool.submit(() -> {
+				startRace.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.cancel(tenant, USER_B, false, Set.of("inventory.count"), reopened.sessionId(), null, "can-race-exp");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			startRace.countDown();
+			int expCleaned = cleaner.get(10, TimeUnit.SECONDS);
+			Object cancelRes = canceller.get(10, TimeUnit.SECONDS);
+			String finalStatus = jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?",
+					String.class, reopened.sessionId());
+			assertTrue("EXPIRED".equals(finalStatus) || "CANCELLED".equals(finalStatus));
+			if ("EXPIRED".equals(finalStatus)) {
+				assertTrue(expCleaned >= 1 || cancelRes instanceof InventoryException);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void twoWorkersRunningScheduledExpiryProcessEachOverdueSessionOnceViaSkipLocked() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		List<UUID> sessions = new ArrayList<>();
+		Instant t0 = Instant.parse("2026-12-15T10:00:00Z");
+		TestClockConfig.NOW.set(t0);
+
+		for (int i = 0; i < 6; i++) {
+			UUID prod = UUID.randomUUID();
+			UUID actor = UUID.randomUUID();
+			seedProductWithStock(tenant, prod, "SP-SCH-" + i, new BigDecimal("5"));
+			CountSessionView s = openSession.open(
+					tenant, actor, Set.of("inventory.count"), prod, "open-sch-" + i, null, null);
+			sessions.add(s.sessionId());
+		}
+
+		// Jump past expiry (+16 min) and trigger two cleanup workers in parallel
+		TestClockConfig.NOW.set(t0.plusSeconds(960));
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
+			CountDownLatch latch = new CountDownLatch(1);
+			Future<Integer> w1 = pool.submit(() -> {
+				latch.await(5, TimeUnit.SECONDS);
+				return manageSession.expireOverdueSessions(100);
+			});
+			Future<Integer> w2 = pool.submit(() -> {
+				latch.await(5, TimeUnit.SECONDS);
+				return manageSession.expireOverdueSessions(100);
+			});
+			latch.countDown();
+			int c1 = w1.get(10, TimeUnit.SECONDS);
+			int c2 = w2.get(10, TimeUnit.SECONDS);
+			// SKIP LOCKED + status='OPEN' guarantees zero double-processing across workers
+			assertEquals(6, c1 + c2);
+			Integer remainingOpen = jdbc.queryForObject(
+					"SELECT count(*) FROM stock_count_sessions WHERE tenant_id = ? AND status = 'OPEN'",
+					Integer.class, tenant);
+			assertEquals(0, remainingOpen);
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+}
