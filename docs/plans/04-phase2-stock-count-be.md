@@ -1,7 +1,7 @@
 # Phase 2 · Stock Count & Adjustment (Backend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Đang triển khai Đợt 9 (Task 1–3 đã hoàn thành & kiểm chứng PG17; đang triển khai Task 4–6; `XN-DB-04` đã chốt Phương án A `FAIL_ON_SHARED` mặc định).
+> **Trạng thái:** Đợt 10 — Task 1–6 đã hoàn thành & kiểm chứng nội bộ trên PostgreSQL 17.10 (đã xử lý `D8-01`–`D8-06` và `D9-01`–`D9-06`; `XN-DB-04` chốt Phương án A `FAIL_ON_SHARED` mặc định). Phần tích hợp runtime thật với Auth (`XN-AUTH-05`), Order POS (`XN-ORDER-05`) và Return (`T14` Plan 07) đang chờ các phân hệ tương ứng.
 
 **Goal:** Triển khai đầy đủ vòng đời phiên kiểm kê (`FR-INV04`), xử lý chênh lệch (`FR-INV05`), lịch sử kiểm kê phân quyền, hook liên kết sự cố trả hàng `T14` và API trạng thái kiểm kê cho POS trong `services/inventory-service`, phủ toàn bộ 25 quyết định nghiệp vụ kiểm kê (13/12/2026).
 
@@ -19,7 +19,8 @@
 - Duyệt chỉ cho `OWNER` có `inventory.adjust.approve` và `decided_by <> requested_by`; cộng `Δ` vào **`S` hiện tại** (không ghi đè thành `actual_quantity`); nếu `S + Δ < R` thì báo `409` và giữ nguyên `PENDING` (`SC15`, `SC18`).
 - Ba trạng thái cuối của yêu cầu điều chỉnh là `APPROVED`, `REJECTED`, `WITHDRAWN` — không thể đảo quyết định; rút và duyệt/từ chối đồng thời chỉ một thao tác thắng (`SC04`, `SC13`, `SC18`).
 - `PENDING` không tự hết hạn; đánh dấu quá hạn chờ chỉ khi **vượt quá đúng 3 ngày** (`elapsed > 72 giờ`, không đánh dấu tại đúng `3 ngày 0 giây`) (`SC12`).
-- Nhân viên kho chỉ xem phiên và yêu cầu điều chỉnh **của chính mình** trên mọi API (list, filter, chi tiết theo ID, và truy vết từ `stock_transactions` hoặc sự cố `T14`) (`SC16`, `SC17`, `SC25`).
+- Nhân viên kho chỉ xem phiên và yêu cầu điều chỉnh **của chính mình** trên mọi API (list, filter, chi tiết theo ID, **liên kết `recountOfAdjustmentId` D9-01**, và truy vết từ `stock_transactions` hoặc sự cố `T14`) (`SC16`, `SC17`, `SC25`).
+- **Thứ tự khóa & Operation Lookup thực tế (`D8-02`, `D9-01`, `D9-02`):** Mọi giao dịch kiểm kê/điều chỉnh tuân thủ thứ tự khóa `inventory_balances -> stock_adjustment_requests -> stock_counts / stock_count_sessions` (`FOR UPDATE`) và chỉ đánh giá `clock.instant()` sau khi đã nắm đủ lock. Tra cứu `GET /api/inventory/operations/{operationType}/{requestKey}` ánh xạ đích danh theo loại: `OPEN`/`EXTEND`/`CANCEL_COUNT_SESSION` → `sessionId`; `SUBMIT_COUNT` → `countId`; `APPROVE`/`REJECT`/`WITHDRAW_ADJUSTMENT` → `adjustmentId` (hàng `SUCCEEDED` thiếu `resourceId` trả `NEEDS_RECONCILIATION`).
 
 ## Review Focus
 
@@ -27,11 +28,11 @@
 2. **Retry gia hạn sau timeout không tiêu lượt thứ hai (`F14`, `SC02`, `SC07`):** Mở `09:00` (hạn `09:15`), gia hạn lần 1 (`09:14` → `09:25`, key `extend:{id}:step:1`), retry cùng khóa vẫn trả `extensionCount = 1` và `expiresAt = 09:25`; gia hạn lần 2 (`09:24` → `09:35`, key `extend:{id}:step:2`); lần 3 bị chặn `409 MAX_EXTENSIONS_REACHED`; gửi lúc `09:35:00` bị từ chối `409 SESSION_EXPIRED` (test ở Task 3).
 3. **Chủ hộ duy nhất đếm lệch (`SC05`):** Chủ hộ đếm lệch `Δ ≠ 0` và tenant không có Chủ hộ khác đủ quyền `inventory.adjust.approve` → lưu `stock_counts`, kết thúc phiên `COMPLETED` mở khóa ngay, **không** tạo `stock_adjustment_requests`, trả `approvalBlockedReason = "NO_OTHER_OWNER_APPROVER"` (test ở Task 4).
 4. **Rút và Duyệt/Từ chối đồng thời + Kiểm kê lại khớp vẫn giữ liên kết cũ (`SC04`, `SC13`):** Khóa `stock_adjustment_requests FOR UPDATE` để rút và duyệt đồng thời chỉ ghi đúng 1 trạng thái cuối; nếu rút thắng và đếm lại ra `Δ = 0` → `stock_counts.recount_of_adjustment_id` vẫn lưu tham chiếu bản cũ dù không tạo yêu cầu mới (test ở Task 4, Task 5 & Task 6).
-5. **Liên kết sự cố `T14` với kiểm kê & cách ly phạm vi lịch sử (`F12`, `SC16`, `SC17`, `SC25`):** Mở phiên kèm `sourceIncidentId` → nếu phiên `CANCELLED`/`EXPIRED` thì chưa gắn kết quả cho sự cố (cho mở phiên khác), nếu `COMPLETED` (kể cả `Δ = 0`) thì gắn `linked_count_id` qua `ReturnIncidentLinkPort`; khi `APPROVED` chỉ cập nhật `S`, không đụng hạn mức trả; nhân viên Bình không xem được chi tiết phiên của An dù thấy `ADJUSTMENT` trong sổ S (test ở Task 2, Task 4 & Task 6).
+5. **Liên kết sự cố `T14` có thể phục hồi & cách ly phạm vi lịch sử (`F12`, `SC16`, `SC17`, `SC25`, `D9-03`):** Mở phiên kèm `sourceIncidentId` → nếu phiên `CANCELLED`/`EXPIRED` thì chưa gắn kết quả cho sự cố (cho mở phiên khác); khi `COMPLETED` (kể cả `Δ = 0`), `JdbcStockCountStore.submitCount` gọi `ReturnIncidentLinkPort.attachCompletedCount` atomic trong transaction (rollback sạch nếu fail) và `SubmitCountResult` tiếp tục gọi lại hook idempotent cho cả replay (`newlySubmitted = false`) để phục hồi nếu hook chạy ngoài transaction bị ngắt giữa chừng. Khi `APPROVED` chỉ cập nhật `S`, không đụng hạn mức trả; nhân viên Bình không xem được chi tiết phiên hoặc liên kết recount từ yêu cầu của An (`D9-01`).
 
 ## Điểm chưa chốt cần xác nhận trước khi thực thi
 
-- `[CẦN CHỐT - XN-AUTH-05]` Cách Inventory kiểm tra “tenant có Chủ hộ khác sở hữu `inventory.adjust.approve` hay không” (`SC05`). Plan định nghĩa port `TenantApproverDirectory.hasAnotherOwnerApprover(UUID tenantId, UUID excludeUserId)` và đề xuất nhóm Auth bổ sung endpoint nội bộ `GET /internal/auth/tenants/{tenantId}/has-other-approver?permission=inventory.adjust.approve&excludeUserId=...` (bảo vệ bằng xác thực service `XN-AUTH-03`).
+- `[CHỜ TÍCH HỢP AUTH - XN-AUTH-05]` Cách Inventory kiểm tra “tenant có Chủ hộ khác sở hữu `inventory.adjust.approve` hay không” (`SC05`). Thực tế đã triển khai port `TenantApproverDirectory.checkOtherOwnerApprover(UUID tenantId, UUID excludeUserId)` và `HttpTenantApproverDirectory` gọi `GET /internal/auth/tenants/{tenantId}/has-other-approver?permission=inventory.adjust.approve&excludeUserId=...` (ngoài transaction, suy biến an toàn về `APPROVER_VERIFICATION_UNAVAILABLE` khi Auth chưa cài đặt endpoint này).
 - `[ĐÃ CHỐT - XN-DB-04 (Phương án A)]` Migration `infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql` **mặc định `FAIL_ON_SHARED`** (chặn an toàn khi phát hiện `count_session_id` dùng chung trước khi thay đổi dữ liệu và từ chối mọi mode không hợp lệ ngoài `FAIL_ON_SHARED`/`REMAP`). Chỉ cho phép `REMAP` (sinh `session_id` riêng + bảo toàn `legacy_count_session_id` + gắn FK ghép 3 cột `(tenant_id, product_id, count_session_id)`) khi người vận hành cấu hình tường minh `SET ragpos.migration_004_legacy_mode = 'REMAP';` trước khi chạy migration. Verification script: `infra/postgres/checks/verify_inventory_004.psql`.
 - `[CẦN CHỐT - XN-ORDER-05]` Hình thức POS đọc trạng thái "Đang kiểm kê" + `expiresAt` và cảnh báo lệch âm `hasPendingNegativeAdjustment` (Plan cung cấp sẵn endpoint internal `POST /internal/inventory/products/count-status` chỉ cấp cho `order-service`).
 
@@ -48,7 +49,7 @@
   - Create: `domain/model/DiscrepancyReason.java` (`DAMAGED`, `LOST`, `UNRECORDED_SALE`, `WRONG_RECORD`, `UNKNOWN`, `OTHER`)
   - Create: `domain/service/StockCountPolicy.java`
 - **Application (`com.ragpos.inventory_service.application.*`):**
-  - Create: `application/port/out/StockCountStore.java`, `AdjustmentStore.java`, `TenantApproverDirectory.java`, `ReturnIncidentLinkPort.java`
+  - Create: `application/port/out/StockCountStore.java`, `StockCountQueryStore.java`, `AdjustmentStore.java`, `TenantApproverDirectory.java`, `ReturnIncidentLinkPort.java`
   - Create: `application/command/OpenCountSession.java` (`SC01`, `SC04`, `SC10`, `SC11`, `SC22`, `F12`)
   - Create: `application/command/ManageCountSession.java` (extend `SC02`/`SC07`/`F13`/`F14`, cancel `SC03`, expire batch)
   - Create: `application/command/SubmitCountResult.java` (`SC05`, `SC08`, `SC09`, `SC19`, `SC20`, `SC24`, `F12`, `F13`)
@@ -57,8 +58,8 @@
 - **Adapters (`com.ragpos.inventory_service.adapter.*`):**
   - Create: `adapter/out/client/HttpTenantApproverDirectory.java`
   - Create: `adapter/out/persistence/JdbcActiveCountLockChecker.java` (`@Primary` thay `NoOpActiveCountLockChecker`)
-  - Create: `adapter/out/persistence/NoOpReturnIncidentLinkPort.java` (override bởi `@Primary` ở Plan 07)
-  - Create: `adapter/out/persistence/JdbcStockCountStore.java`, `JdbcAdjustmentStore.java`
+  - Create: `adapter/out/persistence/FailClosedReturnIncidentLinkPort.java` (fail-closed mặc định ở GĐ 2; override bởi adapter Plan 07)
+  - Create: `adapter/out/persistence/JdbcStockCountStore.java`, `JdbcStockCountQueryStore.java`, `JdbcAdjustmentStore.java`
   - Create: `adapter/in/scheduler/CountSessionExpiryScheduler.java` (`@Scheduled(fixedDelayString = "${inventory.count.expiry-poll-ms:30000}")`)
   - Create: `adapter/in/web/StockCountController.java`, `StockAdjustmentController.java`
   - Modify: `adapter/in/web/InternalInventoryController.java` (thêm `POST /internal/inventory/products/count-status` chỉ cấp cho `order-service`)
@@ -270,7 +271,7 @@ Expected: FAIL.
 Run: `bash ./mvnw -B test -Dtest=SubmitCountResultTest`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** (`feat(inventory): implement blind count preview, commit-safe late submit, and incident linkage`)
+- [x] **Step 5: Commit** (`feat(inventory): implement blind count preview and result submission` — `7ee33ff`)
 
 ---
 
@@ -310,7 +311,7 @@ Expected: FAIL.
 Run: `bash ./mvnw -B test -Dtest=ProcessAdjustmentRequestTest`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** (`feat(inventory): implement adjustment approve, reject, and withdraw`)
+- [x] **Step 5: Commit** (`feat(inventory): implement adjustment approval rejection and withdrawal` — `87973bf`)
 
 ---
 
@@ -362,13 +363,13 @@ Run: `bash ./mvnw -B verify` (từ `services/inventory-service`)
 Expected: `BUILD SUCCESS`, toàn bộ unit tests và `MockMvc` tests xanh (bao gồm hồi quy Plan 02).
 Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_004.psql`.
 
-- [ ] **Step 5: Commit** (`feat(inventory): expose stock count/adjustment APIs, RBAC history, POS count-status, and Postgres tests`)
+- [x] **Step 5: Commit** (`feat(inventory): expose count history adjustment and POS status APIs` — `89184de`)
 
 ---
 
 ## Acceptance Criteria & Verification
 
-- [x] Toàn bộ `FR-INV04`, `FR-INV05` và 25 quyết định kiểm kê (`SC01–SC25`) đều có test tự động tương ứng.
-- [x] `F13` (commit `EXPIRED` không bị rollback khi trả `409`), `F14` (retry gia hạn không tiêu lượt) và `F12` (hook liên kết `sourceIncidentId`) được kiểm chứng đầy đủ.
-- [ ] Kiểm chứng DB tách 4 bước (`F20`) với `verify_inventory_004.psql` (đã verify) và `smoke_inventory.psql` (chưa chạy).
+- [x] Toàn bộ `FR-INV04`, `FR-INV05` và các quy tắc BE thuộc `SC01–SC25` đã được cài đặt & kiểm chứng nội bộ (*Verified internally* bằng unit/MockMvc + PostgreSQL 17.10; các phần liên service *Pending external integration* gồm Auth `XN-AUTH-05`, Order `XN-ORDER-05`, Return `T14` Plan 07, và UI ở Plan 05).
+- [x] `F13` (commit `EXPIRED` không bị rollback khi trả `409`), `F14` (retry gia hạn không tiêu lượt) và `F12` (hook liên kết `sourceIncidentId` + phục hồi `D9-03`) được kiểm chứng đầy đủ.
+- [x] Kiểm chứng DB tách 4 bước (`F20`): `smoke_inventory.psql` pass 11 assertions trên baseline (trước 004), `verify_inventory_002/003/004.psql` và kiểm thử legacy `FAIL_ON_SHARED` / `REMAP` pass trên PG 17.10 cô lập.
 - [x] `bash ./mvnw -B verify` xanh tại `services/inventory-service`.
