@@ -133,6 +133,15 @@ class HttpInventoryProvisionClientTest {
 					exchange.getResponseBody().write(ok);
 					return;
 				}
+				if (body.contains("key-count-lock")) {
+					byte[] err = """
+							{"code":"PRODUCT_COUNT_IN_PROGRESS","rejectionClass":"DEFINITIVE_BUSINESS_REJECTION","message":"Đang kiểm kê"}
+							""".getBytes(StandardCharsets.UTF_8);
+					exchange.getResponseHeaders().set("Content-Type", "application/json");
+					exchange.sendResponseHeaders(409, err.length);
+					exchange.getResponseBody().write(err);
+					return;
+				}
 				byte[] ok = """
 						{"tenantId":"%s","productId":"%s","operationType":"INITIAL_STOCK","status":"SUCCEEDED","voucherId":"%s"}
 						""".formatted(tenantId, productId, voucherId).getBytes(StandardCharsets.UTF_8);
@@ -250,5 +259,10 @@ class HttpInventoryProvisionClientTest {
 				client.lookupOperation(tenantId, InitialStockIntentType.POSITIVE_INITIAL_STOCK, "key-leaky-fail"));
 		assertTrue(!leakyFail.message().contains("PSQLException"));
 		assertTrue(!leakyFail.message().contains("line 42"));
+
+		// D8-01: 409 PRODUCT_COUNT_IN_PROGRESS MUST map to TransientFailure (never DefinitiveFailure)
+		var countLockOutcome = assertInstanceOf(ProvisionOutcome.TransientFailure.class,
+				client.recordPositiveInitialStock(tenantId, productId, actorId, new BigDecimal("5"), "key-count-lock"));
+		assertEquals("PRODUCT_COUNT_IN_PROGRESS", countLockOutcome.errorCode());
 	}
 }

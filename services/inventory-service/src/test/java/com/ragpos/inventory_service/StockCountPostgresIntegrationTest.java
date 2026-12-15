@@ -23,6 +23,7 @@ import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.Pr
 import com.ragpos.inventory_service.application.port.out.StockCountStore.CountSessionView;
 import com.ragpos.inventory_service.application.query.QueryInventoryBalances;
 import com.ragpos.inventory_service.domain.model.InventoryException;
+import com.ragpos.inventory_service.domain.model.RejectionClass;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -600,4 +601,195 @@ class StockCountPostgresIntegrationTest {
 			pool.shutdownNow();
 		}
 	}
+
+	@Test
+	void d801BlocksPositiveInitialStockDuringOpenCountPreservesReplayAndSerializesAgainstOpen() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP-D801-A", BigDecimal.ZERO);
+
+		// 1. Open session first -> positive initial stock attempt must fail transiently without changing S or creating voucher
+		CountSessionView s1 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "open-d801-1", null, null);
+		String initKey = "init-d801-" + UUID.randomUUID();
+		InventoryException blocked = assertThrows(InventoryException.class, () -> initializeBalance.recordPositiveInitialStock(
+				tenant, prod, OWNER, new BigDecimal("8"), initKey, "product-service"));
+		assertEquals("PRODUCT_COUNT_IN_PROGRESS", blocked.code());
+		assertEquals(RejectionClass.TRANSIENT_OR_UNCERTAIN, blocked.rejectionClass());
+		assertEquals(new BigDecimal("0.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+		assertEquals(0, jdbc.queryForObject(
+				"SELECT count(*) FROM stock_transactions WHERE tenant_id = ? AND product_id = ?", Integer.class, tenant, prod));
+
+		// 2. Cancel session -> same/retried positive initial stock now succeeds cleanly
+		manageSession.cancel(tenant, OWNER, true, Set.of(), s1.sessionId(), "Hủy để nhập tồn đầu", "can-d801-1");
+		var initRes = initializeBalance.recordPositiveInitialStock(
+				tenant, prod, OWNER, new BigDecimal("8"), initKey, "product-service");
+		assertTrue(initRes.newlyRecorded());
+		assertEquals(new BigDecimal("8.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+
+		// 3. Re-open count session -> replay of ALREADY-SUCCEEDED initial stock still works idempotently without mutating balance!
+		CountSessionView s2 = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "open-d801-2", null, null);
+		var replay = initializeBalance.recordPositiveInitialStock(
+				tenant, prod, OWNER, new BigDecimal("8"), initKey, "product-service");
+		assertFalse(replay.newlyRecorded());
+		assertEquals(initRes.voucherId(), replay.voucherId());
+		assertEquals(new BigDecimal("8.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+		assertEquals(1, jdbc.queryForObject(
+				"SELECT count(*) FROM stock_transactions WHERE tenant_id = ? AND product_id = ?", Integer.class, tenant, prod));
+		manageSession.cancel(tenant, OWNER, true, Set.of(), s2.sessionId(), "Reset", "can-d801-2");
+
+		// 4. Deterministic PG lock proof: InitialStock holds balance lock -> concurrent openSession blocks until commit
+		UUID prod2 = UUID.randomUUID();
+		seedProductWithStock(tenant, prod2, "SP-D801-B", BigDecimal.ZERO);
+		TransactionTemplate txNew = new TransactionTemplate(transactionManager);
+		txNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch locked = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		AtomicInteger holderPid = new AtomicInteger(-1);
+		AtomicInteger waiterPid = new AtomicInteger(-1);
+		try {
+			Future<Void> txInitLock = pool.submit(() -> txNew.execute(status -> {
+				holderPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+				jdbc.queryForMap(
+						"SELECT on_hand_quantity FROM inventory_balances WHERE tenant_id = ? AND product_id = ? FOR UPDATE",
+						tenant, prod2);
+				jdbc.update(
+						"UPDATE inventory_balances SET on_hand_quantity = 12.000, version = version + 1 WHERE tenant_id = ? AND product_id = ?",
+						tenant, prod2);
+				locked.countDown();
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (release.getCount() > 0 && System.nanoTime() < deadline) {
+					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+				}
+				return null;
+			}));
+			assertTrue(locked.await(5, TimeUnit.SECONDS));
+
+			Future<CountSessionView> opener = pool.submit(() -> {
+				waiterPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+				return openSession.open(tenant, USER_B, Set.of("inventory.count"), prod2, "open-d801-race", null, null);
+			});
+
+			boolean blockedOnPgLock = false;
+			long blockDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (System.nanoTime() < blockDeadline) {
+				int w = waiterPid.get();
+				if (w > 0) {
+					Boolean isBlocked = jdbc.queryForObject(
+							"SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, holderPid.get(), w);
+					if (Boolean.TRUE.equals(isBlocked)) {
+						blockedOnPgLock = true;
+						break;
+					}
+				}
+				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(15));
+			}
+			assertTrue(blockedOnPgLock, "OpenCountSession must wait on inventory_balances lock");
+			release.countDown();
+			txInitLock.get(10, TimeUnit.SECONDS);
+			CountSessionView opened = opener.get(10, TimeUnit.SECONDS);
+			BigDecimal cutoff = jdbc.queryForObject(
+					"SELECT cutoff_on_hand FROM stock_count_sessions WHERE session_id = ?",
+					BigDecimal.class, opened.sessionId());
+			assertEquals(new BigDecimal("12.000"), cutoff);
+		} finally {
+			release.countDown();
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void d802PreventsStalePreLockClockRevivalWhenBalanceLockHeldAcrossExpiryAndD803ReplaysResumedExisting() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedProductWithStock(tenant, prod, "SP-D802", new BigDecimal("10"));
+
+		Instant t0 = Instant.parse("2026-12-15T12:00:00Z");
+		TestClockConfig.NOW.set(t0);
+		String openKey = "open-d802-" + UUID.randomUUID();
+		CountSessionView opened = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, openKey, null, null);
+		assertFalse(opened.resumedExisting());
+
+		// D8-03: Resume with a new key -> resumedExisting=true; replay SAME resume key -> STILL resumedExisting=true & same snapshot
+		String resumeKey = "resume-d802-" + UUID.randomUUID();
+		CountSessionView resumed = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, resumeKey, null, null);
+		assertTrue(resumed.resumedExisting());
+		assertEquals(opened.sessionId(), resumed.sessionId());
+		assertEquals(opened.expiresAt(), resumed.expiresAt());
+
+		CountSessionView replayedResume = openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, resumeKey, null, null);
+		assertTrue(replayedResume.resumedExisting(), "D8-03: Replay of resume key MUST preserve resumedExisting=true");
+		assertEquals(resumed, replayedResume);
+
+		// D8-02: Thread A holds inventory_balances FOR UPDATE BEFORE expiresAt, Thread B calls extend BEFORE expiresAt
+		// (waits on lock), clock crosses expiresAt, Thread A commits balance change (stock movement),
+		// Thread B unblocks AFTER expiresAt and MUST evaluate post-lock clock -> commit EXPIRED & throw SESSION_EXPIRED!
+		TestClockConfig.NOW.set(opened.expiresAt().minusSeconds(1));
+		TransactionTemplate txNew = new TransactionTemplate(transactionManager);
+		txNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch txALocked = new CountDownLatch(1);
+		CountDownLatch releaseTxA = new CountDownLatch(1);
+		AtomicInteger holderPid = new AtomicInteger(-1);
+		AtomicInteger waiterPid = new AtomicInteger(-1);
+		try {
+			Future<Void> stockMoveTx = pool.submit(() -> txNew.execute(status -> {
+				holderPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+				jdbc.queryForMap(
+						"SELECT on_hand_quantity FROM inventory_balances WHERE tenant_id = ? AND product_id = ? FOR UPDATE",
+						tenant, prod);
+				txALocked.countDown();
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (releaseTxA.getCount() > 0 && System.nanoTime() < deadline) {
+					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+				}
+				// Advance clock past expiry while still holding balance lock (simulates movement winning at/after expiry)
+				TestClockConfig.NOW.set(opened.expiresAt().plusSeconds(1));
+				assertFalse(activeCountLocks.isLockedForCount(tenant, prod));
+				jdbc.update(
+						"UPDATE inventory_balances SET on_hand_quantity = 20.000, version = version + 1 WHERE tenant_id = ? AND product_id = ?",
+						tenant, prod);
+				return null;
+			}));
+			assertTrue(txALocked.await(5, TimeUnit.SECONDS));
+
+			Future<Object> extender = pool.submit(() -> {
+				waiterPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+				try {
+					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), opened.sessionId(), "ext-race-" + UUID.randomUUID());
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+
+			boolean extendWaitedOnBalance = false;
+			long blockDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (System.nanoTime() < blockDeadline) {
+				int w = waiterPid.get();
+				if (w > 0) {
+					Boolean blocked = jdbc.queryForObject(
+							"SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, holderPid.get(), w);
+					if (Boolean.TRUE.equals(blocked)) {
+						extendWaitedOnBalance = true;
+						break;
+					}
+				}
+				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(15));
+			}
+			assertTrue(extendWaitedOnBalance, "Extend MUST serialize on inventory_balances lock BEFORE reading post-lock time");
+			releaseTxA.countDown();
+			stockMoveTx.get(10, TimeUnit.SECONDS);
+
+			Object extOutcome = extender.get(10, TimeUnit.SECONDS);
+			InventoryException extEx = assertInstanceOf(InventoryException.class, extOutcome);
+			assertEquals("SESSION_EXPIRED", extEx.code());
+			assertEquals("EXPIRED", jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, opened.sessionId()));
+			assertEquals(new BigDecimal("20.000"), queryBalances.getDetail(tenant, prod).onHandQuantity());
+		} finally {
+			releaseTxA.countDown();
+			pool.shutdownNow();
+		}
+	}
+
 }

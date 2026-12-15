@@ -10,12 +10,15 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -36,19 +39,32 @@ public class JdbcStockCountStore implements StockCountStore {
 	private final JdbcClient jdbc;
 	private final OperationRequestSupport operations;
 	private final ObjectMapper objectMapper;
+	private final Clock clock;
+
+	@Autowired
+	public JdbcStockCountStore(
+			JdbcClient jdbc,
+			OperationRequestSupport operations,
+			ObjectMapper objectMapper,
+			ObjectProvider<Clock> clockProvider) {
+		this(jdbc, operations, objectMapper, clockProvider.getIfAvailable(Clock::systemUTC));
+	}
 
 	public JdbcStockCountStore(
 			JdbcClient jdbc,
 			OperationRequestSupport operations,
-			ObjectMapper objectMapper) {
+			ObjectMapper objectMapper,
+			Clock clock) {
 		this.jdbc = jdbc;
 		this.operations = operations;
 		this.objectMapper = objectMapper;
+		this.clock = clock;
 	}
 
 	@Override
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public int expireOverdueForProductOrActor(UUID tenantId, UUID productId, UUID actorUserId, Instant now) {
+	public int expireOverdueForProductOrActor(UUID tenantId, UUID productId, UUID actorUserId, Instant fallbackNow) {
+		Instant now = clock.instant();
 		Timestamp nowTs = Timestamp.from(now);
 		return jdbc.sql("""
 				WITH due AS (
@@ -59,7 +75,7 @@ public class JdbcStockCountStore implements StockCountStore {
 				      AND expires_at <= :now
 				      AND (product_id = :productId OR counted_by = :actorId)
 				    ORDER BY expires_at ASC
-				    FOR UPDATE SKIP LOCKED
+				    FOR UPDATE
 				)
 				UPDATE stock_count_sessions s
 				SET status = 'EXPIRED',
@@ -79,7 +95,8 @@ public class JdbcStockCountStore implements StockCountStore {
 
 	@Override
 	@Transactional
-	public int expireOverdueSessions(Instant now, int batchSize) {
+	public int expireOverdueSessions(Instant fallbackNow, int batchSize) {
+		Instant now = clock.instant();
 		Timestamp nowTs = Timestamp.from(now);
 		return jdbc.sql("""
 				WITH due AS (
@@ -117,23 +134,14 @@ public class JdbcStockCountStore implements StockCountStore {
 
 		// Serialize with stock-in/stock-out/compensation & other openers on the same product row lock.
 		// Never fabricate a zero inventory_balances row when balance is uninitialized.
-		LockedBalance bal = jdbc.sql("""
-				SELECT on_hand_quantity, version
-				FROM inventory_balances
-				WHERE tenant_id = :tenantId AND product_id = :productId
-				FOR UPDATE
-				""")
-				.param("tenantId", cmd.tenantId())
-				.param("productId", cmd.productId())
-				.query((rs, rowNum) -> new LockedBalance(
-						rs.getBigDecimal("on_hand_quantity"),
-						rs.getLong("version")))
-				.optional()
+		LockedBalance bal = lockBalance(cmd.tenantId(), cmd.productId())
 				.orElseThrow(() -> InventoryException.conflict(
 						"BALANCE_NOT_INITIALIZED",
 						"Sản phẩm chưa được khởi tạo số dư tồn kho, không thể mở phiên kiểm kê."));
 
-		Timestamp nowTs = Timestamp.from(cmd.now());
+		// D8-02: Read clock AFTER acquiring inventory_balances FOR UPDATE lock so expiry checks match post-lock reality.
+		Instant now = clock.instant();
+		Timestamp nowTs = Timestamp.from(now);
 		jdbc.sql("""
 				UPDATE stock_count_sessions
 				SET status = 'EXPIRED',
@@ -238,7 +246,7 @@ public class JdbcStockCountStore implements StockCountStore {
 					null);
 		}
 
-		Instant openedAt = cmd.now();
+		Instant openedAt = now;
 		Instant expiresAt = StockCountPolicy.initialExpiresAt(openedAt);
 		SessionRow inserted;
 		try {
@@ -289,7 +297,7 @@ public class JdbcStockCountStore implements StockCountStore {
 			UUID sessionId,
 			String requestKey,
 			String requestHash,
-			Instant now) {
+			Instant fallbackNow) {
 		OperationRequestSupport.ClaimResult claim = operations.claimOrReplayUser(
 				tenantId, InventoryOperationType.EXTEND_COUNT_SESSION, requestKey, requestHash,
 				actorUserId, SOURCE_SERVICE, sessionId);
@@ -297,9 +305,15 @@ public class JdbcStockCountStore implements StockCountStore {
 			return new ExtendOutcome.Extended(readStored(claim.existingResultJson()));
 		}
 
+		// D8-02: Enforce universal lock order (inventory_balances -> stock_count_sessions) and evaluate now AFTER locks!
+		UUID productId = findSessionProductId(tenantId, sessionId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		lockBalance(tenantId, productId);
 		SessionRow row = lockSession(tenantId, sessionId)
 				.orElseThrow(() -> InventoryException.notFound(
 						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		Instant now = clock.instant();
 
 		if (!row.countedBy().equals(actorUserId)) {
 			throw InventoryException.forbidden(
@@ -354,7 +368,7 @@ public class JdbcStockCountStore implements StockCountStore {
 			String reason,
 			String requestKey,
 			String requestHash,
-			Instant now) {
+			Instant fallbackNow) {
 		OperationRequestSupport.ClaimResult claim = operations.claimOrReplayUser(
 				tenantId, InventoryOperationType.CANCEL_COUNT_SESSION, requestKey, requestHash,
 				actorUserId, SOURCE_SERVICE, sessionId);
@@ -362,9 +376,15 @@ public class JdbcStockCountStore implements StockCountStore {
 			return new CancelOutcome.Cancelled(readStored(claim.existingResultJson()));
 		}
 
+		// D8-02: Enforce universal lock order (inventory_balances -> stock_count_sessions) and evaluate now AFTER locks!
+		UUID productId = findSessionProductId(tenantId, sessionId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		lockBalance(tenantId, productId);
 		SessionRow row = lockSession(tenantId, sessionId)
 				.orElseThrow(() -> InventoryException.notFound(
 						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		Instant now = clock.instant();
 
 		boolean isSelf = row.countedBy().equals(actorUserId);
 		if (!isOwner && !isSelf) {
@@ -442,6 +462,33 @@ public class JdbcStockCountStore implements StockCountStore {
 				.optional();
 	}
 
+	private Optional<UUID> findSessionProductId(UUID tenantId, UUID sessionId) {
+		return jdbc.sql("""
+				SELECT product_id
+				FROM stock_count_sessions
+				WHERE tenant_id = :tenantId AND session_id = :sessionId
+				""")
+				.param("tenantId", tenantId)
+				.param("sessionId", sessionId)
+				.query(UUID.class)
+				.optional();
+	}
+
+	private Optional<LockedBalance> lockBalance(UUID tenantId, UUID productId) {
+		return jdbc.sql("""
+				SELECT on_hand_quantity, version
+				FROM inventory_balances
+				WHERE tenant_id = :tenantId AND product_id = :productId
+				FOR UPDATE
+				""")
+				.param("tenantId", tenantId)
+				.param("productId", productId)
+				.query((rs, rowNum) -> new LockedBalance(
+						rs.getBigDecimal("on_hand_quantity"),
+						rs.getLong("version")))
+				.optional();
+	}
+
 	private Optional<SessionRow> lockSession(UUID tenantId, UUID sessionId) {
 		return jdbc.sql("""
 				SELECT session_id, tenant_id, product_id, counted_by, status,
@@ -513,7 +560,7 @@ public class JdbcStockCountStore implements StockCountStore {
 		map.put("recountOfAdjustmentId", view.recountOfAdjustmentId());
 		map.put("recountOfCountId", view.recountOfCountId());
 		map.put("sourceIncidentId", view.sourceIncidentId());
-		map.put("resumedExisting", false);
+		map.put("resumedExisting", view.resumedExisting());
 		return objectMapper.writeValueAsString(map);
 	}
 
@@ -534,7 +581,7 @@ public class JdbcStockCountStore implements StockCountStore {
 				stored.recountOfAdjustmentId(),
 				stored.recountOfCountId(),
 				stored.sourceIncidentId(),
-				false);
+				Boolean.TRUE.equals(stored.resumedExisting()));
 	}
 
 	private static CountSessionView toView(SessionRow r, boolean resumedExisting) {
@@ -601,6 +648,7 @@ public class JdbcStockCountStore implements StockCountStore {
 			int maxExtensions,
 			UUID recountOfAdjustmentId,
 			UUID recountOfCountId,
-			UUID sourceIncidentId) {
+			UUID sourceIncidentId,
+			Boolean resumedExisting) {
 	}
 }

@@ -15,9 +15,28 @@ SELECT NOT EXISTS (
 \if :apply_migration
 
 DO $$
+DECLARE
+    legacy_mode TEXT := COALESCE(NULLIF(btrim(current_setting('ragpos.migration_004_legacy_mode', true)), ''), 'FAIL_ON_SHARED');
+    shared_groups INTEGER := 0;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '003_inventory_alerts_shared_schema') THEN
         RAISE EXCEPTION 'inventory_db: 003_inventory_alerts_shared_schema must be applied before 004_stock_count_sessions';
+    END IF;
+
+    IF legacy_mode NOT IN ('FAIL_ON_SHARED', 'REMAP') THEN
+        RAISE EXCEPTION 'XN-DB-04 preflight blocked: invalid ragpos.migration_004_legacy_mode="%". Allowed values: FAIL_ON_SHARED, REMAP', legacy_mode;
+    END IF;
+
+    SELECT COUNT(*) INTO shared_groups
+    FROM (
+        SELECT count_session_id
+        FROM stock_counts
+        GROUP BY count_session_id
+        HAVING COUNT(*) > 1
+    ) s;
+
+    IF legacy_mode = 'FAIL_ON_SHARED' AND shared_groups > 0 THEN
+        RAISE EXCEPTION 'XN-DB-04 preflight blocked (default FAIL_ON_SHARED): % shared count_session_id group(s) detected in stock_counts. Clean up shared count_session_id rows manually or rerun explicitly with -c "SET ragpos.migration_004_legacy_mode = ''REMAP''"', shared_groups;
     END IF;
 END $$;
 
@@ -50,16 +69,20 @@ CREATE TABLE IF NOT EXISTS stock_count_sessions (
     CHECK (status = 'OPEN' OR closed_at IS NOT NULL)
 );
 
--- XN-DB-04 preflight + lossless backfill for legacy stock_counts rows (V3-07)
+-- XN-DB-04 backfill for legacy stock_counts rows (validated above to fail on shared unless explicit REMAP).
 DO $$
 DECLARE
-    legacy_mode TEXT := COALESCE(NULLIF(current_setting('ragpos.migration_004_legacy_mode', true), ''), 'REMAP');
+    legacy_mode TEXT := COALESCE(NULLIF(btrim(current_setting('ragpos.migration_004_legacy_mode', true)), ''), 'FAIL_ON_SHARED');
     shared_groups INTEGER := 0;
     conflict_rows INTEGER := 0;
     rec RECORD;
     base_ts timestamptz;
     new_sid uuid;
 BEGIN
+    IF legacy_mode NOT IN ('FAIL_ON_SHARED', 'REMAP') THEN
+        RAISE EXCEPTION 'XN-DB-04 preflight blocked: invalid ragpos.migration_004_legacy_mode="%"', legacy_mode;
+    END IF;
+
     SELECT COUNT(*) INTO shared_groups
     FROM (
         SELECT count_session_id

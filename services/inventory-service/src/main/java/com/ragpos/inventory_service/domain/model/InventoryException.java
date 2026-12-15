@@ -65,6 +65,17 @@ public class InventoryException extends RuntimeException {
 		return new InventoryException(HttpStatus.CONFLICT, code, RejectionClass.DEFINITIVE_BUSINESS_REJECTION, message, null, null, null);
 	}
 
+	public static InventoryException countInProgress(String message) {
+		return new InventoryException(
+				HttpStatus.CONFLICT,
+				"PRODUCT_COUNT_IN_PROGRESS",
+				RejectionClass.TRANSIENT_OR_UNCERTAIN,
+				message,
+				null,
+				null,
+				null);
+	}
+
 	public static InventoryException initialStockAlreadyRecorded(String message, InitialStockEvidence evidence) {
 		return new InventoryException(
 				HttpStatus.CONFLICT,

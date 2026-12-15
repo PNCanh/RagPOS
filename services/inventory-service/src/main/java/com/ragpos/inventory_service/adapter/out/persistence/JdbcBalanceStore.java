@@ -1,6 +1,7 @@
 package com.ragpos.inventory_service.adapter.out.persistence;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.ragpos.inventory_service.application.port.out.ActiveCountLockChecker;
 import com.ragpos.inventory_service.application.port.out.BalanceStore;
 import com.ragpos.inventory_service.application.port.out.OutboxStore;
 import com.ragpos.inventory_service.domain.model.InventoryException;
@@ -29,16 +30,19 @@ public class JdbcBalanceStore implements BalanceStore {
 	private final JdbcClient jdbc;
 	private final OperationRequestSupport operations;
 	private final OutboxStore outboxStore;
+	private final ActiveCountLockChecker activeCountLocks;
 	private final ObjectMapper objectMapper;
 
 	public JdbcBalanceStore(
 			JdbcClient jdbc,
 			OperationRequestSupport operations,
 			OutboxStore outboxStore,
+			ActiveCountLockChecker activeCountLocks,
 			ObjectMapper objectMapper) {
 		this.jdbc = jdbc;
 		this.operations = operations;
 		this.outboxStore = outboxStore;
+		this.activeCountLocks = activeCountLocks;
 		this.objectMapper = objectMapper;
 	}
 
@@ -187,6 +191,13 @@ public class JdbcBalanceStore implements BalanceStore {
 					"Sản phẩm đã được ghi nhận tồn ban đầu trước đó.",
 					new InitialStockEvidence(
 							existingInitialVoucher.get(), tenantId, productId, "INITIAL_STOCK", true));
+		}
+
+		// D8-01: Must check active count lock AFTER locking inventory_balances FOR UPDATE
+		// and AFTER replay/already-recorded checks so replays succeed safely while active counts reject transiently.
+		if (activeCountLocks.isLockedForCount(tenantId, productId)) {
+			throw InventoryException.countInProgress(
+					"Sản phẩm đang trong phiên kiểm kê, không thể ghi nhận tồn ban đầu lúc này.");
 		}
 
 		BigDecimal afterOnHand = locked.onHand().add(quantity);

@@ -152,11 +152,22 @@ BEGIN
         RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: missing stock_adjustment_requests_decision_chk';
     END IF;
 
-    -- Zero data loss check: every stock_counts row has a parent session
+    -- Zero data loss check: every stock_counts row maps to an exact matching (tenant_id, product_id, session_id)
     SELECT COUNT(*) INTO total_counts FROM stock_counts;
     SELECT COUNT(*) INTO total_sessions FROM stock_count_sessions;
     IF total_sessions < total_counts THEN
         RAISE EXCEPTION 'inventory_db: backfill lost sessions (% < %)', total_sessions, total_counts;
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM stock_counts sc
+        LEFT JOIN stock_count_sessions s
+          ON s.tenant_id = sc.tenant_id
+         AND s.product_id = sc.product_id
+         AND s.session_id = sc.count_session_id
+        WHERE s.session_id IS NULL
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: found orphaned stock_counts without matching (tenant_id, product_id, session_id) parent';
     END IF;
 END;
 $verify$;

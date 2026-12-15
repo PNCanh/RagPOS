@@ -235,6 +235,10 @@ public class HttpInventoryProvisionClient implements InventoryProvisionClient {
 					parsed.isInitialStock());
 		}
 
+		if (status == 409 && "PRODUCT_COUNT_IN_PROGRESS".equals(code)) {
+			return new ProvisionOutcome.TransientFailure(code, safeMessage);
+		}
+
 		// D3-04: Honor explicit rejectionClass FIRST, and NEVER treat 5xx/401/403 as definitive rejection.
 		boolean eligibleDefinitiveStatus = status == 400 || status == 404 || status == 409 || status == 422;
 		if (eligibleDefinitiveStatus
@@ -294,6 +298,7 @@ public class HttpInventoryProvisionClient implements InventoryProvisionClient {
 				"Dữ liệu đơn vị hoặc số lượng không hợp lệ (" + code + ").";
 			case "PRODUCT_NOT_FOUND" -> "Không tìm thấy sản phẩm khi đối chiếu tồn kho.";
 			case "OPERATION_IN_PROGRESS" -> "Thao tác kho đang được xử lý.";
+			case "PRODUCT_COUNT_IN_PROGRESS" -> "Sản phẩm đang được kiểm kê, vui lòng thử lại sau khi kiểm kê kết thúc.";
 			case "IDEMPOTENCY_CONFLICT" -> "Xung đột khóa idempotency khi gọi Inventory Service.";
 			case "INTERNAL_AUTH_REQUIRED", "FORBIDDEN", "UNAUTHORIZED" -> "Lỗi xác thực nội bộ với Inventory Service.";
 			default -> fallback;
