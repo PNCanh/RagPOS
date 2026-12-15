@@ -1,0 +1,102 @@
+-- Verification script for inventory_db after migration 003_inventory_alerts_shared_schema.sql (D4-08, XN-DESIGN-01).
+-- Run after applying 003_inventory_alerts_shared_schema.sql:
+--   psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -f /db/checks/verify_inventory_003.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'inventory_alerts',
+        'inventory_balances',
+        'inventory_threshold_history',
+        'operation_requests',
+        'outbox_events',
+        'reservation_history',
+        'return_receipt_items',
+        'return_receipts',
+        'stock_adjustment_requests',
+        'stock_counts',
+        'stock_reservation_items',
+        'stock_reservations',
+        'stock_transactions',
+        'stock_vouchers'
+    ];
+    actual_tables TEXT[];
+    col_name TEXT;
+    t TEXT;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'inventory_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_inventory_vouchers_and_alerts') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 002_inventory_vouchers_and_alerts';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '003_inventory_alerts_shared_schema') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 003_inventory_alerts_shared_schema';
+    END IF;
+
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'inventory_db: expected 14 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    FOREACH col_name IN ARRAY ARRAY[
+        'reference_type', 'reference_id', 'title', 'payload', 'acknowledged_by', 'acknowledged_at'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'inventory_alerts' AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.inventory_alerts: missing shared alert column %', col_name;
+        END IF;
+    END LOOP;
+
+    -- Verify all 5 alert types are accepted by CHECK constraint
+    FOREACH t IN ARRAY ARRAY[
+        'DAMAGE_LOSS_STOCK_OUT',
+        'RECONCILIATION_OVERDUE',
+        'LATE_PAYMENT_AFTER_RELEASE',
+        'RETURN_DAMAGED',
+        'RETURN_DISCREPANCY'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = 'public.inventory_alerts'::regclass
+              AND contype = 'c'
+              AND conname = 'inventory_alerts_alert_type_chk'
+              AND pg_get_constraintdef(oid) LIKE '%' || t || '%'
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.inventory_alerts: missing alert type % in CHECK constraint', t;
+        END IF;
+    END LOOP;
+
+    -- Verify deduplication index and partial unacknowledged polling index
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'inventory_alerts_tenant_type_ref_uq'
+          AND ix.indisunique = true
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.inventory_alerts: missing UNIQUE index inventory_alerts_tenant_type_ref_uq';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'inventory_alerts_unack_idx'
+          AND ix.indpred IS NOT NULL
+          AND pg_get_expr(ix.indpred, ix.indrelid) ILIKE '%acknowledged_at%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.inventory_alerts: missing partial index inventory_alerts_unack_idx';
+    END IF;
+END;
+$verify$;

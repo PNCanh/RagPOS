@@ -1,0 +1,223 @@
+\set ON_ERROR_STOP on
+\connect inventory_db
+\echo 'Inventory post-004: session FK, partial unique locks, WITHDRAWN checks, concurrency-safe adjustment'
+BEGIN;
+
+CREATE FUNCTION pg_temp.assert_true(condition boolean, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF condition IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'Assertion failed: %', description;
+    END IF;
+END;
+$$;
+
+CREATE FUNCTION pg_temp.expect_error(command text, expected_sqlstate text, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE rejected boolean := false;
+BEGIN
+    BEGIN
+        EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE <> expected_sqlstate THEN
+            RAISE;
+        END IF;
+        rejected := true;
+    END;
+    IF NOT rejected THEN
+        RAISE EXCEPTION 'Expected SQLSTATE %: %', expected_sqlstate, description;
+    END IF;
+END;
+$$;
+
+DO $$
+DECLARE
+    tenant uuid := gen_random_uuid();
+    other_tenant uuid := gen_random_uuid();
+    product uuid := gen_random_uuid();
+    other_product uuid := gen_random_uuid();
+    sales_order uuid := gen_random_uuid();
+    sales_item uuid := gen_random_uuid();
+    reservation uuid := gen_random_uuid();
+    v_session_id uuid := gen_random_uuid();
+    session_open uuid := gen_random_uuid();
+    count_result uuid := gen_random_uuid();
+    adjustment uuid := gen_random_uuid();
+    adjustment_wd uuid := gen_random_uuid();
+    count_wd uuid := gen_random_uuid();
+    session_wd uuid := gen_random_uuid();
+    sale_operation uuid := gen_random_uuid();
+    adjustment_operation uuid := gen_random_uuid();
+    staff uuid := gen_random_uuid();
+    other_staff uuid := gen_random_uuid();
+    owner_user uuid := gen_random_uuid();
+    t0 timestamptz := now();
+    delta numeric(18,3);
+    current_s numeric(18,3);
+    current_r numeric(18,3);
+    assertions integer := 0;
+BEGIN
+    INSERT INTO inventory_balances
+        (tenant_id, product_id, unit_code, quantity_scale,
+         on_hand_quantity, reserved_quantity)
+    VALUES (tenant, product, 'cai', 0, 100, 10),
+           (tenant, other_product, 'cai', 0, 25, 0),
+           (other_tenant, product, 'cai', 0, 100, 0);
+
+    PERFORM pg_temp.assert_true(
+        (SELECT available_quantity = 90 AND minimum_quantity IS NULL
+           FROM inventory_balances WHERE tenant_id = tenant AND product_id = product),
+        'A is generated as S-R; minimum quantity may be unset');
+    assertions := assertions + 1;
+
+    -- Post-004 FK check: stock_counts MUST reference an existing stock_count_sessions row for same tenant/product
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_counts (count_id, tenant_id, product_id, count_session_id, counted_at, cutoff_version, system_quantity, actual_quantity, counted_by) VALUES (%L, %L, %L, %L, now(), 0, 100, 95, %L)',
+        gen_random_uuid(), tenant, product, gen_random_uuid(), staff),
+        '23503', 'stock_counts without parent stock_count_sessions rejected by stock_counts_session_fk');
+    assertions := assertions + 1;
+
+    -- Open a count session, enforce partial unique indexes for OPEN product and OPEN user locks
+    INSERT INTO stock_count_sessions
+        (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at)
+    VALUES (v_session_id, tenant, product, staff, 'OPEN', 100, 0, t0, t0 + interval '15 minutes');
+
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_count_sessions (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at) VALUES (%L, %L, %L, %L, ''OPEN'', 100, 0, %L, %L)',
+        gen_random_uuid(), tenant, product, other_staff, t0, t0 + interval '15 minutes'),
+        '23505', 'second OPEN session on same (tenant_id, product_id) rejected');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_count_sessions (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at) VALUES (%L, %L, %L, %L, ''OPEN'', 25, 0, %L, %L)',
+        gen_random_uuid(), tenant, other_product, staff, t0, t0 + interval '15 minutes'),
+        '23505', 'second OPEN session by same (tenant_id, counted_by) rejected');
+    assertions := assertions + 1;
+
+    -- Max 35 minute session window constraint
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_count_sessions (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at) VALUES (%L, %L, %L, %L, ''OPEN'', 25, 0, %L, %L)',
+        gen_random_uuid(), tenant, other_product, other_staff, t0, t0 + interval '36 minutes'),
+        '23514', 'session expiry beyond 35 minutes from opened_at rejected');
+    assertions := assertions + 1;
+
+    -- Complete session + submit count result with real reason_code
+    INSERT INTO stock_counts
+        (count_id, tenant_id, product_id, count_session_id, counted_at,
+         cutoff_version, system_quantity, actual_quantity, counted_by, reason_code, note)
+    VALUES (count_result, tenant, product, v_session_id, now(), 0, 100, 95, staff, 'DAMAGED', 'Hàng hư');
+    UPDATE stock_count_sessions
+       SET status = 'COMPLETED', closed_at = now(), updated_at = now()
+     WHERE session_id = v_session_id;
+
+    PERFORM pg_temp.assert_true(
+        (SELECT delta_quantity = -5 FROM stock_counts WHERE count_id = count_result),
+        'count delta is generated as actual 95 minus system 100');
+    assertions := assertions + 1;
+
+    -- Sale occurs after count cutoff: S=100->90 and R=10->0 together
+    INSERT INTO stock_reservations
+        (reservation_id, tenant_id, order_id, status, expires_at)
+    VALUES (reservation, tenant, sales_order, 'ACTIVE', now() + interval '10 minutes');
+    INSERT INTO stock_reservation_items
+        (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
+    VALUES (tenant, reservation, sales_order, sales_item, product, 10);
+    INSERT INTO operation_requests
+        (operation_id, tenant_id, operation_type, request_key, request_hash, status)
+    VALUES (sale_operation, tenant, 'COMMIT_STOCK', 'smoke-post004-sale', repeat('a', 64), 'PROCESSING'),
+           (adjustment_operation, tenant, 'APPROVE_ADJUSTMENT', 'smoke-post004-adj', repeat('b', 64), 'PROCESSING');
+
+    UPDATE inventory_balances
+       SET on_hand_quantity = 90, reserved_quantity = 0, version = version + 1, updated_at = now()
+     WHERE tenant_id = tenant AND product_id = product;
+    INSERT INTO stock_transactions
+        (tenant_id, product_id, movement_type, quantity_delta,
+         on_hand_before, on_hand_after, reserved_before, reserved_after,
+         order_id, order_item_id, reservation_id, operation_id, reason, occurred_at)
+    VALUES (tenant, product, 'SALE_OUT', -10, 100, 90, 10, 0,
+            sales_order, sales_item, reservation, sale_operation, 'Smoke sale', now());
+    INSERT INTO reservation_history
+        (tenant_id, reservation_id, product_id, action, quantity_delta,
+         reserved_before, reserved_after, occurred_at)
+    VALUES (tenant, reservation, product, 'COMMIT', -10, 10, 0, now());
+    UPDATE stock_reservations SET status = 'COMMITTED', committed_at = now()
+     WHERE reservation_id = reservation;
+    UPDATE operation_requests SET status = 'SUCCEEDED', result_data = '{"committed":true}'
+     WHERE operation_id = sale_operation;
+
+    -- Approve count delta -5 against current S=90 -> S=85
+    INSERT INTO stock_adjustment_requests
+        (adjustment_id, tenant_id, product_id, count_id, status, reason, requested_by)
+    VALUES (adjustment, tenant, product, count_result, 'PENDING', 'Hàng hư', staff);
+
+    SELECT delta_quantity INTO STRICT delta FROM stock_counts
+     WHERE count_id = count_result FOR UPDATE;
+    SELECT on_hand_quantity, reserved_quantity INTO STRICT current_s, current_r
+      FROM inventory_balances
+     WHERE tenant_id = tenant AND product_id = product FOR UPDATE;
+    UPDATE stock_adjustment_requests
+       SET status = 'APPROVED', decided_by = owner_user, decided_at = now()
+     WHERE adjustment_id = adjustment;
+    UPDATE inventory_balances
+       SET on_hand_quantity = current_s + delta, version = version + 1, updated_at = now()
+     WHERE tenant_id = tenant AND product_id = product;
+    INSERT INTO stock_transactions
+        (tenant_id, product_id, movement_type, quantity_delta,
+         on_hand_before, on_hand_after, reserved_before, reserved_after,
+         adjustment_id, operation_id, reason, occurred_at)
+    VALUES (tenant, product, 'ADJUSTMENT', delta, current_s, current_s + delta,
+            current_r, current_r, adjustment, adjustment_operation, 'Approved count delta', now());
+    UPDATE operation_requests SET status = 'SUCCEEDED', result_data = '{"on_hand":"85.000"}'
+     WHERE operation_id = adjustment_operation;
+
+    PERFORM pg_temp.assert_true(
+        (SELECT on_hand_quantity = 85 AND available_quantity = 85 AND version = 2
+           FROM inventory_balances WHERE tenant_id = tenant AND product_id = product),
+        'after sale to 90, apply count delta -5 to CURRENT balance to obtain 85');
+    assertions := assertions + 1;
+
+    -- WITHDRAWN check constraints (004)
+    INSERT INTO stock_count_sessions
+        (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at, closed_at)
+    VALUES (session_wd, tenant, other_product, staff, 'COMPLETED', 25, 0, t0, t0 + interval '15 minutes', t0 + interval '1 minute');
+    INSERT INTO stock_counts
+        (count_id, tenant_id, product_id, count_session_id, counted_at, cutoff_version, system_quantity, actual_quantity, counted_by, reason_code)
+    VALUES (count_wd, tenant, other_product, session_wd, now(), 0, 25, 24, staff, 'UNKNOWN');
+
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_adjustment_requests (adjustment_id, tenant_id, product_id, count_id, status, reason, requested_by, withdrawn_at, withdraw_reason) VALUES (%L, %L, %L, %L, ''WITHDRAWN'', ''UNKNOWN'', %L, now(), ''   '')',
+        gen_random_uuid(), tenant, other_product, count_wd, staff),
+        '23514', 'WITHDRAWN adjustment without meaningful withdraw_reason rejected');
+    assertions := assertions + 1;
+
+    INSERT INTO stock_adjustment_requests
+        (adjustment_id, tenant_id, product_id, count_id, status, reason, requested_by, withdrawn_at, withdraw_reason)
+    VALUES (adjustment_wd, tenant, other_product, count_wd, 'WITHDRAWN', 'UNKNOWN', staff, now(), 'Đếm nhầm kiện');
+
+    -- Reopen second session for same product/staff now that first session is CLOSED
+    INSERT INTO stock_count_sessions
+        (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at)
+    VALUES (session_open, tenant, product, staff, 'OPEN', 85, 2, t0 + interval '2 minutes', t0 + interval '17 minutes');
+
+    PERFORM pg_temp.assert_true(
+        (SELECT status = 'WITHDRAWN' FROM stock_adjustment_requests WHERE adjustment_id = adjustment_wd)
+        AND (SELECT status = 'OPEN' FROM stock_count_sessions WHERE session_id = session_open),
+        'WITHDRAWN persisted cleanly and closed session releases partial unique lock for next OPEN session');
+    assertions := assertions + 1;
+
+    -- Baseline math & isolation checks still hold post-004
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE inventory_balances SET on_hand_quantity = 0, reserved_quantity = 1 WHERE tenant_id = %L AND product_id = %L',
+        tenant, product), '23514', 'reject S < R');
+    assertions := assertions + 1;
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_transactions (tenant_id, product_id, movement_type, quantity_delta, on_hand_before, on_hand_after, reserved_before, reserved_after, operation_id, reason, occurred_at) VALUES (%L, %L, ''STOCK_OUT'', -1, 85, 85, 0, 0, %L, ''Bad math'', now())',
+        tenant, product, sale_operation), '23514', 'ledger after must equal before plus delta');
+    assertions := assertions + 1;
+
+    RAISE NOTICE 'Inventory post-004 smoke: % assertions passed; all test data rolled back.', assertions;
+END;
+$$;
+
+ROLLBACK;
+\echo 'Inventory post-004 smoke: PASS (11 assertions; no persistent test data)'

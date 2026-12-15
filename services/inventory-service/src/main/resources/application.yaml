@@ -27,6 +27,18 @@ management:
       group:
         readiness:
           include: readinessState,db
+inventory:
+  auth:
+    base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+  product:
+    base-url: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+    service-credential: ${INVENTORY_INTERNAL_SERVICE_CREDENTIAL:}
+  internal-auth:
+    # Provisional per-service credential map pending XN-AUTH-03; empty by default (fail-closed).
+    credentials: {}
+  outbox:
+    scheduler-enabled: ${INVENTORY_OUTBOX_SCHEDULER_ENABLED:true}
+    poll-delay-ms: 10000
 ---
 spring:
   config:
@@ -38,3 +50,6 @@ spring:
     password:
   flyway:
     enabled: false
+inventory:
+  outbox:
+    scheduler-enabled: false
