@@ -1,0 +1,91 @@
+package com.ragpos.inventory_service.adapter.in.web;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.ragpos.inventory_service.application.command.InitializeProductBalance;
+import com.ragpos.inventory_service.application.port.out.BalanceStore.PositiveInitResult;
+import com.ragpos.inventory_service.application.port.out.BalanceStore.ZeroBalanceResult;
+import com.ragpos.inventory_service.application.port.out.OperationLookupStore;
+import com.ragpos.inventory_service.application.port.out.OperationLookupStore.InternalOperationView;
+import com.ragpos.inventory_service.domain.model.InventoryException;
+import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Internal Inventory API protected by InternalServiceAuthInterceptor (D3-04, D3-05, Plan 02 Task 3).
+ */
+@RestController
+@RequestMapping("/internal/inventory")
+public class InternalInventoryController {
+
+	private final InitializeProductBalance initializeProductBalance;
+	private final OperationLookupStore operationLookupStore;
+
+	public InternalInventoryController(
+			InitializeProductBalance initializeProductBalance,
+			OperationLookupStore operationLookupStore) {
+		this.initializeProductBalance = initializeProductBalance;
+		this.operationLookupStore = operationLookupStore;
+	}
+
+	@PostMapping("/balances/initialize")
+	public ResponseEntity<ZeroBalanceResult> initializeZeroBalance(
+			HttpServletRequest httpRequest,
+			@RequestBody ZeroInitRequest request) {
+		if (request == null) {
+			throw InventoryException.badRequest("INVALID_REQUEST", "Thiếu nội dung yêu cầu.");
+		}
+		String caller = verifiedCaller(httpRequest);
+		return ResponseEntity.ok(initializeProductBalance.initializeZeroBalance(
+				request.tenantId(), request.productId(), request.requestKey(), caller));
+	}
+
+	@PostMapping("/initial-stock")
+	public ResponseEntity<PositiveInitResult> recordPositiveInitialStock(
+			HttpServletRequest httpRequest,
+			@RequestBody PositiveInitRequest request) {
+		if (request == null) {
+			throw InventoryException.badRequest("INVALID_REQUEST", "Thiếu nội dung yêu cầu.");
+		}
+		String caller = verifiedCaller(httpRequest);
+		return ResponseEntity.ok(initializeProductBalance.recordPositiveInitialStock(
+				request.tenantId(), request.productId(), request.actorUserId(),
+				request.quantity(), request.requestKey(), caller));
+	}
+
+	@GetMapping("/operations/{operationType}/{requestKey}")
+	public ResponseEntity<InternalOperationView> lookupInternalOperation(
+			@PathVariable String operationType,
+			@PathVariable String requestKey,
+			@RequestParam("tenantId") UUID tenantId) {
+		return ResponseEntity.ok(operationLookupStore.findInternalInitialStockOp(tenantId, operationType, requestKey));
+	}
+
+	private static String verifiedCaller(HttpServletRequest req) {
+		ServiceCallerIdentity identity = (ServiceCallerIdentity) req.getAttribute(ServiceCallerIdentity.REQUEST_ATTRIBUTE);
+		if (identity == null || identity.serviceId() == null) {
+			throw InventoryException.unauthorized("INVALID_INTERNAL_CREDENTIAL", "Thiếu danh tính dịch vụ nội bộ.");
+		}
+		return identity.serviceId();
+	}
+
+	public record ZeroInitRequest(UUID tenantId, UUID productId, String requestKey) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record PositiveInitRequest(
+			UUID tenantId,
+			UUID productId,
+			UUID actorUserId,
+			BigDecimal quantity,
+			String requestKey) {
+	}
+}
