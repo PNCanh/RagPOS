@@ -1,37 +1,42 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+const ACCESS_COOKIE = "ragpos_access_token";
+const PUBLIC_PAGES = new Set([
+  "/",
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/pin",
+  "/demo",
+]);
+
+/**
+ * Same-origin API proxy and login gate.
+ * - /api/* is rewritten to the gateway (API_BASE_URL, read per request so Docker env works with standalone output).
+ * - Workspace pages redirect to /login when the HttpOnly access cookie is absent.
+ */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  let origin: string | undefined;
 
-  if (pathname === "/api/auth" || pathname.startsWith("/api/auth/")) {
-    origin = process.env.AUTH_SERVICE_URL || "http://127.0.0.1:8081";
-  } else if (
-    pathname === "/api/products" ||
-    pathname.startsWith("/api/products/") ||
-    pathname === "/api/categories" ||
-    pathname.startsWith("/api/categories/")
-  ) {
-    origin = process.env.PRODUCT_SERVICE_URL || "http://127.0.0.1:8086";
-  } else if (pathname === "/api/inventory" || pathname.startsWith("/api/inventory/")) {
-    origin = process.env.INVENTORY_SERVICE_URL || "http://127.0.0.1:8082";
+  if (pathname.startsWith("/api/")) {
+    const base = process.env.API_BASE_URL ?? "http://localhost:8080";
+    return NextResponse.rewrite(new URL(`${pathname}${search}`, base));
   }
 
-  if (!origin) {
-    return NextResponse.next();
+  const hasSession = request.cookies.has(ACCESS_COOKIE);
+  if (!hasSession && !PUBLIC_PAGES.has(pathname)) {
+    const login = request.nextUrl.clone();
+    login.pathname = "/login";
+    login.search = `?next=${encodeURIComponent(pathname)}`;
+    return NextResponse.redirect(login);
   }
-
-  const target = new URL(`${pathname}${search}`, origin);
-  return NextResponse.rewrite(target);
+  return NextResponse.next();
 }
 
 export const config = {
   matcher: [
-    "/api/auth/:path*",
-    "/api/products",
-    "/api/products/:path*",
-    "/api/categories",
-    "/api/categories/:path*",
-    "/api/inventory/:path*",
+    "/api/:path*",
+    "/((?!_next/static|_next/image|favicon.ico|icons/|fonts/).*)",
   ],
 };

@@ -19,3 +19,19 @@ management:
       group:
         readiness:
           include: readinessState,db
+ragpos:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    jwt-issuer: ${JWT_ISSUER:ragpos-auth}
+    internal-secret: ${INTERNAL_AUTH_SECRET}
+  clients:
+    auth-url: ${AUTHENTICATION_SERVICE_URL:http://authentication-service:8081}
+    order-url: ${ORDER_SERVICE_URL:http://order-service:8083}
+    payment-url: ${PAYMENT_SERVICE_URL:http://payment-service:8088}
+  report:
+    # Pull-based reconciliation against Sales and Payment (SRS: every 5 minutes).
+    reconcile-interval-ms: ${REPORT_RECONCILE_INTERVAL_MS:300000}
+    # Re-applies inbox rows that failed or still wait for their order.
+    inbox-retry-interval-ms: ${REPORT_INBOX_RETRY_INTERVAL_MS:60000}
+    default-time-zone: Asia/Ho_Chi_Minh
+    default-currency: VND

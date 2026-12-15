@@ -41,6 +41,7 @@ DECLARE
     sales_item uuid := gen_random_uuid();
     reservation uuid := gen_random_uuid();
     count_result uuid := gen_random_uuid();
+    count_session uuid := gen_random_uuid();
     adjustment uuid := gen_random_uuid();
     sale_operation uuid := gen_random_uuid();
     adjustment_operation uuid := gen_random_uuid();
@@ -64,10 +65,14 @@ BEGIN
     assertions := assertions + 1;
 
     -- Evidence is captured at S=100; later movements must not rewrite this count.
+    -- Migration 004 requires every count to reference its stock_count_sessions row.
+    INSERT INTO stock_count_sessions
+        (session_id, tenant_id, product_id, counted_by, status, cutoff_on_hand, cutoff_version, opened_at, expires_at)
+    VALUES (count_session, tenant, product, staff, 'OPEN', 100, 0, now(), now() + interval '15 minutes');
     INSERT INTO stock_counts
         (count_id, tenant_id, product_id, count_session_id, counted_at,
          cutoff_version, system_quantity, actual_quantity, counted_by)
-    VALUES (count_result, tenant, product, gen_random_uuid(), now(), 0, 100, 95, staff);
+    VALUES (count_result, tenant, product, count_session, now(), 0, 100, 95, staff);
     PERFORM pg_temp.assert_true(
         (SELECT delta_quantity = -5 FROM stock_counts WHERE count_id=count_result),
         'count delta is generated as actual 95 minus system 100');

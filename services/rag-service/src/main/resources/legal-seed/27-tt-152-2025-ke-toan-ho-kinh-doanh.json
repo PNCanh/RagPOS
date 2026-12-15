@@ -1,0 +1,173 @@
+{
+  "document": {
+    "docNumber": "152/2025/TT-BTC",
+    "title": "Thông tư hướng dẫn kế toán cho các hộ kinh doanh, cá nhân kinh doanh",
+    "docType": "THONG_TU",
+    "field": "KE_TOAN",
+    "issuer": "Bộ Tài chính",
+    "issuedDate": "2025-12-31",
+    "effectiveDate": "2026-01-01",
+    "effectiveStatus": "CON_HIEU_LUC",
+    "sourceUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/28/final-152signed-17695739990221209521402.pdf",
+    "summary": "Chế độ kế toán hộ kinh doanh áp dụng từ 01/01/2026 (thay Thông tư 88/2021/TT-BTC): tự ghi sổ hoặc thuê kế toán, lưu trữ chứng từ điện tử hoặc giấy tối thiểu 5 năm, mẫu sổ theo phương pháp nộp thuế (Điều 4-7, có biểu mẫu, không trích ở đây). Nguồn: Công báo số 51 ngày 23/01/2026."
+  },
+  "nodes": [
+    {
+      "key": "c1",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương I",
+      "heading": "QUY ĐỊNH CHUNG",
+      "content": null
+    },
+    {
+      "key": "c3",
+      "parent": null,
+      "level": "CHUONG",
+      "label": "Chương III",
+      "heading": "TỔ CHỨC THỰC HIỆN",
+      "content": null
+    },
+    {
+      "key": "d1",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 1",
+      "heading": "Phạm vi điều chỉnh và đối tượng áp dụng",
+      "content": "Điều 1. Phạm vi điều chỉnh và đối tượng áp dụng\n1. Thông tư này hướng dẫn việc ghi sổ kế toán của các hộ kinh doanh, cá nhân kinh doanh.\n2. Đối tượng áp dụng Thông tư này là hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d1.k1",
+      "parent": "d1",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Thông tư này hướng dẫn việc ghi sổ kế toán của các hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d1.k2",
+      "parent": "d1",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Đối tượng áp dụng Thông tư này là hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d2",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 2",
+      "heading": "Tổ chức công tác kế toán",
+      "content": "Điều 2. Tổ chức công tác kế toán\nNgười đại diện hộ kinh doanh, cá nhân kinh doanh tự ghi chép sổ sách kế toán hoặc bố trí người làm kế toán hoặc thuê dịch vụ làm kế toán cho hộ kinh doanh, cá nhân kinh doanh theo quy định của pháp luật. Người đại diện hộ kinh doanh, cá nhân kinh doanh có thể bố trí cha đẻ, mẹ đẻ, cha nuôi, mẹ nuôi, vợ, chồng, con đẻ, con nuôi, anh, chị, em ruột của mình làm kế toán cho hộ kinh doanh, cá nhân kinh doanh hoặc bố trí người làm quản lý, điều hành, thủ kho, thủ quỹ, người được giao nhiệm vụ thường xuyên mua, bán tài sản kiêm nhiệm làm kế toán cho hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d3",
+      "parent": "c1",
+      "level": "DIEU",
+      "label": "Điều 3",
+      "heading": "Về sổ kế toán và lưu trữ tài liệu kế toán",
+      "content": "Điều 3. Về sổ kế toán và lưu trữ tài liệu kế toán\n1. Hộ kinh doanh, cá nhân kinh doanh được lựa chọn lưu trữ các tài liệu kế toán (hóa đơn, chứng từ kế toán, sổ kế toán,...) trên phương tiện điện tử hoặc bằng bản giấy.\n2. Thời hạn lưu trữ tài liệu kế toán của hộ kinh doanh, cá nhân kinh doanh tối thiểu là 05 năm, đối với thời hạn lưu trữ hóa đơn thì thực hiện theo quy định của pháp luật về thuế.\n3. Ngoài các sổ kế toán hướng dẫn tại Thông tư này, hộ kinh doanh, cá nhân kinh doanh có thể bổ sung thêm các sổ kế toán hoặc sửa đổi lại biểu mẫu các sổ kế toán cho phù hợp với nhu cầu của đơn vị. Sổ kế toán được mở thêm hoặc sửa đổi lại biểu mẫu vẫn phải ghi rõ tên sổ; ngày, tháng, năm lập sổ; họ tên và chữ ký, đóng dấu (nếu có) của người đại diện hộ kinh doanh, cá nhân kinh doanh.\n4. Trường hợp hộ kinh doanh, cá nhân kinh doanh sử dụng hóa đơn điện tử mà được hệ thống thông tin quản lý thuế của cơ quan thuế hỗ trợ xác định số thuế giá trị gia tăng (GTGT), thuế thu nhập cá nhân (TNCN), các loại thuế khác phải nộp (nếu có) và thông báo cho người nộp thuế thì hộ kinh doanh, cá nhân kinh doanh sử dụng các mẫu sổ kế toán hướng dẫn tại Thông tư này để theo dõi, đối chiếu với số thuế phải nộp theo thông báo của cơ quan thuế."
+    },
+    {
+      "key": "d3.k1",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Hộ kinh doanh, cá nhân kinh doanh được lựa chọn lưu trữ các tài liệu kế toán (hóa đơn, chứng từ kế toán, sổ kế toán,...) trên phương tiện điện tử hoặc bằng bản giấy."
+    },
+    {
+      "key": "d3.k2",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Thời hạn lưu trữ tài liệu kế toán của hộ kinh doanh, cá nhân kinh doanh tối thiểu là 05 năm, đối với thời hạn lưu trữ hóa đơn thì thực hiện theo quy định của pháp luật về thuế."
+    },
+    {
+      "key": "d3.k3",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Ngoài các sổ kế toán hướng dẫn tại Thông tư này, hộ kinh doanh, cá nhân kinh doanh có thể bổ sung thêm các sổ kế toán hoặc sửa đổi lại biểu mẫu các sổ kế toán cho phù hợp với nhu cầu của đơn vị. Sổ kế toán được mở thêm hoặc sửa đổi lại biểu mẫu vẫn phải ghi rõ tên sổ; ngày, tháng, năm lập sổ; họ tên và chữ ký, đóng dấu (nếu có) của người đại diện hộ kinh doanh, cá nhân kinh doanh."
+    },
+    {
+      "key": "d3.k4",
+      "parent": "d3",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Trường hợp hộ kinh doanh, cá nhân kinh doanh sử dụng hóa đơn điện tử mà được hệ thống thông tin quản lý thuế của cơ quan thuế hỗ trợ xác định số thuế giá trị gia tăng (GTGT), thuế thu nhập cá nhân (TNCN), các loại thuế khác phải nộp (nếu có) và thông báo cho người nộp thuế thì hộ kinh doanh, cá nhân kinh doanh sử dụng các mẫu sổ kế toán hướng dẫn tại Thông tư này để theo dõi, đối chiếu với số thuế phải nộp theo thông báo của cơ quan thuế."
+    },
+    {
+      "key": "d8",
+      "parent": "c3",
+      "level": "DIEU",
+      "label": "Điều 8",
+      "heading": "Hiệu lực thi hành",
+      "content": "Điều 8. Hiệu lực thi hành\n1. Thông tư này có hiệu lực thi hành kể từ ngày 01/01/2026.\n2. Thông tư số 88/2021/TT-BTC ngày 11/10/2021 của Bộ trưởng Bộ Tài chính hướng dẫn chế độ kế toán cho các hộ kinh doanh, cá nhân kinh doanh hết hiệu lực kể từ ngày Thông tư này có hiệu lực thi hành.\n3. Uỷ ban nhân dân, Sở Tài chính, Thuế các Tỉnh, Thành phố trực thuộc Trung ương có trách nhiệm triển khai hướng dẫn các hộ kinh doanh, cá nhân kinh doanh thực hiện Thông tư này.\n4. Trong quá trình thực hiện nếu có vướng mắc, đề nghị phản ánh về Bộ Tài chính để nghiên cứu giải quyết./."
+    },
+    {
+      "key": "d8.k1",
+      "parent": "d8",
+      "level": "KHOAN",
+      "label": "Khoản 1",
+      "heading": null,
+      "content": "1. Thông tư này có hiệu lực thi hành kể từ ngày 01/01/2026."
+    },
+    {
+      "key": "d8.k2",
+      "parent": "d8",
+      "level": "KHOAN",
+      "label": "Khoản 2",
+      "heading": null,
+      "content": "2. Thông tư số 88/2021/TT-BTC ngày 11/10/2021 của Bộ trưởng Bộ Tài chính hướng dẫn chế độ kế toán cho các hộ kinh doanh, cá nhân kinh doanh hết hiệu lực kể từ ngày Thông tư này có hiệu lực thi hành."
+    },
+    {
+      "key": "d8.k3",
+      "parent": "d8",
+      "level": "KHOAN",
+      "label": "Khoản 3",
+      "heading": null,
+      "content": "3. Uỷ ban nhân dân, Sở Tài chính, Thuế các Tỉnh, Thành phố trực thuộc Trung ương có trách nhiệm triển khai hướng dẫn các hộ kinh doanh, cá nhân kinh doanh thực hiện Thông tư này."
+    },
+    {
+      "key": "d8.k4",
+      "parent": "d8",
+      "level": "KHOAN",
+      "label": "Khoản 4",
+      "heading": null,
+      "content": "4. Trong quá trình thực hiện nếu có vướng mắc, đề nghị phản ánh về Bộ Tài chính để nghiên cứu giải quyết./."
+    }
+  ],
+  "relations": [
+    {
+      "fromKey": "d8",
+      "type": "REPLACES",
+      "toDocNumber": "88/2021/TT-BTC",
+      "toKey": "d1",
+      "note": "Khoản 2 Điều 8: Thông tư 88/2021/TT-BTC hết hiệu lực từ 01/01/2026."
+    },
+    {
+      "fromKey": "d8",
+      "type": "REPLACES",
+      "toDocNumber": "88/2021/TT-BTC",
+      "toKey": "d7"
+    },
+    {
+      "fromKey": "d2",
+      "type": "REPLACES",
+      "toDocNumber": "88/2021/TT-BTC",
+      "toKey": "d3",
+      "note": "Tổ chức công tác kế toán thay Điều 3 Thông tư 88/2021/TT-BTC."
+    },
+    {
+      "fromKey": "d3",
+      "type": "REPLACES",
+      "toDocNumber": "88/2021/TT-BTC",
+      "toKey": "d5",
+      "note": "Sổ kế toán và lưu trữ thay Điều 5 Thông tư 88/2021/TT-BTC."
+    }
+  ]
+}

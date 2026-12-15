@@ -1,25 +1,36 @@
 "use client";
 import Link from "next/link";
-import { useDemo } from "@/features/demo/provider";
-import type { Role } from "@/types/ragpos";
+import { useSession } from "@/features/session/provider";
+import type { RoleCode } from "@/types/auth";
+
+/**
+ * Renders children only when the signed-in user holds one of `permissions`
+ * (or, when given, one of `roles`). While the session is loading nothing is shown.
+ */
 export function Access({
-  roles,
+  permissions = [],
+  roles = [],
   children,
 }: {
-  roles: Role[];
+  permissions?: string[];
+  roles?: RoleCode[];
   children: React.ReactNode;
 }) {
-  const { role } = useDemo();
-  return roles.includes(role) ? (
+  const { user, loading, hasPermission } = useSession();
+  if (loading) return <section className="panel panel-body muted">Đang tải phiên làm việc…</section>;
+  if (!user) return null;
+  const allowed =
+    (permissions.length === 0 && roles.length === 0) ||
+    hasPermission(...permissions) ||
+    roles.includes(user.role);
+  return allowed ? (
     children
   ) : (
     <section className="panel panel-body stack">
       <h1>Không có quyền truy cập</h1>
-      <p className="muted">
-        Vai trò đang xem không có quyền sử dụng chức năng này.
-      </p>
-      <Link href="/demo" className="text-link">
-        Chọn vai trò xem thử →
+      <p className="muted">Tài khoản của bạn không có quyền sử dụng chức năng này.</p>
+      <Link href="/overview" className="text-link">
+        Về trang chính →
       </Link>
     </section>
   );

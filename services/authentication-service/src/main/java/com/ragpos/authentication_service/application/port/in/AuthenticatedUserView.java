@@ -7,6 +7,7 @@ import java.util.UUID;
 
 /**
  * Public user profile and effective authorization snapshot returned for authenticated sessions.
+ * {@code tenant} is null for system administrators.
  */
 public record AuthenticatedUserView(
         UUID userId,
@@ -18,6 +19,7 @@ public record AuthenticatedUserView(
         RoleCode role,
         List<String> permissions,
         boolean mustChangePassword,
-        boolean mustSetupPin
+        boolean mustSetupPin,
+        TenantProfileView tenant
 ) {
 }

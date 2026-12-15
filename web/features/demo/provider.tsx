@@ -8,22 +8,19 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type {
-  Order,
-  Product,
-  ReturnRequest,
-  Role,
-  Staff,
-  Store,
-  Tenant,
-} from "@/types/ragpos";
-import {
-  INITIAL_ORDERS,
-  INITIAL_PRODUCTS,
-  INITIAL_STAFF,
-  INITIAL_STORES,
-  INITIAL_TENANTS,
-} from "./data";
+import type { Order, Product, ReturnRequest, Role, Store } from "@/types/ragpos";
+import { INITIAL_ORDERS, INITIAL_PRODUCTS, INITIAL_STORES } from "./data";
+import { useSession } from "@/features/session/provider";
+import type { RoleCode } from "@/types/auth";
+
+/** Maps the backend role onto the legacy demo role used by screens not yet wired to an API. */
+const DEMO_ROLE: Record<RoleCode, Role> = {
+  SYSTEM_ADMIN: "admin",
+  OWNER: "owner",
+  MANAGER: "manager",
+  SALES_STAFF: "cashier",
+  WAREHOUSE_STAFF: "stock",
+};
 type DemoState = {
   role: Role;
   setRole: Dispatch<SetStateAction<Role>>;
@@ -35,24 +32,20 @@ type DemoState = {
   setOrders: Dispatch<SetStateAction<Order[]>>;
   returns: ReturnRequest[];
   setReturns: Dispatch<SetStateAction<ReturnRequest[]>>;
-  staff: Staff[];
-  setStaff: Dispatch<SetStateAction<Staff[]>>;
   stores: Store[];
   setStores: Dispatch<SetStateAction<Store[]>>;
-  tenants: Tenant[];
-  setTenants: Dispatch<SetStateAction<Tenant[]>>;
   notify: (message: string) => void;
 };
 const Context = createContext<DemoState | null>(null);
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<Role>("owner");
+  const { user } = useSession();
+  const [fallbackRole, setRole] = useState<Role>("owner");
+  const role: Role = user ? DEMO_ROLE[user.role] : fallbackRole;
   const [storeId, setStoreId] = useState("central");
   const [products, setProducts] = useState(INITIAL_PRODUCTS);
   const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
-  const [staff, setStaff] = useState(INITIAL_STAFF);
   const [stores, setStores] = useState(INITIAL_STORES);
-  const [tenants, setTenants] = useState(INITIAL_TENANTS);
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!message) return;
@@ -75,12 +68,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         setOrders,
         returns,
         setReturns,
-        staff,
-        setStaff,
         stores,
         setStores,
-        tenants,
-        setTenants,
         notify,
       }}
     >

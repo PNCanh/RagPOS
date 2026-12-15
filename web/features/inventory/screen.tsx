@@ -8,10 +8,9 @@ import type { SelectedCountProduct } from "@/features/inventory/count-session-pa
 import { StockLedgerTab } from "@/features/inventory/ledger-tab";
 import { OwnerAlertsBar } from "@/features/inventory/owner-alerts-bar";
 import { StockCountTab } from "@/features/inventory/stock-count-tab";
-import { ProductCatalogTab } from "@/features/products/product-tab";
 import type { CountSessionView } from "@/types/product-inventory";
 
-type WorkspaceTab = "products" | "balances" | "counts" | "ledger";
+type WorkspaceTab = "balances" | "counts" | "ledger";
 
 export function InventoryScreen({
   initialSourceIncidentId = null,
@@ -27,7 +26,7 @@ export function InventoryScreen({
     return null;
   });
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(
-    sourceIncidentId ? "counts" : "products",
+    sourceIncidentId ? "counts" : "balances",
   );
   const [ledgerProductFilter, setLedgerProductFilter] = useState<string | undefined>();
   const [selectedCountProduct, setSelectedCountProduct] = useState<SelectedCountProduct | null>(
@@ -48,7 +47,6 @@ export function InventoryScreen({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const canReadProducts = hasPermission("product.read");
   const canReadBalances = hasPermission("inventory.read");
   const canReadLedger = hasPermission("inventory.history.read");
   const canCount = hasPermission("inventory.count");
@@ -75,31 +73,19 @@ export function InventoryScreen({
   }, []);
 
   const effectiveTab: WorkspaceTab =
-    activeTab === "products" && !canReadProducts
-      ? canReadBalances
-        ? "balances"
-        : canViewCounts
-          ? "counts"
+    activeTab === "balances" && !canReadBalances
+      ? canViewCounts
+        ? "counts"
+        : "ledger"
+      : activeTab === "counts" && !canViewCounts
+        ? canReadBalances
+          ? "balances"
           : "ledger"
-      : activeTab === "balances" && !canReadBalances
-        ? canReadProducts
-          ? "products"
-          : canViewCounts
-            ? "counts"
-            : "ledger"
-        : activeTab === "counts" && !canViewCounts
-          ? canReadProducts
-            ? "products"
-            : canReadBalances
-              ? "balances"
-              : "ledger"
-          : activeTab === "ledger" && !canReadLedger
-            ? canReadProducts
-              ? "products"
-              : canReadBalances
-                ? "balances"
-                : "counts"
-            : activeTab;
+        : activeTab === "ledger" && !canReadLedger
+          ? canReadBalances
+            ? "balances"
+            : "counts"
+          : activeTab;
 
   async function handleSignIn(event: FormEvent) {
     event.preventDefault();
@@ -129,7 +115,7 @@ export function InventoryScreen({
       <section className="panel panel-body stack" style={{ maxWidth: 460 }}>
         <h1>Yêu cầu đăng nhập</h1>
         <p className="muted">
-          {authError || "Phiên đăng nhập chưa hoạt động. Đăng nhập bằng tài khoản RagPOS để sử dụng phân hệ Sản phẩm & Kho."}
+          {authError || "Phiên đăng nhập chưa hoạt động. Đăng nhập bằng tài khoản RagPOS để sử dụng phân hệ Kho."}
         </p>
         <form className="stack" onSubmit={handleSignIn}>
           <Field
@@ -160,13 +146,13 @@ export function InventoryScreen({
     );
   }
 
-  if (!canReadProducts && !canReadBalances && !canReadLedger && !canViewCounts) {
+  if (!canReadBalances && !canReadLedger && !canViewCounts) {
     return (
       <section className="panel panel-body stack">
         <h1>Không có quyền truy cập</h1>
         <p className="muted">
           Tài khoản {profile.fullName || profile.email} ({profile.role}) chưa được cấp quyền xem
-          Sản phẩm hoặc Tồn kho.
+          Tồn kho.
         </p>
       </section>
     );
@@ -222,18 +208,7 @@ export function InventoryScreen({
         </div>
       )}
 
-      <div className="tabs" role="tablist" aria-label="Phân hệ Sản phẩm và Kho">
-        {canReadProducts && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveTab === "products"}
-            className={effectiveTab === "products" ? "selected" : ""}
-            onClick={() => setActiveTab("products")}
-          >
-            Sản phẩm & Danh mục
-          </button>
-        )}
+      <div className="tabs" role="tablist" aria-label="Phân hệ Kho">
         {canReadBalances && (
           <button
             type="button"
@@ -268,15 +243,6 @@ export function InventoryScreen({
           </button>
         )}
       </div>
-
-      {effectiveTab === "products" && canReadProducts && (
-        <ProductCatalogTab
-          tenantId={tenantId}
-          userId={userId}
-          permissions={profile.permissions}
-          onNotify={setToast}
-        />
-      )}
 
       {effectiveTab === "balances" && canReadBalances && (
         <InventoryBalanceTab

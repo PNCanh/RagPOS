@@ -206,3 +206,6 @@ export async function lookupProductOperation(
     },
   );
 }
+
+// Branch screens (/products, /sales, /returns) use these object-style clients.
+export { productApi } from "./product-api";

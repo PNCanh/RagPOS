@@ -1,6 +1,7 @@
 package com.ragpos.authentication_service.adapter.in.web.dto;
 
 import com.ragpos.authentication_service.application.port.in.AuthenticatedUserView;
+import com.ragpos.authentication_service.application.port.in.TenantProfileView;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 
 import java.util.List;
@@ -16,7 +17,8 @@ public record UserProfileResponse(
         RoleCode role,
         List<String> permissions,
         boolean mustChangePassword,
-        boolean mustSetupPin
+        boolean mustSetupPin,
+        TenantProfileView tenant
 ) {
     public static UserProfileResponse from(AuthenticatedUserView view) {
         return new UserProfileResponse(
@@ -29,7 +31,8 @@ public record UserProfileResponse(
                 view.role(),
                 view.permissions(),
                 view.mustChangePassword(),
-                view.mustSetupPin()
+                view.mustSetupPin(),
+                view.tenant()
         );
     }
 }

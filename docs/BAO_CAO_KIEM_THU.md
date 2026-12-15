@@ -123,3 +123,30 @@ Ví dụ: `GET /api/orders?orderNumber=POS-12&status=COMPLETED&createdFrom=2026-
 - `createdFrom` và `createdTo` lọc theo lúc tạo đơn. Cận dưới được tính, cận trên được loại. Dùng thời điểm ISO 8601, với `Z` hoặc độ lệch múi giờ.
 - `page` bắt đầu từ 0. `size` mặc định 20 và tối đa 100. Kết quả gồm `items`, `page`, `size` và `hasNext`, sắp xếp từ mới đến cũ.
 - Quyền `sales.order.read.own` chỉ đọc đơn của người gọi. Quyền `sales.order.read.all` đọc được mọi đơn thuộc hộ kinh doanh trong phiên Auth.
+## Bổ sung ngày 05/12/2026: toàn bộ stack và kịch bản end-to-end
+
+Đầu vào: nhánh `feat/demo-seed-e2e` (gồm 20 nhánh chức năng trước đó và nhánh `feat/auth-staff-admin`). Môi trường: Windows 11, Docker Desktop, compose project riêng với cổng 13000/18080/15433.
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| `docker compose -f compose.local.yaml up -d --build --wait` (PostgreSQL pgvector + 9 service + web) | PASS: tất cả container healthy |
+| Maven `verify` từng service (Testcontainers `pgvector/pgvector:pg16`, Auth dùng H2) | PASS trên các nhánh tương ứng; Auth 34 test, BUILD SUCCESS sau khi gộp nhánh 3 |
+| `node scripts/e2e-smoke.mjs` qua Gateway, tenant mới | PASS 12 bước: đăng ký và duyệt; nhân sự đổi mật khẩu + PIN + đăng nhập PIN; sản phẩm (SKU trùng 409, Thu ngân 403); nhập kho idempotent, xuất vượt tồn 409, cảnh báo ngưỡng; đơn 70.200 đ (giảm 10 %, vượt chính sách 403, tổng lệch 409), giữ 3 Coca; QR giả lập → COMPLETED, tồn 18 → 15; báo cáo 70.200 trong ≤ 90 s; trả 1 lon → hoàn 9.000 (trả vượt 409, Thu ngân duyệt 403), kho nhận → tồn 16, đơn PARTIALLY_RETURNED, báo cáo thuần 61.200; tiền mặt thiếu 400, hủy đơn Thu ngân 403, Chủ hộ hủy giải phóng giữ hàng, hủy đơn đã trả tiền 409; lịch sử theo quyền; tra cứu + hỏi đáp luật ANSWERED có 3 trích dẫn, câu ngoài phạm vi OUT_OF_SCOPE; khóa nhân viên → 403 ACCOUNT_LOCKED |
+| `node scripts/seed-demo.mjs` chạy 2 lần | PASS: lần 1 tạo 3 nhân sự, 5 danh mục, 30 sản phẩm, 30 phiếu nhập; lần 2 không tạo thêm gì |
+| `cd web && npm run lint && npm run build` sau khi gộp nhánh 3 | PASS |
+
+Chưa kiểm chứng: CI job `e2e` trên GitHub Actions (build 9 image Maven trên runner, giới hạn 60 phút); hành vi khi có `LLM_API_KEY` thật (e2e chạy với trả lời mẫu); kiểm thử trình duyệt tự động (chỉ kiểm tay trên các nhánh).
+
+## Bổ sung ngày 06/12/2026: nhánh 6 `feat/customer-profiles` (hồ sơ khách hàng)
+
+Đầu vào: nhánh `feat/demo-seed-e2e` + `customer-service` hoàn chỉnh. Môi trường: Windows 11, Docker Desktop, compose project `ragpos_cust` (cổng 28080/25433, không dựng web).
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Maven `verify` `customer-service` (Testcontainers `pgvector/pgvector:pg16` + `03_customer.sql`) | PASS: 8 test (`CustomerApiIntegrationTest` 7: tạo/chuẩn hóa, chặn tên trống và số/email sai, trùng số 409 chỉ trong tenant, tìm theo tên/số/email và tra đúng số, Thu ngân 403 và tenant khác 404, sửa + ngừng giao dịch, tra cứu nội bộ cần token + tenant) |
+| Maven `verify` `order-service` (không đổi mã, kiểm hợp đồng `PUT /api/orders/{id}/customer`) | PASS: 23 test |
+| `cd web && npm run lint && npm run build` | PASS, có route `/customers` |
+| `node scripts/e2e-smoke.mjs` qua Gateway, tenant mới | PASS 13 bước; bước mới [04]: tạo khách (số có khoảng trắng được chuẩn hóa), trùng số 409 `PHONE_EXISTS`, số sai 400 `INVALID_PHONE`, Thu ngân tra theo `?phone=` và `?q=`, Thu ngân tạo khách 403; bước [06]: gắn khách không tồn tại 400 `CUSTOMER_NOT_FOUND`, gắn khách thật → `customerId` trên đơn; bước [11]: chi tiết đơn giữ `customerId` và mốc `CUSTOMER_SET` |
+| `node scripts/seed-demo.mjs` chạy 2 lần | PASS: lần 1 thêm 4 khách hàng demo, lần 2 "0 khách hàng mới" |
+
+Chưa kiểm chứng: màn `/customers` và ô chọn khách ở Bán lẻ chỉ qua lint/build, chưa bấm thử trên trình duyệt với stack thật.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { DemoProvider } from "@/features/demo/provider";
+import { SessionProvider } from "@/features/session/provider";
 import "./globals.css";
 
 const inter = localFont({
@@ -23,7 +24,10 @@ export default function RootLayout({
   return (
     <html lang="vi" className={inter.variable}>
       <body>
-        <DemoProvider>{children}</DemoProvider>
+        <SessionProvider>
+          {/* DemoProvider keeps in-memory fixtures for screens not yet wired to an API. */}
+          <DemoProvider>{children}</DemoProvider>
+        </SessionProvider>
       </body>
     </html>
   );

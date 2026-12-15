@@ -214,3 +214,6 @@ export async function lookupInventoryOperation(
     },
   );
 }
+
+// Branch screens (/returns) use this object-style client.
+export { inventoryApi } from "./inventory-api";

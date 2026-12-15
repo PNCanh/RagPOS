@@ -1,12 +1,4 @@
-import type {
-  Order,
-  Product,
-  ReportRecord,
-  Role,
-  Staff,
-  Store,
-  Tenant,
-} from "@/types/ragpos";
+import type { Order, Product, ReportRecord, Role, Store } from "@/types/ragpos";
 // Deterministic UI fixtures. No passwords, tokens, or real customer data are stored.
 export const DEMO_TODAY = "2026-10-12";
 export const ROLE_LABELS: Record<Role, string> = {
@@ -127,48 +119,6 @@ export const INITIAL_ORDERS: Order[] = [
     method: "cash",
     status: "completed",
     note: "",
-  },
-];
-export const INITIAL_STAFF: Staff[] = [
-  {
-    id: "NV-001",
-    name: "Lê Văn B",
-    email: "thungan@ragpos.demo",
-    role: "cashier",
-    storeId: "central",
-    active: true,
-  },
-  {
-    id: "NV-002",
-    name: "Trần Thị C",
-    email: "kho@ragpos.demo",
-    role: "stock",
-    storeId: "district1",
-    active: true,
-  },
-  {
-    id: "NV-003",
-    name: "Nguyễn Văn D",
-    email: "quanly@ragpos.demo",
-    role: "manager",
-    storeId: "central",
-    active: true,
-  },
-];
-export const INITIAL_TENANTS: Tenant[] = [
-  {
-    id: "RAGPOS-DEMO",
-    name: "RagPOS Demo",
-    owner: "Nguyễn Văn A",
-    joined: "2026-10-05",
-    status: "active",
-  },
-  {
-    id: "HKD-002",
-    name: "Gian hàng Minh An",
-    owner: "Trần Minh An",
-    joined: "2026-10-12",
-    status: "pending",
   },
 ];
 export const REPORT_RECORDS: ReportRecord[] = INITIAL_STORES.flatMap(

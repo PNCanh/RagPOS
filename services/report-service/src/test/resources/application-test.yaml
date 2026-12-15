@@ -1,0 +1,20 @@
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState
+ragpos:
+  security:
+    jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    jwt-issuer: ragpos-auth
+    internal-secret: test-internal-secret
+  clients:
+    auth-url: http://authentication-service.test
+    order-url: http://order-service.test
+    payment-url: http://payment-service.test
+  report:
+    reconcile-interval-ms: 3600000
+    inbox-retry-interval-ms: 3600000
+    default-time-zone: Asia/Ho_Chi_Minh
+    default-currency: VND

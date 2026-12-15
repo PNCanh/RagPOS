@@ -3,7 +3,7 @@ import { Access } from "@/components/access";
 export const metadata = { title: "Quản trị hệ thống" };
 export default function Page() {
   return (
-    <Access roles={["admin"]}>
+    <Access roles={["SYSTEM_ADMIN"]}>
       <AdminScreen />
     </Access>
   );
