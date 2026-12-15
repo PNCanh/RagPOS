@@ -13,8 +13,9 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Deterministic SHA-256 request hasher for G3 idempotency (addresses V4-01).
+ * Deterministic SHA-256 request hasher for G3 idempotency (addresses V4-01 & D2-07).
  * Includes operationType, targetResourceId, action, and canonicalized payload.
+ * Preserves explicit null map entries so clearing a field (key -> null) hashes differently from omitting the key.
  */
 public final class CanonicalRequestHasher {
 
@@ -63,7 +64,7 @@ public final class CanonicalRequestHasher {
 		} else if (value instanceof Map<?, ?> map) {
 			TreeMap<String, Object> sorted = new TreeMap<>();
 			for (Map.Entry<?, ?> entry : map.entrySet()) {
-				if (entry.getKey() != null && entry.getValue() != null) {
+				if (entry.getKey() != null) {
 					sorted.put(entry.getKey().toString(), entry.getValue());
 				}
 			}

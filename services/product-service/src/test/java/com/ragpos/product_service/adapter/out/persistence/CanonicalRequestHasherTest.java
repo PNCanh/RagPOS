@@ -47,20 +47,36 @@ class CanonicalRequestHasherTest {
 	}
 
 	@Test
-	void producesIdenticalHashForEquivalentCanonicalPayloadsRegardlessOfKeyOrderNullsAndDecimalScale() {
+	void distinguishesExplicitNullClearFromMissingKeyWhileNormalizingKeyOrderAndDecimalScale() {
 		UUID productId = UUID.randomUUID();
-		Map<String, Object> payload1 = new LinkedHashMap<>();
-		payload1.put("productName", "Nước suối");
-		payload1.put("sellingPrice", new BigDecimal("12500.00"));
-		payload1.put("barcode", null);
+		Map<String, Object> clearBarcode = new LinkedHashMap<>();
+		clearBarcode.put("productName", "Nước suối");
+		clearBarcode.put("sellingPrice", new BigDecimal("12500.00"));
+		clearBarcode.put("barcode", null);
 
-		Map<String, Object> payload2 = new LinkedHashMap<>();
-		payload2.put("sellingPrice", new BigDecimal("12500"));
-		payload2.put("productName", "Nước suối");
+		Map<String, Object> keepBarcode = new LinkedHashMap<>();
+		keepBarcode.put("sellingPrice", new BigDecimal("12500"));
+		keepBarcode.put("productName", "Nước suối");
 
-		String hash1 = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", payload1);
-		String hash2 = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", payload2);
-		assertEquals(hash1, hash2);
+		Map<String, Object> clearBarcodeReordered = new LinkedHashMap<>();
+		clearBarcodeReordered.put("barcode", null);
+		clearBarcodeReordered.put("sellingPrice", new BigDecimal("12500"));
+		clearBarcodeReordered.put("productName", "Nước suối");
+
+		Map<String, Object> changeBarcode = new LinkedHashMap<>();
+		changeBarcode.put("productName", "Nước suối");
+		changeBarcode.put("sellingPrice", new BigDecimal("12500"));
+		changeBarcode.put("barcode", "0012");
+
+		String hClear1 = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", clearBarcode);
+		String hClear2 = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", clearBarcodeReordered);
+		String hKeep = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", keepBarcode);
+		String hChange = CanonicalRequestHasher.hash(ProductOperationType.UPDATE_PRODUCT, productId, "update", changeBarcode);
+
+		assertEquals(hClear1, hClear2);
+		assertNotEquals(hClear1, hKeep);
+		assertNotEquals(hClear1, hChange);
+		assertNotEquals(hKeep, hChange);
 
 		String listOrder1 = CanonicalRequestHasher.hash(
 				ProductOperationType.UPDATE_PRODUCT, productId, "update", Map.of("tags", List.of("a", "b")));

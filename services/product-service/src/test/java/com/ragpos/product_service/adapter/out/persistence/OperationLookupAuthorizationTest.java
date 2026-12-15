@@ -91,6 +91,21 @@ class OperationLookupAuthorizationTest {
 				tenantA, "TOGGLE_STATUS", "k1", ownerA, true, Set.of("product.manage")));
 		assertEquals(HttpStatus.BAD_REQUEST, unknown.status());
 		assertEquals("INVALID_OPERATION_TYPE", unknown.code());
+
+		// D2-02: PROCESSING retry operation with null resourceId or missing intent MUST fail-closed (403)
+		backend.putOperation(tenantA, ProductOperationType.RETRY_INITIAL_STOCK, "k-null-res",
+				new OperationRecord(manager1, "PROCESSING", null, null, null, null, null, Instant.now()));
+		ProductException nullResDenied = assertThrows(ProductException.class, () -> store.findByKey(
+				tenantA, "RETRY_INITIAL_STOCK", "k-null-res", manager1, false, Set.of("product.manage", "inventory.stock_in")));
+		assertEquals(HttpStatus.FORBIDDEN, nullResDenied.status());
+		assertEquals(RejectionClass.AUTH_OR_PERMISSION, nullResDenied.rejectionClass());
+
+		UUID missingIntentProd = UUID.randomUUID();
+		backend.putOperation(tenantA, ProductOperationType.RETRY_INITIAL_STOCK, "k-no-intent",
+				new OperationRecord(manager1, "PROCESSING", missingIntentProd, null, null, null, null, Instant.now()));
+		ProductException noIntentDenied = assertThrows(ProductException.class, () -> store.findByKey(
+				tenantA, "RETRY_INITIAL_STOCK", "k-no-intent", ownerA, true, Set.of("product.manage", "inventory.stock_in")));
+		assertEquals(HttpStatus.FORBIDDEN, noIntentDenied.status());
 	}
 
 	private record OperationRecord(

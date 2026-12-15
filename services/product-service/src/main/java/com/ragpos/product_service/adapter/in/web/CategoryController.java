@@ -7,7 +7,6 @@ import com.ragpos.product_service.domain.model.CategoryStatus;
 import com.ragpos.product_service.domain.model.ProductException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -112,7 +111,6 @@ public class CategoryController {
 
 	public record CategoryWriteRequest(
 			@NotBlank(message = "Tên danh mục là bắt buộc.")
-			@Size(max = 150, message = "Tên danh mục tối đa 150 ký tự.")
 			String categoryName) {
 	}
 

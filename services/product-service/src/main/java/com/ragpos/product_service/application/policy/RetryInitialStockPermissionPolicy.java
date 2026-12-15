@@ -4,8 +4,8 @@ import com.ragpos.product_service.domain.model.InitialStockIntentType;
 import org.springframework.stereotype.Component;
 
 /**
- * Isolated authorization policy for RETRY_INITIAL_STOCK (V2-06, V3-03).
- * Provisional pending XN-AUTH-06 confirmation for ZERO_BALANCE_INIT.
+ * Approved authorization policy for RETRY_INITIAL_STOCK (XN-AUTH-06).
+ * ZERO_BALANCE_INIT -> product.manage; POSITIVE_INITIAL_STOCK -> inventory.stock_in.
  */
 @Component
 public class RetryInitialStockPermissionPolicy {
@@ -15,7 +15,6 @@ public class RetryInitialStockPermissionPolicy {
 
 	public String requiredPermission(InitialStockIntentType intentType) {
 		return switch (intentType) {
-			// Provisional proposal pending XN-AUTH-06 confirmation
 			case ZERO_BALANCE_INIT -> PRODUCT_MANAGE;
 			case POSITIVE_INITIAL_STOCK -> INVENTORY_STOCK_IN;
 		};

@@ -1,5 +1,6 @@
 package com.ragpos.product_service.adapter.out.persistence;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.ragpos.product_service.application.port.out.CategoryStore;
 import com.ragpos.product_service.domain.model.CategoryStatus;
 import com.ragpos.product_service.domain.model.ProductException;
@@ -99,7 +100,9 @@ public class JdbcCategoryStore implements CategoryStore {
 			throw PostgresConstraintClassifier.classifyUniqueViolation(ex).orElseThrow(() -> ex);
 		}
 
-		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(created));
+		CategoryAuditEntry audit = new CategoryAuditEntry(
+				"CREATE", actorUserId, created.createdAt(), null, CategoryStateSnapshot.from(created));
+		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(created, audit));
 		return created;
 	}
 
@@ -113,10 +116,13 @@ public class JdbcCategoryStore implements CategoryStore {
 			UUID categoryId,
 			String newCategoryName) {
 		OperationRequestSupport.ClaimResult claim = operations.claimOrReplay(
-				tenantId, ProductOperationType.UPDATE_CATEGORY, requestKey, requestHash, actorUserId, SOURCE_SERVICE);
+				tenantId, ProductOperationType.UPDATE_CATEGORY, requestKey, requestHash, actorUserId, SOURCE_SERVICE, categoryId);
 		if (!claim.claimed()) {
 			return deserializeSnapshot(claim.existingResultJson());
 		}
+
+		CategoryRecord before = lockByIdForUpdate(tenantId, categoryId)
+				.orElseThrow(() -> ProductException.notFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục."));
 
 		CategoryRecord updated;
 		try {
@@ -130,13 +136,14 @@ public class JdbcCategoryStore implements CategoryStore {
 					.param("categoryId", categoryId)
 					.param("categoryName", newCategoryName)
 					.query(JdbcCategoryStore::mapRow)
-					.optional()
-					.orElseThrow(() -> ProductException.notFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục."));
+					.single();
 		} catch (DataIntegrityViolationException ex) {
 			throw PostgresConstraintClassifier.classifyUniqueViolation(ex).orElseThrow(() -> ex);
 		}
 
-		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(updated));
+		CategoryAuditEntry audit = new CategoryAuditEntry(
+				"RENAME", actorUserId, updated.updatedAt(), CategoryStateSnapshot.from(before), CategoryStateSnapshot.from(updated));
+		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(updated, audit));
 		return updated;
 	}
 
@@ -150,10 +157,13 @@ public class JdbcCategoryStore implements CategoryStore {
 			UUID categoryId,
 			CategoryStatus targetStatus) {
 		OperationRequestSupport.ClaimResult claim = operations.claimOrReplay(
-				tenantId, ProductOperationType.UPDATE_CATEGORY, requestKey, requestHash, actorUserId, SOURCE_SERVICE);
+				tenantId, ProductOperationType.UPDATE_CATEGORY, requestKey, requestHash, actorUserId, SOURCE_SERVICE, categoryId);
 		if (!claim.claimed()) {
 			return deserializeSnapshot(claim.existingResultJson());
 		}
+
+		CategoryRecord before = lockByIdForUpdate(tenantId, categoryId)
+				.orElseThrow(() -> ProductException.notFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục."));
 
 		CategoryRecord updated = jdbc.sql("""
 				UPDATE categories
@@ -165,14 +175,29 @@ public class JdbcCategoryStore implements CategoryStore {
 				.param("categoryId", categoryId)
 				.param("status", targetStatus.name())
 				.query(JdbcCategoryStore::mapRow)
-				.optional()
-				.orElseThrow(() -> ProductException.notFound("CATEGORY_NOT_FOUND", "Không tìm thấy danh mục."));
+				.single();
 
-		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(updated));
+		String action = targetStatus == CategoryStatus.INACTIVE ? "DEACTIVATE" : "ACTIVATE";
+		CategoryAuditEntry audit = new CategoryAuditEntry(
+				action, actorUserId, updated.updatedAt(), CategoryStateSnapshot.from(before), CategoryStateSnapshot.from(updated));
+		operations.markSucceeded(tenantId, claim.operationId(), serializeSnapshot(updated, audit));
 		return updated;
 	}
 
-	private String serializeSnapshot(CategoryRecord record) {
+	private Optional<CategoryRecord> lockByIdForUpdate(UUID tenantId, UUID categoryId) {
+		return jdbc.sql("""
+				SELECT category_id, tenant_id, category_name, status, created_at, updated_at
+				FROM categories
+				WHERE tenant_id = :tenantId AND category_id = :categoryId
+				FOR UPDATE
+				""")
+				.param("tenantId", tenantId)
+				.param("categoryId", categoryId)
+				.query(JdbcCategoryStore::mapRow)
+				.optional();
+	}
+
+	private String serializeSnapshot(CategoryRecord record, CategoryAuditEntry audit) {
 		StoredCategoryResult stored = new StoredCategoryResult(
 				record.categoryId(),
 				record.categoryId(),
@@ -180,7 +205,8 @@ public class JdbcCategoryStore implements CategoryStore {
 				record.categoryName(),
 				record.status(),
 				record.createdAt(),
-				record.updatedAt());
+				record.updatedAt(),
+				audit);
 		return objectMapper.writeValueAsString(stored);
 	}
 
@@ -212,6 +238,7 @@ public class JdbcCategoryStore implements CategoryStore {
 		return ts == null ? null : ts.toInstant();
 	}
 
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	private record StoredCategoryResult(
 			UUID resourceId,
 			UUID categoryId,
@@ -219,6 +246,23 @@ public class JdbcCategoryStore implements CategoryStore {
 			String categoryName,
 			CategoryStatus status,
 			Instant createdAt,
-			Instant updatedAt) {
+			Instant updatedAt,
+			CategoryAuditEntry audit) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	private record CategoryAuditEntry(
+			String action,
+			UUID actorUserId,
+			Instant occurredAt,
+			CategoryStateSnapshot before,
+			CategoryStateSnapshot after) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	private record CategoryStateSnapshot(String categoryName, CategoryStatus status) {
+		static CategoryStateSnapshot from(CategoryRecord record) {
+			return new CategoryStateSnapshot(record.categoryName(), record.status());
+		}
 	}
 }

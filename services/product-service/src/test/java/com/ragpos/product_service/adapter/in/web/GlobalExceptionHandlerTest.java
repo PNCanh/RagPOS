@@ -87,6 +87,12 @@ class GlobalExceptionHandlerTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.status").value(401))
 				.andExpect(jsonPath("$.rejectionClass").value("AUTH_OR_PERMISSION"));
+
+		// D2-08D: unclassified 409 ResponseStatusException is NOT blindly DEFINITIVE_BUSINESS_REJECTION
+		mvc.perform(get("/test/response-status-409"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.status").value(409))
+				.andExpect(jsonPath("$.rejectionClass").value("TRANSIENT_OR_UNCERTAIN"));
 	}
 
 	@RestController
@@ -130,6 +136,11 @@ class GlobalExceptionHandlerTest {
 		@GetMapping("/test/response-status-401")
 		void responseStatus401() {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Session expired");
+		}
+
+		@GetMapping("/test/response-status-409")
+		void responseStatus409() {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Unclassified conflict");
 		}
 	}
 

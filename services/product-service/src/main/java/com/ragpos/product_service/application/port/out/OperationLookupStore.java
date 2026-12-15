@@ -26,5 +26,11 @@ public interface OperationLookupStore {
 			String rejectionClass,
 			String errorMessage,
 			Instant updatedAt) {
+
+		public static OperationStatusView notFound(String operationType, String requestKey) {
+			return new OperationStatusView(
+					operationType, requestKey, "NOT_FOUND",
+					null, null, null, null, null, null, null);
+		}
 	}
 }

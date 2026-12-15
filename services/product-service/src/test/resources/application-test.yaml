@@ -1,3 +1,6 @@
 spring:
   main:
     banner-mode: off
+product:
+  initial-stock:
+    scheduler-enabled: false

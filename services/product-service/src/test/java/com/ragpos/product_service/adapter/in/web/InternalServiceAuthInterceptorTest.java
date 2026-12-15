@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ragpos.product_service.domain.model.ProductException;
 import com.ragpos.product_service.domain.model.RejectionClass;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -48,13 +49,19 @@ class InternalServiceAuthInterceptorTest {
 	}
 
 	@Test
-	void allowsVerifiedInventoryAndOrderCallersForReadOnlyInternalProductEndpoints() {
-		MockHttpServletRequest invReq = new MockHttpServletRequest("GET", "/internal/products/123");
-		invReq.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "inv-secret-test-value");
-		assertTrue(interceptor.preHandle(invReq, new MockHttpServletResponse(), new Object()));
+	void enforcesStrictEndpointAllowlistAndOrderActiveOnlyContract() {
+		UUID productId = UUID.randomUUID();
+		MockHttpServletRequest invById = new MockHttpServletRequest("GET", "/internal/products/" + productId);
+		invById.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "inv-secret-test-value");
+		assertTrue(interceptor.preHandle(invById, new MockHttpServletResponse(), new Object()));
 		assertEquals(
 				new ServiceCallerIdentity("inventory-service"),
-				invReq.getAttribute(ServiceCallerIdentity.REQUEST_ATTRIBUTE));
+				invById.getAttribute(ServiceCallerIdentity.REQUEST_ATTRIBUTE));
+
+		MockHttpServletRequest invLookupDiscontinued = new MockHttpServletRequest("GET", "/internal/products/lookup");
+		invLookupDiscontinued.setParameter("activeOnly", "false");
+		invLookupDiscontinued.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "inv-secret-test-value");
+		assertTrue(interceptor.preHandle(invLookupDiscontinued, new MockHttpServletResponse(), new Object()));
 
 		MockHttpServletRequest ordBatchReq = new MockHttpServletRequest("POST", "/internal/products/batch-lookup");
 		ordBatchReq.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "ord-secret-test-value");
@@ -62,16 +69,40 @@ class InternalServiceAuthInterceptorTest {
 		assertEquals(
 				new ServiceCallerIdentity("order-service"),
 				ordBatchReq.getAttribute(ServiceCallerIdentity.REQUEST_ATTRIBUTE));
+
+		MockHttpServletRequest ordLookupActive = new MockHttpServletRequest("GET", "/internal/products/lookup");
+		ordLookupActive.setParameter("activeOnly", "true");
+		ordLookupActive.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "ord-secret-test-value");
+		assertTrue(interceptor.preHandle(ordLookupActive, new MockHttpServletResponse(), new Object()));
+
+		// Order service must not lookup discontinued products (activeOnly != true)
+		MockHttpServletRequest ordLookupAll = new MockHttpServletRequest("GET", "/internal/products/lookup");
+		ordLookupAll.setParameter("activeOnly", "false");
+		ordLookupAll.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "ord-secret-test-value");
+		assertThrows(ProductException.class,
+				() -> interceptor.preHandle(ordLookupAll, new MockHttpServletResponse(), new Object()));
+
+		// Arbitrary GET path under /internal/products/** is blocked
+		MockHttpServletRequest arbitraryGet = new MockHttpServletRequest("GET", "/internal/products/export");
+		arbitraryGet.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "inv-secret-test-value");
+		assertThrows(ProductException.class,
+				() -> interceptor.preHandle(arbitraryGet, new MockHttpServletResponse(), new Object()));
 	}
 
 	@Test
-	void rejectsWriteEndpointsForReadOnlyCallersAndFailsClosedWhenUnconfigured() {
-		MockHttpServletRequest writeReq = new MockHttpServletRequest("POST", "/internal/products/123");
+	void rejectsWriteEndpointsDuplicateCredentialsAndFailsClosedWhenUnconfigured() {
+		UUID productId = UUID.randomUUID();
+		MockHttpServletRequest writeReq = new MockHttpServletRequest("POST", "/internal/products/" + productId);
 		writeReq.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "inv-secret-test-value");
 		ProductException forbidden = assertThrows(ProductException.class,
 				() -> interceptor.preHandle(writeReq, new MockHttpServletResponse(), new Object()));
 		assertEquals(HttpStatus.FORBIDDEN, forbidden.status());
 		assertEquals("INTERNAL_SERVICE_FORBIDDEN", forbidden.code());
+
+		assertThrows(IllegalArgumentException.class, () -> new CredentialMapServiceCallerVerifier(Map.of(
+				"inventory-service", "same-secret",
+				"order-service", "same-secret"
+		)));
 
 		InternalServiceAuthInterceptor failClosedInterceptor =
 				new InternalServiceAuthInterceptor(new CredentialMapServiceCallerVerifier(Map.of()));

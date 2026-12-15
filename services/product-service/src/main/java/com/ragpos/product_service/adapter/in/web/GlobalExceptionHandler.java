@@ -14,6 +14,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -46,7 +47,8 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler({
 			HttpMessageNotReadableException.class,
 			MethodArgumentTypeMismatchException.class,
-			MissingRequestHeaderException.class
+			MissingRequestHeaderException.class,
+			MissingServletRequestParameterException.class
 	})
 	public ResponseEntity<ApiErrorResponse> handleMalformedRequest(Exception ex) {
 		return buildResponse(
@@ -71,9 +73,13 @@ public class GlobalExceptionHandler {
 			case SERVICE_UNAVAILABLE, GATEWAY_TIMEOUT -> "SERVICE_UNAVAILABLE";
 			default -> status.name();
 		};
-		String message = ex.getReason() != null && !ex.getReason().isBlank()
-				? ex.getReason()
-				: status.getReasonPhrase();
+		String message = switch (status) {
+			case UNAUTHORIZED -> "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.";
+			case FORBIDDEN -> "Bạn không có quyền truy cập tài nguyên này.";
+			case NOT_FOUND -> "Không tìm thấy tài nguyên được yêu cầu.";
+			case SERVICE_UNAVAILABLE, GATEWAY_TIMEOUT -> "Dịch vụ tạm thời không khả dụng, vui lòng thử lại.";
+			default -> status.is4xxClientError() ? "Yêu cầu không hợp lệ." : "Lỗi hệ thống tạm thời, vui lòng thử lại sau.";
+		};
 		return buildResponse(status, code, rejectionClass, message, Collections.emptyMap());
 	}
 
@@ -88,14 +94,21 @@ public class GlobalExceptionHandler {
 				Collections.emptyMap());
 	}
 
+	/**
+	 * D2-08D: Do not blindly classify every 4xx (e.g. unverified 409) as DEFINITIVE_BUSINESS_REJECTION.
+	 */
 	private static RejectionClass classifyStatus(HttpStatus status) {
 		if (status == HttpStatus.UNAUTHORIZED || status == HttpStatus.FORBIDDEN) {
 			return RejectionClass.AUTH_OR_PERMISSION;
 		}
-		if (status.is5xxServerError() || status == HttpStatus.REQUEST_TIMEOUT || status == HttpStatus.TOO_MANY_REQUESTS) {
-			return RejectionClass.TRANSIENT_OR_UNCERTAIN;
+		if (status == HttpStatus.BAD_REQUEST
+				|| status == HttpStatus.NOT_FOUND
+				|| status == HttpStatus.METHOD_NOT_ALLOWED
+				|| status == HttpStatus.UNSUPPORTED_MEDIA_TYPE
+				|| status.value() == 422) {
+			return RejectionClass.DEFINITIVE_BUSINESS_REJECTION;
 		}
-		return RejectionClass.DEFINITIVE_BUSINESS_REJECTION;
+		return RejectionClass.TRANSIENT_OR_UNCERTAIN;
 	}
 
 	private static ResponseEntity<ApiErrorResponse> buildResponse(

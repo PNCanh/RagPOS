@@ -133,6 +133,23 @@ class CategoryControllerTest {
 				.andExpect(jsonPath("$.rejectionClass").value("DEFINITIVE_BUSINESS_REJECTION"));
 	}
 
+	@Test
+	void allows150CharCategoryNameWithOuterWhitespaceForDomainTrimming() throws Exception {
+		authenticate("product.manage");
+		String name150 = "Đ".repeat(150);
+		String padded = "   " + name150 + "   ";
+		when(manageCategory.create(tenantId, userId, "key-150", padded))
+				.thenReturn(new CategoryRecord(categoryId, tenantId, name150, CategoryStatus.ACTIVE, Instant.EPOCH, Instant.EPOCH));
+
+		mvc.perform(post("/api/categories")
+						.header("Authorization", "Bearer tok")
+						.header("Idempotency-Key", "key-150")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryName\":\"" + padded + "\"}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.categoryName").value(name150));
+	}
+
 	private void authenticate(String... permissions) {
 		when(auth.authenticate("Bearer tok", null))
 				.thenReturn(new AuthProfileClient.Profile(userId, tenantId, "MANAGER", Set.of(permissions), false, false));

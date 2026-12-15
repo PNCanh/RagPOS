@@ -4,10 +4,14 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Per-tenant sequential SKU generator (SP000001, SP000002, ...) with row-level FOR UPDATE locking.
  * Skips any SKU already present in products (including DISCONTINUED) and never decreases last_number.
+ * Enforces active transaction (D2-08A).
  */
 @Component
 public class SkuSequenceGenerator {
@@ -20,10 +24,9 @@ public class SkuSequenceGenerator {
 		this.jdbc = jdbc;
 	}
 
-	/**
-	 * Must be called inside an active database transaction.
-	 */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public String nextAvailableSku(UUID tenantId) {
+		requireActiveTransaction("SkuSequenceGenerator.nextAvailableSku");
 		ensureSequenceRow(tenantId);
 		long lastNumber = lockAndReadLastNumber(tenantId);
 
@@ -48,9 +51,11 @@ public class SkuSequenceGenerator {
 
 	/**
 	 * Serializes manual ^SP[0-9]{1,18}$ SKU inserts against concurrent auto-generation
-	 * on the same tenant sequence row (V2-03, V3-04). Must be called inside an active transaction.
+	 * on the same tenant sequence row (V2-03, V3-04).
 	 */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public void lockSequenceForManualSkuIfFormatted(UUID tenantId, String normalizedSku) {
+		requireActiveTransaction("SkuSequenceGenerator.lockSequenceForManualSkuIfFormatted");
 		if (normalizedSku != null && FORMATTED_SKU_PATTERN.matcher(normalizedSku).matches()) {
 			ensureSequenceRow(tenantId);
 			lockAndReadLastNumber(tenantId);
@@ -59,6 +64,12 @@ public class SkuSequenceGenerator {
 
 	public static String formatSku(long number) {
 		return String.format("SP%06d", number);
+	}
+
+	private static void requireActiveTransaction(String methodName) {
+		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+			throw new IllegalStateException(methodName + " requires an active database transaction.");
+		}
 	}
 
 	private void ensureSequenceRow(UUID tenantId) {

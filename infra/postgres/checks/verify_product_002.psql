@@ -1,4 +1,4 @@
--- Verification script for product_db after migration 002_product_spec_extensions.sql (V2-04, V3-07).
+-- Verification script for product_db after migration 002_product_spec_extensions.sql (V2-04, V3-07, D2-01).
 -- Run immediately after applying 002_product_spec_extensions.sql:
 --   psql -U postgres -d product_db -v ON_ERROR_STOP=1 -f /db/checks/verify_product_002.psql
 
@@ -64,16 +64,22 @@ BEGIN
         RAISE EXCEPTION 'product_db.product_sku_sequences: expected 2 columns';
     END IF;
 
-    -- 6. Verify product_barcode_history columns and partial unique index
+    -- 6. Verify product_barcode_history columns and partial UNIQUE index + predicate (D2-01)
     IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_barcode_history') <> 7 THEN
         RAISE EXCEPTION 'product_db.product_barcode_history: expected 7 columns';
     END IF;
     IF NOT EXISTS (
-        SELECT 1 FROM pg_indexes
-        WHERE schemaname = 'public' AND tablename = 'product_barcode_history'
-          AND indexname = 'product_barcode_history_current_idx'
+        SELECT 1
+        FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'product_barcode_history_current_idx'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+          AND pg_get_expr(ix.indpred, ix.indrelid) ILIKE '%is_current%'
     ) THEN
-        RAISE EXCEPTION 'product_db.product_barcode_history: missing partial unique index product_barcode_history_current_idx';
+        RAISE EXCEPTION 'product_db.product_barcode_history: partial UNIQUE index product_barcode_history_current_idx missing or invalid predicate';
     END IF;
 
     -- 7. Verify product_change_logs columns
@@ -123,7 +129,7 @@ BEGIN
         RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing composite FK to products(tenant_id, product_id)';
     END IF;
 
-    -- 10. Verify unique constraints on operation_requests, product_barcode_history, product_initial_stock_intents
+    -- 10. Verify unique constraints
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'public.operation_requests'::regclass AND contype = 'u'
@@ -146,7 +152,65 @@ BEGIN
         RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing UNIQUE (tenant_id, stock_in_request_key)';
     END IF;
 
-    -- 11. Verify barcode backfill completeness
+    -- 11. Verify CHECK constraints (D2-01)
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.products'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%version >= 0%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.products: missing CHECK (version >= 0)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_sku_sequences'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%last_number >= 0%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_sku_sequences: missing CHECK (last_number >= 0)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.operation_requests'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%PROCESSING%'
+          AND pg_get_constraintdef(oid) LIKE '%SUCCEEDED%'
+          AND pg_get_constraintdef(oid) LIKE '%FAILED%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.operation_requests: missing status CHECK constraint';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%attempt_version >= 1%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing CHECK (attempt_version >= 1)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%attempt_count >= 0%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing CHECK (attempt_count >= 0)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%ZERO_BALANCE_INIT%'
+          AND pg_get_constraintdef(oid) LIKE '%POSITIVE_INITIAL_STOCK%'
+          AND pg_get_constraintdef(oid) LIKE '%initial_quantity%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing intent_type/initial_quantity CHECK constraint';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.product_initial_stock_intents'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%PENDING%'
+          AND pg_get_constraintdef(oid) LIKE '%RETRY_REQUIRED%'
+          AND pg_get_constraintdef(oid) LIKE '%SUCCEEDED%'
+          AND pg_get_constraintdef(oid) LIKE '%FAILED%'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: missing status CHECK constraint';
+    END IF;
+
+    -- 12. Verify barcode backfill completeness and accuracy (no missing or mismatched product_id)
     IF EXISTS (
         SELECT 1 FROM products p
         WHERE p.barcode IS NOT NULL
@@ -158,8 +222,15 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'product_db: incomplete barcode backfill in product_barcode_history';
     END IF;
+    IF EXISTS (
+        SELECT 1 FROM product_barcode_history h
+        JOIN products p ON p.tenant_id = h.tenant_id AND p.product_id = h.product_id
+        WHERE h.is_current = true AND p.barcode IS DISTINCT FROM h.barcode
+    ) THEN
+        RAISE EXCEPTION 'product_db: mismatched current barcode between products and product_barcode_history';
+    END IF;
 
-    -- 12. Verify SKU sequence backfill completeness (for valid ^SP[0-9]{1,18}$ SKUs)
+    -- 13. Verify SKU sequence backfill completeness (for valid ^SP[0-9]{1,18}$ SKUs)
     IF EXISTS (
         SELECT 1
         FROM (

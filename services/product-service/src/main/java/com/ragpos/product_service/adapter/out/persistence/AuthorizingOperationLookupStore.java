@@ -13,8 +13,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Enforces G1/G3 operation lookup authorization (V2-05, V3-03), including dynamic permission
- * resolution for RETRY_INITIAL_STOCK based on product_initial_stock_intents.intent_type.
+ * Enforces G1/G3 operation lookup authorization (V2-05, V3-03, D2-02), including fail-closed
+ * dynamic permission resolution for RETRY_INITIAL_STOCK based on product_initial_stock_intents.intent_type.
  */
 @Component
 public class AuthorizingOperationLookupStore implements OperationLookupStore {
@@ -41,7 +41,13 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 		String normalizedKey = OperationRequestSupport.normalizeRequestKey(requestKey);
 		Set<String> effectivePermissions = permissions == null ? Set.of() : permissions;
 
-		if (operationType != ProductOperationType.RETRY_INITIAL_STOCK) {
+		if (operationType == ProductOperationType.RETRY_INITIAL_STOCK) {
+			if (!effectivePermissions.contains(RetryInitialStockPermissionPolicy.PRODUCT_MANAGE)
+					&& !effectivePermissions.contains(RetryInitialStockPermissionPolicy.INVENTORY_STOCK_IN)) {
+				throw ProductException.forbidden(
+						"FORBIDDEN", "Không có quyền tra cứu trạng thái thao tác khởi tạo tồn ban đầu.");
+			}
+		} else {
 			if (!effectivePermissions.contains(PRODUCT_MANAGE)) {
 				throw ProductException.forbidden(
 						"FORBIDDEN", "Không có quyền tra cứu trạng thái thao tác này.");
@@ -60,23 +66,20 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 
 		String liveInitialStockStatus = null;
 		if (operationType == ProductOperationType.RETRY_INITIAL_STOCK) {
+			// D2-02: Fail-closed when resourceId or intent cannot be resolved; never guess permission.
 			if (row.resourceId() == null) {
-				if (!effectivePermissions.contains(PRODUCT_MANAGE)
-						&& !effectivePermissions.contains(RetryInitialStockPermissionPolicy.INVENTORY_STOCK_IN)) {
-					throw ProductException.forbidden(
-							"FORBIDDEN", "Không có quyền tra cứu thao tác khởi tạo tồn ban đầu.");
-				}
-			} else {
-				Backend.IntentSnapshot intent = backend.findInitialStockIntent(tenantId, row.resourceId())
-						.orElseThrow(() -> ProductException.forbidden(
-								"FORBIDDEN", "Không xác định được phạm vi quyền cho thao tác khởi tạo tồn ban đầu."));
-				String requiredPermission = retryPolicy.requiredPermission(intent.intentType());
-				if (!effectivePermissions.contains(requiredPermission)) {
-					throw ProductException.forbidden(
-							"FORBIDDEN", "Không có quyền tra cứu thao tác khởi tạo tồn ban đầu này.");
-				}
-				liveInitialStockStatus = intent.status().name();
+				throw ProductException.forbidden(
+						"FORBIDDEN", "Không xác định được phạm vi quyền cho thao tác khởi tạo tồn ban đầu.");
 			}
+			Backend.IntentSnapshot intent = backend.findInitialStockIntent(tenantId, row.resourceId())
+					.orElseThrow(() -> ProductException.forbidden(
+							"FORBIDDEN", "Không xác định được phạm vi quyền cho thao tác khởi tạo tồn ban đầu."));
+			String requiredPermission = retryPolicy.requiredPermission(intent.intentType());
+			if (!effectivePermissions.contains(requiredPermission)) {
+				throw ProductException.forbidden(
+						"FORBIDDEN", "Không có quyền tra cứu thao tác khởi tạo tồn ban đầu này.");
+			}
+			liveInitialStockStatus = intent.status().name();
 		} else if (operationType == ProductOperationType.CREATE_PRODUCT && row.resourceId() != null) {
 			liveInitialStockStatus = backend.findInitialStockIntent(tenantId, row.resourceId())
 					.map(snapshot -> snapshot.status().name())

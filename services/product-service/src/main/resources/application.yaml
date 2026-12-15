@@ -23,6 +23,12 @@ management:
 product:
   auth:
     base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+  inventory:
+    base-url: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+    service-credential: ${PRODUCT_INTERNAL_SERVICE_CREDENTIAL:}
+  initial-stock:
+    scheduler-enabled: ${PRODUCT_INITIAL_STOCK_SCHEDULER_ENABLED:true}
+    sweep-delay-ms: 30000
   internal-auth:
     # Provisional per-service credential map pending XN-AUTH-03; empty by default (fail-closed).
     credentials: {}
