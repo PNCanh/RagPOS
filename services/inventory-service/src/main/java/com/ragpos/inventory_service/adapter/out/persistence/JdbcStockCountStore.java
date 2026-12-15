@@ -3,6 +3,7 @@ package com.ragpos.inventory_service.adapter.out.persistence;
 import com.ragpos.inventory_service.application.port.out.StockCountStore;
 import com.ragpos.inventory_service.domain.model.AdjustmentStatus;
 import com.ragpos.inventory_service.domain.model.CountSessionStatus;
+import com.ragpos.inventory_service.domain.model.DiscrepancyReason;
 import com.ragpos.inventory_service.domain.model.InventoryException;
 import com.ragpos.inventory_service.domain.model.InventoryOperationType;
 import com.ragpos.inventory_service.domain.service.StockCountPolicy;
@@ -432,6 +433,238 @@ public class JdbcStockCountStore implements StockCountStore {
 		return new CancelOutcome.Cancelled(view);
 	}
 
+	@Override
+	@Transactional
+	public Optional<CountSessionView> findActiveSessionForActor(UUID tenantId, UUID actorUserId) {
+		Instant now = clock.instant();
+		Timestamp nowTs = Timestamp.from(now);
+		jdbc.sql("""
+				UPDATE stock_count_sessions
+				SET status = 'EXPIRED',
+				    closed_at = expires_at,
+				    updated_at = :now
+				WHERE tenant_id = :tenantId
+				  AND counted_by = :actorId
+				  AND status = 'OPEN'
+				  AND expires_at <= :now
+				""")
+				.param("tenantId", tenantId)
+				.param("actorId", actorUserId)
+				.param("now", nowTs)
+				.update();
+
+		return jdbc.sql("""
+				SELECT session_id, tenant_id, product_id, counted_by, status,
+				       opened_at, expires_at, extension_count, closed_at,
+				       recount_of_count_id, recount_of_adjustment_id, source_incident_id
+				FROM stock_count_sessions
+				WHERE tenant_id = :tenantId
+				  AND counted_by = :actorId
+				  AND status = 'OPEN'
+				  AND expires_at > :now
+				LIMIT 1
+				""")
+				.param("tenantId", tenantId)
+				.param("actorId", actorUserId)
+				.param("now", nowTs)
+				.query(JdbcStockCountStore::mapSessionRow)
+				.optional()
+				.map(r -> toView(r, true));
+	}
+
+	@Override
+	public Optional<SessionProductMeta> findSessionProductMeta(UUID tenantId, UUID sessionId) {
+		return jdbc.sql("""
+				SELECT s.session_id, s.product_id, s.counted_by,
+				       b.unit_code, b.quantity_scale, s.cutoff_on_hand, s.status
+				FROM stock_count_sessions s
+				JOIN inventory_balances b
+				  ON b.tenant_id = s.tenant_id AND b.product_id = s.product_id
+				WHERE s.tenant_id = :tenantId AND s.session_id = :sessionId
+				""")
+				.param("tenantId", tenantId)
+				.param("sessionId", sessionId)
+				.query((rs, rowNum) -> new SessionProductMeta(
+						rs.getObject("session_id", UUID.class),
+						rs.getObject("product_id", UUID.class),
+						rs.getObject("counted_by", UUID.class),
+						rs.getString("unit_code"),
+						rs.getInt("quantity_scale"),
+						rs.getBigDecimal("cutoff_on_hand"),
+						rs.getString("status")))
+				.optional();
+	}
+
+	@Override
+	@Transactional
+	public PreviewOutcome previewCount(
+			UUID tenantId,
+			UUID actorUserId,
+			UUID sessionId,
+			BigDecimal normalizedActualQuantity) {
+		UUID productId = findSessionProductId(tenantId, sessionId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		lockBalance(tenantId, productId);
+		SessionDetailRow row = lockSessionDetail(tenantId, sessionId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		Instant now = clock.instant();
+
+		if (!row.countedBy().equals(actorUserId)) {
+			throw InventoryException.forbidden("FORBIDDEN", "Chỉ người mở phiên mới được xem đối chiếu kiểm kê.");
+		}
+		if (row.status() == CountSessionStatus.COMPLETED || row.status() == CountSessionStatus.CANCELLED) {
+			throw InventoryException.conflict(
+					"SESSION_ALREADY_CLOSED", "Phiên kiểm kê đã kết thúc (" + row.status() + ").");
+		}
+		if (row.status() == CountSessionStatus.EXPIRED || StockCountPolicy.isExpiredAt(row.expiresAt(), now)) {
+			SessionRow expiredRow = row.status() == CountSessionStatus.OPEN
+					? markSessionExpiredLocked(tenantId, sessionId, row.expiresAt(), now)
+					: row.toSessionRow();
+			return new PreviewOutcome.Expired(toView(expiredRow, false));
+		}
+
+		BigDecimal delta = normalizedActualQuantity.subtract(row.cutoffOnHand());
+		return new PreviewOutcome.Ready(new CountPreviewResult(
+				row.cutoffOnHand(),
+				normalizedActualQuantity,
+				delta,
+				delta.compareTo(BigDecimal.ZERO) != 0));
+	}
+
+	@Override
+	@Transactional
+	public SubmitOutcome submitCount(SubmitPersistenceCommand cmd) {
+		OperationRequestSupport.ClaimResult claim = operations.claimOrReplayUser(
+				cmd.tenantId(), InventoryOperationType.SUBMIT_COUNT, cmd.requestKey(), cmd.requestHash(),
+				cmd.actorUserId(), SOURCE_SERVICE, cmd.sessionId());
+		if (!claim.claimed()) {
+			return new SubmitOutcome.Submitted(readStoredSubmission(claim.existingResultJson()));
+		}
+
+		UUID productId = findSessionProductId(cmd.tenantId(), cmd.sessionId())
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		lockBalance(cmd.tenantId(), productId);
+		SessionDetailRow row = lockSessionDetail(cmd.tenantId(), cmd.sessionId())
+				.orElseThrow(() -> InventoryException.notFound(
+						"COUNT_SESSION_NOT_FOUND", "Không tìm thấy phiên kiểm kê."));
+		Instant now = clock.instant();
+
+		if (!row.countedBy().equals(cmd.actorUserId())) {
+			throw InventoryException.forbidden("FORBIDDEN", "Chỉ người mở phiên mới được gửi kết quả kiểm kê.");
+		}
+		if (row.status() == CountSessionStatus.COMPLETED || row.status() == CountSessionStatus.CANCELLED) {
+			throw InventoryException.conflict(
+					"SESSION_ALREADY_CLOSED", "Phiên kiểm kê đã kết thúc (" + row.status() + ").");
+		}
+		if (row.status() == CountSessionStatus.EXPIRED || StockCountPolicy.isExpiredAt(row.expiresAt(), now)) {
+			SessionRow expiredRow = row.status() == CountSessionStatus.OPEN
+					? markSessionExpiredLocked(cmd.tenantId(), cmd.sessionId(), row.expiresAt(), now)
+					: row.toSessionRow();
+			markOperationExpired(cmd.tenantId(), claim.operationId(), cmd.sessionId(), "Phiên kiểm kê đã hết hạn trước khi gửi kết quả.");
+			return new SubmitOutcome.Expired(toView(expiredRow, false));
+		}
+
+		BigDecimal delta = cmd.actualQuantity().subtract(row.cutoffOnHand());
+		StockCountPolicy.validateDiscrepancyReason(delta, cmd.reasonCode(), cmd.note());
+
+		Timestamp nowTs = Timestamp.from(now);
+		InsertedCount insertedCount = jdbc.sql("""
+				INSERT INTO stock_counts (
+				    tenant_id, product_id, count_session_id, counted_at, cutoff_version,
+				    system_quantity, actual_quantity, counted_by, note,
+				    reason_code, recount_of_count_id, recount_of_adjustment_id, source_incident_id, created_at
+				)
+				VALUES (
+				    :tenantId, :productId, :sessionId, :countedAt, :cutoffVersion,
+				    :systemQty, :actualQty, :countedBy, :note,
+				    :reasonCode, :recountCountId, :recountAdjId, :sourceIncidentId, :countedAt
+				)
+				RETURNING count_id, delta_quantity, counted_at
+				""")
+				.param("tenantId", cmd.tenantId())
+				.param("productId", row.productId())
+				.param("sessionId", row.sessionId())
+				.param("countedAt", nowTs)
+				.param("cutoffVersion", row.cutoffVersion())
+				.param("systemQty", row.cutoffOnHand())
+				.param("actualQty", cmd.actualQuantity())
+				.param("countedBy", cmd.actorUserId())
+				.param("note", cmd.note())
+				.param("reasonCode", cmd.reasonCode() == null ? null : cmd.reasonCode().name())
+				.param("recountCountId", row.recountOfCountId())
+				.param("recountAdjId", row.recountOfAdjustmentId())
+				.param("sourceIncidentId", row.sourceIncidentId())
+				.query((rs, rowNum) -> new InsertedCount(
+						rs.getObject("count_id", UUID.class),
+						rs.getBigDecimal("delta_quantity"),
+						rs.getTimestamp("counted_at").toInstant()))
+				.single();
+
+		jdbc.sql("""
+				UPDATE stock_count_sessions
+				SET status = 'COMPLETED',
+				    closed_at = :now,
+				    updated_at = :now
+				WHERE tenant_id = :tenantId AND session_id = :sessionId AND status = 'OPEN'
+				""")
+				.param("now", nowTs)
+				.param("tenantId", cmd.tenantId())
+				.param("sessionId", row.sessionId())
+				.update();
+
+		UUID adjustmentId = null;
+		String adjustmentStatus = null;
+		if (insertedCount.deltaQuantity().compareTo(BigDecimal.ZERO) != 0 && cmd.createAdjustmentIfMismatch()) {
+			String adjReason = buildAdjustmentReason(cmd.reasonCode(), cmd.note());
+			adjustmentId = jdbc.sql("""
+					INSERT INTO stock_adjustment_requests (
+					    tenant_id, product_id, count_id, status, reason,
+					    requested_by, supersedes_id, created_at
+					)
+					VALUES (
+					    :tenantId, :productId, :countId, 'PENDING', :reason,
+					    :requestedBy, :supersedesId, :now
+					)
+					RETURNING adjustment_id
+					""")
+					.param("tenantId", cmd.tenantId())
+					.param("productId", row.productId())
+					.param("countId", insertedCount.countId())
+					.param("reason", adjReason)
+					.param("requestedBy", cmd.actorUserId())
+					.param("supersedesId", row.recountOfAdjustmentId())
+					.param("now", nowTs)
+					.query(UUID.class)
+					.single();
+			adjustmentStatus = AdjustmentStatus.PENDING.name();
+		}
+
+		CountSubmissionResult freshResult = new CountSubmissionResult(
+				insertedCount.countId(),
+				row.sessionId(),
+				row.productId(),
+				CountSessionStatus.COMPLETED.name(),
+				row.cutoffOnHand(),
+				cmd.actualQuantity(),
+				insertedCount.deltaQuantity(),
+				cmd.reasonCode() == null ? null : cmd.reasonCode().name(),
+				cmd.note(),
+				adjustmentId,
+				adjustmentStatus,
+				cmd.approvalBlockedReason(),
+				row.recountOfCountId(),
+				row.recountOfAdjustmentId(),
+				row.sourceIncidentId(),
+				insertedCount.countedAt(),
+				true);
+
+		operations.markSucceeded(cmd.tenantId(), claim.operationId(), serializeSubmissionResult(freshResult));
+		return new SubmitOutcome.Submitted(freshResult);
+	}
+
 	private Optional<SessionRow> findOpenSessionByProduct(UUID tenantId, UUID productId, Timestamp nowTs) {
 		return jdbc.sql("""
 				SELECT session_id, tenant_id, product_id, counted_by, status,
@@ -487,6 +720,94 @@ public class JdbcStockCountStore implements StockCountStore {
 						rs.getBigDecimal("on_hand_quantity"),
 						rs.getLong("version")))
 				.optional();
+	}
+
+	private Optional<SessionDetailRow> lockSessionDetail(UUID tenantId, UUID sessionId) {
+		return jdbc.sql("""
+				SELECT session_id, tenant_id, product_id, counted_by, status,
+				       cutoff_on_hand, cutoff_version, opened_at, expires_at, extension_count, closed_at,
+				       recount_of_count_id, recount_of_adjustment_id, source_incident_id
+				FROM stock_count_sessions
+				WHERE tenant_id = :tenantId AND session_id = :sessionId
+				FOR UPDATE
+				""")
+				.param("tenantId", tenantId)
+				.param("sessionId", sessionId)
+				.query((rs, rowNum) -> {
+					Timestamp closedTs = rs.getTimestamp("closed_at");
+					return new SessionDetailRow(
+							rs.getObject("session_id", UUID.class),
+							rs.getObject("tenant_id", UUID.class),
+							rs.getObject("product_id", UUID.class),
+							rs.getObject("counted_by", UUID.class),
+							CountSessionStatus.valueOf(rs.getString("status")),
+							rs.getBigDecimal("cutoff_on_hand"),
+							rs.getLong("cutoff_version"),
+							rs.getTimestamp("opened_at").toInstant(),
+							rs.getTimestamp("expires_at").toInstant(),
+							rs.getInt("extension_count"),
+							closedTs == null ? null : closedTs.toInstant(),
+							rs.getObject("recount_of_count_id", UUID.class),
+							rs.getObject("recount_of_adjustment_id", UUID.class),
+							rs.getObject("source_incident_id", UUID.class));
+				})
+				.optional();
+	}
+
+	private static String buildAdjustmentReason(DiscrepancyReason reasonCode, String note) {
+		String code = reasonCode == null ? DiscrepancyReason.UNKNOWN.name() : reasonCode.name();
+		if (note == null || note.isBlank()) {
+			return code;
+		}
+		return code + ": " + note;
+	}
+
+	private String serializeSubmissionResult(CountSubmissionResult res) {
+		Map<String, Object> map = new LinkedHashMap<>();
+		map.put("resourceId", res.countId());
+		map.put("countId", res.countId());
+		map.put("sessionId", res.sessionId());
+		map.put("productId", res.productId());
+		map.put("sessionStatus", res.sessionStatus());
+		map.put("systemQuantity", res.systemQuantity());
+		map.put("actualQuantity", res.actualQuantity());
+		map.put("deltaQuantity", res.deltaQuantity());
+		map.put("reasonCode", res.reasonCode());
+		map.put("note", res.note());
+		map.put("adjustmentId", res.adjustmentId());
+		map.put("adjustmentStatus", res.adjustmentStatus());
+		map.put("approvalBlockedReason", res.approvalBlockedReason());
+		map.put("recountOfCountId", res.recountOfCountId());
+		map.put("recountOfAdjustmentId", res.recountOfAdjustmentId());
+		map.put("sourceIncidentId", res.sourceIncidentId());
+		map.put("countedAt", res.countedAt());
+		return objectMapper.writeValueAsString(map);
+	}
+
+	private CountSubmissionResult readStoredSubmission(String json) {
+		if (json == null || json.isBlank()) {
+			throw InventoryException.serviceUnavailable(
+					"OPERATION_RESULT_MISSING", "Không đọc được kết quả kiểm kê đã lưu.");
+		}
+		StoredSubmissionView s = objectMapper.readValue(json, StoredSubmissionView.class);
+		return new CountSubmissionResult(
+				s.countId(),
+				s.sessionId(),
+				s.productId(),
+				s.sessionStatus(),
+				s.systemQuantity(),
+				s.actualQuantity(),
+				s.deltaQuantity(),
+				s.reasonCode(),
+				s.note(),
+				s.adjustmentId(),
+				s.adjustmentStatus(),
+				s.approvalBlockedReason(),
+				s.recountOfCountId(),
+				s.recountOfAdjustmentId(),
+				s.sourceIncidentId(),
+				s.countedAt(),
+				false);
 	}
 
 	private Optional<SessionRow> lockSession(UUID tenantId, UUID sessionId) {
@@ -635,6 +956,53 @@ public class JdbcStockCountStore implements StockCountStore {
 			UUID recountOfCountId,
 			UUID recountOfAdjustmentId,
 			UUID sourceIncidentId) {
+	}
+
+	private record InsertedCount(UUID countId, BigDecimal deltaQuantity, Instant countedAt) {
+	}
+
+	private record SessionDetailRow(
+			UUID sessionId,
+			UUID tenantId,
+			UUID productId,
+			UUID countedBy,
+			CountSessionStatus status,
+			BigDecimal cutoffOnHand,
+			long cutoffVersion,
+			Instant openedAt,
+			Instant expiresAt,
+			int extensionCount,
+			Instant closedAt,
+			UUID recountOfCountId,
+			UUID recountOfAdjustmentId,
+			UUID sourceIncidentId) {
+
+		SessionRow toSessionRow() {
+			return new SessionRow(
+					sessionId, tenantId, productId, countedBy, status,
+					openedAt, expiresAt, extensionCount, closedAt,
+					recountOfCountId, recountOfAdjustmentId, sourceIncidentId);
+		}
+	}
+
+	@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+	private record StoredSubmissionView(
+			UUID countId,
+			UUID sessionId,
+			UUID productId,
+			String sessionStatus,
+			BigDecimal systemQuantity,
+			BigDecimal actualQuantity,
+			BigDecimal deltaQuantity,
+			String reasonCode,
+			String note,
+			UUID adjustmentId,
+			String adjustmentStatus,
+			String approvalBlockedReason,
+			UUID recountOfCountId,
+			UUID recountOfAdjustmentId,
+			UUID sourceIncidentId,
+			Instant countedAt) {
 	}
 
 	@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)

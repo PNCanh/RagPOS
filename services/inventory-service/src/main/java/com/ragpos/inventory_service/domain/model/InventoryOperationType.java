@@ -11,7 +11,8 @@ public enum InventoryOperationType {
 	UPDATE_THRESHOLD(true),
 	OPEN_COUNT_SESSION(true),
 	EXTEND_COUNT_SESSION(true),
-	CANCEL_COUNT_SESSION(true);
+	CANCEL_COUNT_SESSION(true),
+	SUBMIT_COUNT(true);
 
 	private final boolean publicLookupAllowed;
 

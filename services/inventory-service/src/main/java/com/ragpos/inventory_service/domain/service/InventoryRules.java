@@ -83,6 +83,32 @@ public final class InventoryRules {
 		return quantity.setScale(allowedScale);
 	}
 
+	public static BigDecimal validateNonNegativeQuantity(BigDecimal quantity, int allowedScale, String fieldName, String label) {
+		if (quantity == null) {
+			throw InventoryException.badRequest(
+					"QUANTITY_REQUIRED", label + " không được để trống.",
+					Map.of(fieldName, "Số lượng là bắt buộc."));
+		}
+		if (quantity.compareTo(BigDecimal.ZERO) < 0) {
+			throw InventoryException.badRequest(
+					"INVALID_QUANTITY", label + " không được âm.",
+					Map.of(fieldName, "Số lượng phải >= 0."));
+		}
+		if (quantity.compareTo(MAX_NUMERIC_18_3) > 0) {
+			throw InventoryException.badRequest(
+					"QUANTITY_OUT_OF_RANGE", label + " vượt quá giới hạn lưu trữ NUMERIC(18,3).",
+					Map.of(fieldName, "Vượt quá giới hạn tối đa."));
+		}
+		BigDecimal normalized = normalizeDecimal(quantity);
+		if (normalized.scale() > allowedScale) {
+			String msg = allowedScale == 0
+					? "Đơn vị này chỉ chấp nhận số nguyên."
+					: "Đơn vị này chỉ cho phép tối đa " + allowedScale + " chữ số thập phân.";
+			throw InventoryException.badRequest("INVALID_QUANTITY_SCALE", msg, Map.of(fieldName, msg));
+		}
+		return quantity.setScale(allowedScale);
+	}
+
 	public static BigDecimal validateOptionalNonNegativeMinimum(BigDecimal minimum, int allowedScale) {
 		if (minimum == null) {
 			return null;

@@ -1,6 +1,9 @@
 package com.ragpos.inventory_service.application.port.out;
 
+import com.ragpos.inventory_service.domain.model.DiscrepancyReason;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface StockCountStore {
@@ -25,6 +28,18 @@ public interface StockCountStore {
 			String requestHash,
 			Instant now);
 
+	Optional<CountSessionView> findActiveSessionForActor(UUID tenantId, UUID actorUserId);
+
+	Optional<SessionProductMeta> findSessionProductMeta(UUID tenantId, UUID sessionId);
+
+	PreviewOutcome previewCount(
+			UUID tenantId,
+			UUID actorUserId,
+			UUID sessionId,
+			BigDecimal normalizedActualQuantity);
+
+	SubmitOutcome submitCount(SubmitPersistenceCommand cmd);
+
 	int expireOverdueForProductOrActor(UUID tenantId, UUID productId, UUID actorUserId, Instant now);
 
 	int expireOverdueSessions(Instant now, int batchSize);
@@ -38,6 +53,72 @@ public interface StockCountStore {
 			UUID recountOfAdjustmentId,
 			UUID sourceIncidentId,
 			Instant now) {
+	}
+
+	record SessionProductMeta(
+			UUID sessionId,
+			UUID productId,
+			UUID countedBy,
+			String unitCode,
+			int quantityScale,
+			BigDecimal cutoffOnHand,
+			String status) {
+	}
+
+	record SubmitPersistenceCommand(
+			UUID tenantId,
+			UUID actorUserId,
+			UUID sessionId,
+			String requestKey,
+			String requestHash,
+			BigDecimal actualQuantity,
+			DiscrepancyReason reasonCode,
+			String note,
+			boolean createAdjustmentIfMismatch,
+			String approvalBlockedReason) {
+	}
+
+	record CountPreviewResult(
+			BigDecimal cutoffSystemQuantity,
+			BigDecimal actualQuantity,
+			BigDecimal deltaQuantity,
+			boolean reasonRequired) {
+	}
+
+	record CountSubmissionResult(
+			UUID countId,
+			UUID sessionId,
+			UUID productId,
+			String sessionStatus,
+			BigDecimal systemQuantity,
+			BigDecimal actualQuantity,
+			BigDecimal deltaQuantity,
+			String reasonCode,
+			String note,
+			UUID adjustmentId,
+			String adjustmentStatus,
+			String approvalBlockedReason,
+			UUID recountOfCountId,
+			UUID recountOfAdjustmentId,
+			UUID sourceIncidentId,
+			Instant countedAt,
+			boolean newlySubmitted) {
+	}
+
+	sealed interface PreviewOutcome permits PreviewOutcome.Ready, PreviewOutcome.Expired {
+		record Ready(CountPreviewResult preview) implements PreviewOutcome {
+		}
+
+		record Expired(CountSessionView session) implements PreviewOutcome {
+		}
+	}
+
+	sealed interface SubmitOutcome permits SubmitOutcome.Submitted, SubmitOutcome.Expired {
+		record Submitted(CountSubmissionResult result) implements SubmitOutcome {
+		}
+
+		record Expired(CountSessionView session) implements SubmitOutcome {
+		}
 	}
 
 	/**
