@@ -1,0 +1,335 @@
+export type RoleCode = "OWNER" | "MANAGER" | "CASHIER" | "WAREHOUSE_STAFF" | "ADMIN";
+
+export interface AuthProfile {
+  userId: string;
+  tenantId: string | null;
+  businessName: string | null;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  role: RoleCode;
+  permissions: string[];
+  mustChangePassword: boolean;
+  mustSetupPin: boolean;
+}
+
+export type ProductOperationType =
+  | "CREATE_PRODUCT"
+  | "UPDATE_PRODUCT"
+  | "CHANGE_PRODUCT_STATUS"
+  | "CREATE_CATEGORY"
+  | "UPDATE_CATEGORY"
+  | "RETRY_INITIAL_STOCK";
+
+export type InventoryOperationType =
+  | "STOCK_IN"
+  | "STOCK_OUT"
+  | "COMPENSATE_STOCK"
+  | "UPDATE_THRESHOLD";
+
+export type CanonicalOperationType = ProductOperationType | InventoryOperationType;
+
+export const PRODUCT_OPERATION_TYPES: readonly ProductOperationType[] = [
+  "CREATE_PRODUCT",
+  "UPDATE_PRODUCT",
+  "CHANGE_PRODUCT_STATUS",
+  "CREATE_CATEGORY",
+  "UPDATE_CATEGORY",
+  "RETRY_INITIAL_STOCK",
+] as const;
+
+export const INVENTORY_OPERATION_TYPES: readonly InventoryOperationType[] = [
+  "STOCK_IN",
+  "STOCK_OUT",
+  "COMPENSATE_STOCK",
+  "UPDATE_THRESHOLD",
+] as const;
+
+export type RejectionClass =
+  | "DEFINITIVE_BUSINESS_REJECTION"
+  | "IDEMPOTENCY_CONFLICT"
+  | "IN_PROGRESS"
+  | "TRANSIENT_OR_UNCERTAIN"
+  | "AUTH_OR_PERMISSION";
+
+export interface LineErrorDto {
+  lineIndex: number;
+  productId: string;
+  code: string;
+  message: string;
+  availableQuantity?: number | null;
+}
+
+export interface ApiErrorResponse {
+  timestamp?: string;
+  status?: number;
+  code: string;
+  rejectionClass?: RejectionClass;
+  message: string;
+  fieldErrors?: Record<string, string>;
+  lineErrors?: LineErrorDto[];
+}
+
+export type CategoryStatus = "ACTIVE" | "INACTIVE";
+
+export interface CategoryRecord {
+  categoryId: string;
+  tenantId?: string;
+  categoryName: string;
+  status: CategoryStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProductStatus = "ACTIVE" | "INACTIVE" | "DISCONTINUED";
+export type InitialStockIntentType = "ZERO_BALANCE_INIT" | "POSITIVE_INITIAL_STOCK";
+export type InitialStockStatus = "PENDING" | "RETRY_REQUIRED" | "SUCCEEDED" | "FAILED";
+
+export interface ProductView {
+  productId: string;
+  tenantId: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  sku: string;
+  barcode: string | null;
+  productName: string;
+  unitCode: string;
+  quantityScale: number;
+  sellingPrice: number;
+  currency: string;
+  status: ProductStatus;
+  version: number;
+  priceUpdatedAt: string;
+  modifiedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  initialStockIntentType: InitialStockIntentType | null;
+  initialStockStatus: InitialStockStatus | null;
+  initialQuantity: number | null;
+  inventoryVoucherId: string | null;
+  initialStockLastError: string | null;
+}
+
+export interface ProductChangeLogView {
+  logId: string;
+  action: string;
+  beforeData: string | null;
+  afterData: string | null;
+  actorUserId: string | null;
+  occurredAt: string;
+}
+
+export interface ProductDetailView {
+  product: ProductView;
+  recentChanges: ProductChangeLogView[];
+}
+
+export interface ProductExportRow {
+  sku: string;
+  barcode: string | null;
+  productName: string;
+  categoryName: string | null;
+  unitCode: string;
+  sellingPrice: number;
+  currency: string;
+  status: ProductStatus;
+}
+
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface InitialStockStatusView {
+  productId: string;
+  intentType: InitialStockIntentType;
+  status: InitialStockStatus;
+  initialQuantity: number;
+  inventoryVoucherId: string | null;
+  lastError: string | null;
+}
+
+export type OperationLookupStatus =
+  | "NOT_FOUND"
+  | "PROCESSING"
+  | "SUCCEEDED"
+  | "FAILED"
+  | "NEEDS_RECONCILIATION";
+
+export interface OperationStatusView {
+  operationType: string;
+  requestKey: string;
+  status: OperationLookupStatus;
+  resourceId: string | null;
+  resourceCode: string | null;
+  initialStockStatus?: InitialStockStatus | null;
+  errorCode: string | null;
+  rejectionClass: RejectionClass | null;
+  errorMessage: string | null;
+  updatedAt: string | null;
+}
+
+export type StockStatus = "OUT_OF_STOCK" | "ALL_RESERVED" | "LOW_STOCK" | "NORMAL";
+
+export interface InventoryBalanceView {
+  productId: string;
+  sku: string;
+  barcode: string | null;
+  productName: string;
+  unitCode: string;
+  quantityScale: number;
+  productStatus: ProductStatus;
+  balanceInitialized: boolean;
+  onHandQuantity: number | null;
+  reservedQuantity: number | null;
+  availableQuantity: number | null;
+  minimumQuantity: number | null;
+  stockStatus: StockStatus | null;
+  isUnderThreshold: boolean;
+  balanceVersion: number | null;
+  updatedAt: string | null;
+  activeCountLocked: boolean;
+}
+
+export interface BalanceListResponse {
+  items: InventoryBalanceView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  fetchedAt: string;
+}
+
+export type StockInReasonCode = "NEW_PURCHASE" | "REPLENISHMENT" | "GIFT_RECEIVED" | "OTHER";
+export type StockOutReasonCode =
+  | "DAMAGED"
+  | "EXPIRED"
+  | "LOSS"
+  | "INTERNAL_USE"
+  | "GIFT"
+  | "RETURN_TO_SUPPLIER"
+  | "OTHER";
+
+export interface VoucherLineResult {
+  transactionId: string;
+  productId: string;
+  sku: string | null;
+  productName: string | null;
+  unitCode: string;
+  deltaQuantity: number;
+  beforeOnHand: number;
+  afterOnHand: number;
+  beforeReserved: number;
+  afterReserved: number;
+  afterAvailable: number;
+}
+
+export interface VoucherResult {
+  voucherId: string;
+  voucherCode: string;
+  voucherType: string;
+  reasonCode: string;
+  reasonDetail: string | null;
+  sourceName: string | null;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  alertId: string | null;
+  lines: VoucherLineResult[];
+  replayed: boolean;
+}
+
+export interface CompensateResult {
+  compensationTransactionId: string;
+  originalTransactionId: string;
+  productId: string;
+  movementType: string;
+  deltaQuantity: number;
+  beforeOnHand: number;
+  afterOnHand: number;
+  beforeReserved: number;
+  afterReserved: number;
+  afterAvailable: number;
+  unitCode: string;
+  reasonCode: string;
+  reasonDetail: string;
+  createdAt: string;
+  replayed: boolean;
+}
+
+export interface LedgerEntryView {
+  transactionId: string;
+  productId: string;
+  sku: string | null;
+  productName: string | null;
+  movementType: string;
+  deltaQuantity: number;
+  beforeOnHand: number;
+  afterOnHand: number;
+  beforeReserved: number;
+  afterReserved: number;
+  unitCode: string;
+  quantityScale: number;
+  voucherId: string | null;
+  voucherCode: string | null;
+  voucherType: string | null;
+  sourceName: string | null;
+  note: string | null;
+  isInitialStock: boolean;
+  reasonCode: string | null;
+  reasonDetail: string | null;
+  compensatesTransactionId: string | null;
+  compensatedByTransactionId: string | null;
+  compensatedByTransactionIds?: string[];
+  canCompensate: boolean;
+  referenceId: string | null;
+  referenceType: string | null;
+  actorUserId: string | null;
+  sourceService?: string | null;
+  createdAt: string;
+}
+
+export interface PagedLedgerView {
+  items: LedgerEntryView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export type InventoryAlertType =
+  | "DAMAGE_LOSS_STOCK_OUT"
+  | "RECONCILIATION_OVERDUE"
+  | "LATE_PAYMENT_AFTER_RELEASE"
+  | "RETURN_DAMAGED"
+  | "RETURN_DISCREPANCY";
+
+export interface AlertView {
+  alertId: string;
+  alertType: InventoryAlertType;
+  referenceType: string;
+  referenceId: string;
+  title: string;
+  voucherId: string | null;
+  actorUserId: string | null;
+  reasonCode: string | null;
+  summaryPayloadJson: string;
+  status: "UNREAD" | "READ" | "ACKNOWLEDGED";
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  createdAt: string;
+}
+
+export interface PollAlertsResponse {
+  items: AlertView[];
+  unacknowledgedCount: number;
+  unreadCount: number;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  polledAt: string;
+}
