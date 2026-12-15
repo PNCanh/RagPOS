@@ -1,14 +1,23 @@
 import type {
+  ActiveSessionResponse,
+  AdjustmentDecisionResult,
+  AdjustmentHistoryView,
   AlertView,
   BalanceListResponse,
   CategoryRecord,
   CompensateResult,
+  CountPreviewResult,
+  CountSessionHistoryView,
+  CountSessionView,
+  CountSubmissionResult,
   InitialStockStatusView,
   InventoryBalanceView,
   LedgerEntryView,
   OperationStatusView,
+  PagedAdjustmentsView,
   PagedLedgerView,
   PagedResult,
+  PagedSessionsView,
   PollAlertsResponse,
   ProductDetailView,
   ProductExportRow,
@@ -234,7 +243,13 @@ export function isOperationStatusViewFor(
         expectedOperationType === "CHANGE_PRODUCT_STATUS" ||
         expectedOperationType === "UPDATE_CATEGORY" ||
         expectedOperationType === "UPDATE_THRESHOLD" ||
-        expectedOperationType === "RETRY_INITIAL_STOCK") &&
+        expectedOperationType === "RETRY_INITIAL_STOCK" ||
+        expectedOperationType === "OPEN_COUNT_SESSION" ||
+        expectedOperationType === "EXTEND_COUNT_SESSION" ||
+        expectedOperationType === "CANCEL_COUNT_SESSION" ||
+        expectedOperationType === "APPROVE_ADJUSTMENT" ||
+        expectedOperationType === "REJECT_ADJUSTMENT" ||
+        expectedOperationType === "WITHDRAW_ADJUSTMENT") &&
       v.resourceId !== expectedResourceId
     ) {
       return false;
@@ -254,7 +269,8 @@ export function isInventoryBalanceView(v: unknown): v is InventoryBalanceView {
     !PRODUCT_STATUSES.has(v.productStatus) ||
     typeof v.balanceInitialized !== "boolean" ||
     typeof v.isUnderThreshold !== "boolean" ||
-    typeof v.activeCountLocked !== "boolean"
+    typeof v.activeCountLocked !== "boolean" ||
+    (v.hasPendingNegativeAdjustment !== undefined && typeof v.hasPendingNegativeAdjustment !== "boolean")
   ) {
     return false;
   }
@@ -414,4 +430,355 @@ export function isPollAlertsResponse(v: unknown): v is PollAlertsResponse {
     isFiniteNumber(v.totalElements) &&
     isFiniteNumber(v.totalPages)
   );
+}
+
+const COUNT_SESSION_STATUSES = new Set(["OPEN", "COMPLETED", "CANCELLED", "EXPIRED"]);
+const ADJUSTMENT_STATUSES = new Set(["PENDING", "APPROVED", "REJECTED", "WITHDRAWN"]);
+const DISCREPANCY_REASON_CODES = new Set([
+  "DAMAGED",
+  "LOST",
+  "UNRECORDED_SALE",
+  "WRONG_RECORD",
+  "UNKNOWN",
+  "OTHER",
+]);
+
+function isSameScaledDecimal(a: number, b: number): boolean {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return Math.round(a * 1000) === Math.round(b * 1000);
+}
+
+function hasNullableProductMeta(v: Record<string, unknown>): boolean {
+  const allNull =
+    v.sku === null &&
+    v.productName === null &&
+    v.unitCode === null &&
+    v.quantityScale === null;
+  if (allNull) {
+    return true;
+  }
+  const skuOk = v.sku === null || isNonEmptyString(v.sku);
+  const nameOk = v.productName === null || isNonEmptyString(v.productName);
+  const unitOk =
+    (v.unitCode === null && v.quantityScale === null) ||
+    isValidUnitScale(v.unitCode, v.quantityScale);
+  return skuOk && nameOk && unitOk;
+}
+
+export function isCountSessionView(
+  v: unknown,
+  expected?: {
+    sessionId?: string;
+    productId?: string;
+    status?: string;
+    minExtensionCount?: number;
+  },
+): v is CountSessionView {
+  if (!isRecord(v)) return false;
+  if (
+    !isNonEmptyString(v.sessionId) ||
+    !isNonEmptyString(v.productId) ||
+    typeof v.status !== "string" ||
+    !COUNT_SESSION_STATUSES.has(v.status) ||
+    !isNonEmptyString(v.openedAt) ||
+    !isNonEmptyString(v.expiresAt) ||
+    typeof v.extensionCount !== "number" ||
+    !Number.isInteger(v.extensionCount) ||
+    v.extensionCount < 0 ||
+    typeof v.maxExtensions !== "number" ||
+    !Number.isInteger(v.maxExtensions) ||
+    v.maxExtensions < 0 ||
+    v.extensionCount > v.maxExtensions ||
+    !isNullableString(v.recountOfAdjustmentId) ||
+    !isNullableString(v.recountOfCountId) ||
+    !isNullableString(v.sourceIncidentId) ||
+    typeof v.resumedExisting !== "boolean"
+  ) {
+    return false;
+  }
+  const openedMs = Date.parse(v.openedAt);
+  const expiresMs = Date.parse(v.expiresAt);
+  if (!Number.isFinite(openedMs) || !Number.isFinite(expiresMs) || expiresMs <= openedMs) {
+    return false;
+  }
+  if (expected?.sessionId && v.sessionId !== expected.sessionId) return false;
+  if (expected?.productId && v.productId !== expected.productId) return false;
+  if (expected?.status && v.status !== expected.status) return false;
+  if (expected?.minExtensionCount !== undefined && v.extensionCount < expected.minExtensionCount) {
+    return false;
+  }
+  return true;
+}
+
+export function isActiveSessionResponse(v: unknown): v is ActiveSessionResponse {
+  if (!isRecord(v)) return false;
+  return (
+    v.activeSession === null ||
+    isCountSessionView(v.activeSession, { status: "OPEN" })
+  );
+}
+
+export function isCountPreviewResult(
+  v: unknown,
+  expectedActualQuantity?: number,
+): v is CountPreviewResult {
+  if (!isRecord(v)) return false;
+  if (
+    !isFiniteNumber(v.cutoffSystemQuantity) ||
+    v.cutoffSystemQuantity < 0 ||
+    !isFiniteNumber(v.actualQuantity) ||
+    v.actualQuantity < 0 ||
+    !isFiniteNumber(v.deltaQuantity) ||
+    typeof v.reasonRequired !== "boolean"
+  ) {
+    return false;
+  }
+  if (
+    expectedActualQuantity !== undefined &&
+    !isSameScaledDecimal(v.actualQuantity, expectedActualQuantity)
+  ) {
+    return false;
+  }
+  if (!isSameScaledDecimal(v.actualQuantity - v.cutoffSystemQuantity, v.deltaQuantity)) {
+    return false;
+  }
+  const expectedReasonRequired = !isSameScaledDecimal(v.deltaQuantity, 0);
+  return v.reasonRequired === expectedReasonRequired;
+}
+
+export function isCountSubmissionResult(
+  v: unknown,
+  expectedSessionId?: string,
+  expectedProductId?: string,
+): v is CountSubmissionResult {
+  if (!isRecord(v)) return false;
+  const reasonOk =
+    v.reasonCode === null ||
+    (typeof v.reasonCode === "string" && DISCREPANCY_REASON_CODES.has(v.reasonCode));
+  const adjStatusOk =
+    v.adjustmentStatus === null ||
+    (typeof v.adjustmentStatus === "string" && ADJUSTMENT_STATUSES.has(v.adjustmentStatus));
+  if (
+    !isNonEmptyString(v.countId) ||
+    !isNonEmptyString(v.sessionId) ||
+    !isNonEmptyString(v.productId) ||
+    v.sessionStatus !== "COMPLETED" ||
+    !isFiniteNumber(v.systemQuantity) ||
+    v.systemQuantity < 0 ||
+    !isFiniteNumber(v.actualQuantity) ||
+    v.actualQuantity < 0 ||
+    !isFiniteNumber(v.deltaQuantity) ||
+    !reasonOk ||
+    !isNullableString(v.note) ||
+    !isNullableString(v.adjustmentId) ||
+    !adjStatusOk ||
+    !isNullableString(v.approvalBlockedReason) ||
+    !isNullableString(v.recountOfCountId) ||
+    !isNullableString(v.recountOfAdjustmentId) ||
+    !isNullableString(v.sourceIncidentId) ||
+    !isNonEmptyString(v.countedAt) ||
+    typeof v.newlySubmitted !== "boolean"
+  ) {
+    return false;
+  }
+  if (expectedSessionId && v.sessionId !== expectedSessionId) return false;
+  if (expectedProductId && v.productId !== expectedProductId) return false;
+  if (!isSameScaledDecimal(v.actualQuantity - v.systemQuantity, v.deltaQuantity)) {
+    return false;
+  }
+  if (isSameScaledDecimal(v.deltaQuantity, 0)) {
+    return v.adjustmentId === null && v.adjustmentStatus === null;
+  }
+  const createdPending =
+    isNonEmptyString(v.adjustmentId) &&
+    v.adjustmentStatus === "PENDING" &&
+    v.approvalBlockedReason === null;
+  const blockedWithoutAdj =
+    v.adjustmentId === null &&
+    v.adjustmentStatus === null &&
+    isNonEmptyString(v.approvalBlockedReason);
+  return createdPending || blockedWithoutAdj;
+}
+
+export function isCountSessionHistoryView(v: unknown): v is CountSessionHistoryView {
+  if (!isRecord(v)) return false;
+  if (
+    !isNonEmptyString(v.sessionId) ||
+    !isNonEmptyString(v.productId) ||
+    !hasNullableProductMeta(v) ||
+    typeof v.status !== "string" ||
+    !COUNT_SESSION_STATUSES.has(v.status) ||
+    !isNonEmptyString(v.openedAt) ||
+    !isNonEmptyString(v.expiresAt) ||
+    typeof v.extensionCount !== "number" ||
+    typeof v.maxExtensions !== "number" ||
+    !isNonEmptyString(v.countedBy)
+  ) {
+    return false;
+  }
+  if (v.status === "COMPLETED") {
+    const reasonOk =
+      v.reasonCode === null ||
+      (typeof v.reasonCode === "string" && DISCREPANCY_REASON_CODES.has(v.reasonCode));
+    const adjStatusOk =
+      v.adjustmentStatus === null ||
+      (typeof v.adjustmentStatus === "string" && ADJUSTMENT_STATUSES.has(v.adjustmentStatus));
+    return (
+      isNonEmptyString(v.countId) &&
+      isFiniteNumber(v.systemQuantity) &&
+      isFiniteNumber(v.actualQuantity) &&
+      isFiniteNumber(v.deltaQuantity) &&
+      reasonOk &&
+      adjStatusOk
+    );
+  }
+  // Blind privacy: non-COMPLETED sessions must never expose systemQuantity/actualQuantity/deltaQuantity
+  return (
+    v.countId === null &&
+    v.systemQuantity === null &&
+    v.actualQuantity === null &&
+    v.deltaQuantity === null &&
+    v.adjustmentId === null
+  );
+}
+
+export function isPagedSessionsView(v: unknown): v is PagedSessionsView {
+  if (!isRecord(v)) return false;
+  return (
+    Array.isArray(v.items) &&
+    v.items.every(isCountSessionHistoryView) &&
+    isFiniteNumber(v.page) &&
+    isFiniteNumber(v.size) &&
+    isFiniteNumber(v.totalElements) &&
+    isFiniteNumber(v.totalPages)
+  );
+}
+
+export function isAdjustmentHistoryView(v: unknown): v is AdjustmentHistoryView {
+  if (!isRecord(v)) return false;
+  const reasonOk =
+    v.reasonCode === null ||
+    (typeof v.reasonCode === "string" && DISCREPANCY_REASON_CODES.has(v.reasonCode));
+  const balancesAllNull =
+    v.currentOnHand === null && v.currentReserved === null && v.projectedOnHand === null;
+  const balancesAllNumbers =
+    isFiniteNumber(v.currentOnHand) &&
+    v.currentOnHand >= 0 &&
+    isFiniteNumber(v.currentReserved) &&
+    v.currentReserved >= 0 &&
+    isFiniteNumber(v.projectedOnHand) &&
+    isFiniteNumber(v.deltaQuantity) &&
+    isSameScaledDecimal(v.currentOnHand + v.deltaQuantity, v.projectedOnHand);
+  if (!balancesAllNull && !balancesAllNumbers) {
+    return false;
+  }
+  return (
+    isNonEmptyString(v.adjustmentId) &&
+    isNonEmptyString(v.countId) &&
+    isNonEmptyString(v.sessionId) &&
+    isNonEmptyString(v.productId) &&
+    hasNullableProductMeta(v) &&
+    typeof v.status === "string" &&
+    ADJUSTMENT_STATUSES.has(v.status) &&
+    isNonEmptyString(v.requestedBy) &&
+    isNullableString(v.decidedBy) &&
+    isNullableString(v.decisionReason) &&
+    isNullableString(v.withdrawReason) &&
+    isNullableString(v.approvedLedgerTxId) &&
+    isNullableString(v.decidedAt) &&
+    isNullableString(v.withdrawnAt) &&
+    isNonEmptyString(v.createdAt) &&
+    typeof v.isOverdue === "boolean" &&
+    isFiniteNumber(v.pendingHours) &&
+    v.pendingHours >= 0 &&
+    isFiniteNumber(v.systemQuantity) &&
+    isFiniteNumber(v.actualQuantity) &&
+    isFiniteNumber(v.deltaQuantity) &&
+    reasonOk &&
+    isNullableString(v.note) &&
+    isNonEmptyString(v.countedAt) &&
+    isNullableString(v.recountOfAdjustmentId) &&
+    isNullableString(v.recountOfCountId) &&
+    isNullableString(v.sourceIncidentId) &&
+    typeof v.canApprove === "boolean" &&
+    typeof v.canWithdraw === "boolean"
+  );
+}
+
+export function isPagedAdjustmentsView(v: unknown): v is PagedAdjustmentsView {
+  if (!isRecord(v)) return false;
+  return (
+    Array.isArray(v.items) &&
+    v.items.every(isAdjustmentHistoryView) &&
+    isFiniteNumber(v.page) &&
+    isFiniteNumber(v.size) &&
+    isFiniteNumber(v.totalElements) &&
+    isFiniteNumber(v.totalPages)
+  );
+}
+
+export function isAdjustmentDecisionResult(
+  v: unknown,
+  expectedStatus?: "APPROVED" | "REJECTED" | "WITHDRAWN",
+  expectedAdjustmentId?: string,
+): v is AdjustmentDecisionResult {
+  if (!isRecord(v)) return false;
+  if (
+    !isNonEmptyString(v.adjustmentId) ||
+    !isNonEmptyString(v.countId) ||
+    !isNonEmptyString(v.productId) ||
+    typeof v.status !== "string" ||
+    !isFiniteNumber(v.deltaQuantity) ||
+    typeof v.replayed !== "boolean"
+  ) {
+    return false;
+  }
+  if (expectedAdjustmentId && v.adjustmentId !== expectedAdjustmentId) {
+    return false;
+  }
+  if (expectedStatus && v.status !== expectedStatus) {
+    return false;
+  }
+  if (v.status === "APPROVED") {
+    return (
+      isNonEmptyString(v.transactionId) &&
+      isFiniteNumber(v.onHandBefore) &&
+      v.onHandBefore >= 0 &&
+      isFiniteNumber(v.onHandAfter) &&
+      v.onHandAfter >= 0 &&
+      isFiniteNumber(v.reservedAfter) &&
+      v.reservedAfter >= 0 &&
+      v.onHandAfter >= v.reservedAfter &&
+      isSameScaledDecimal(v.onHandBefore + v.deltaQuantity, v.onHandAfter) &&
+      v.decisionReason === null &&
+      v.withdrawReason === null &&
+      isNonEmptyString(v.decidedAt) &&
+      v.withdrawnAt === null
+    );
+  }
+  if (v.status === "REJECTED") {
+    return (
+      v.transactionId === null &&
+      v.onHandBefore === null &&
+      v.onHandAfter === null &&
+      v.reservedAfter === null &&
+      isNonEmptyString(v.decisionReason) &&
+      v.withdrawReason === null &&
+      isNonEmptyString(v.decidedAt) &&
+      v.withdrawnAt === null
+    );
+  }
+  if (v.status === "WITHDRAWN") {
+    return (
+      v.transactionId === null &&
+      v.onHandBefore === null &&
+      v.onHandAfter === null &&
+      v.reservedAfter === null &&
+      v.decisionReason === null &&
+      isNonEmptyString(v.withdrawReason) &&
+      v.decidedAt === null &&
+      isNonEmptyString(v.withdrawnAt)
+    );
+  }
+  return false;
 }

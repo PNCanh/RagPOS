@@ -42,19 +42,48 @@ export interface UseOperationSubmissionOptions<TResult> {
   onLookupSucceeded?: (lookup: OperationStatusView) => Promise<void> | void;
 }
 
-export function extractExpectedResourceId(operationType: string, scope?: string | null): string | null {
-  if (!scope) return null;
-  const prefixes: Record<string, string> = {
-    UPDATE_PRODUCT: "update-",
-    CHANGE_PRODUCT_STATUS: "status-",
-    UPDATE_CATEGORY: "cat-",
-    UPDATE_THRESHOLD: "thr-",
-    RETRY_INITIAL_STOCK: "retry-init-",
-  };
-  const prefix = prefixes[operationType];
-  if (prefix && scope.startsWith(prefix)) {
-    const rest = scope.slice(prefix.length).trim();
-    return rest || null;
+export function extractExpectedResourceId(
+  operationType: string,
+  scope?: string | null,
+  canonicalPayload?: unknown,
+): string | null {
+  if (scope) {
+    const prefixes: Record<string, string> = {
+      UPDATE_PRODUCT: "update-",
+      CHANGE_PRODUCT_STATUS: "status-",
+      UPDATE_CATEGORY: "cat-",
+      UPDATE_THRESHOLD: "thr-",
+      RETRY_INITIAL_STOCK: "retry-init-",
+      EXTEND_COUNT_SESSION: "extend-",
+      CANCEL_COUNT_SESSION: "cancel-",
+      APPROVE_ADJUSTMENT: "approve-",
+      REJECT_ADJUSTMENT: "reject-",
+      WITHDRAW_ADJUSTMENT: "withdraw-",
+    };
+    const prefix = prefixes[operationType];
+    if (prefix && scope.startsWith(prefix)) {
+      const rest = scope.slice(prefix.length).trim();
+      if (rest) return rest;
+    }
+  }
+  if (canonicalPayload && typeof canonicalPayload === "object") {
+    const rec = canonicalPayload as Record<string, unknown>;
+    if (
+      (operationType === "APPROVE_ADJUSTMENT" ||
+        operationType === "REJECT_ADJUSTMENT" ||
+        operationType === "WITHDRAW_ADJUSTMENT") &&
+      typeof rec.adjustmentId === "string" &&
+      rec.adjustmentId.trim()
+    ) {
+      return rec.adjustmentId.trim();
+    }
+    if (
+      (operationType === "EXTEND_COUNT_SESSION" || operationType === "CANCEL_COUNT_SESSION") &&
+      typeof rec.sessionId === "string" &&
+      rec.sessionId.trim()
+    ) {
+      return rec.sessionId.trim();
+    }
   }
   return null;
 }
@@ -177,7 +206,11 @@ export function useOperationSubmission<TResult>({
   const performLookup = useCallback(
     async (currentState: SubmissionState, runSig = signatureRef.current): Promise<SubmissionState> => {
       if (!currentState.requestKey) return currentState;
-      const expectedResourceId = extractExpectedResourceId(ctx.operationType, ctx.resourceScopeId);
+      const expectedResourceId = extractExpectedResourceId(
+        ctx.operationType,
+        ctx.resourceScopeId,
+        currentState.canonicalPayload,
+      );
       try {
         const lookup = await lookupFn(ctx.operationType, currentState.requestKey, expectedResourceId);
         if (signatureRef.current !== runSig) {
@@ -332,6 +365,7 @@ export function useOperationSubmission<TResult>({
       payload: unknown,
       summaryLabel: string,
       executeFn: (requestKey: string, canonicalPayload: unknown) => Promise<TResult>,
+      customRequestKey?: string | null,
     ): Promise<TResult | null> => {
       if (activePromiseRef.current || isLockedStatus(stateRef.current.status)) {
         return null;
@@ -341,6 +375,7 @@ export function useOperationSubmission<TResult>({
         payload,
         summaryLabel,
         stateRef.current,
+        customRequestKey,
       );
       if (started.warningMessage) {
         setStorageWarning(started.warningMessage);

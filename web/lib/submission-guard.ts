@@ -967,6 +967,7 @@ export function createInflightRecoveryStore({
     payload: unknown,
     summaryLabel: string,
     currentState?: SubmissionState,
+    customRequestKey?: string | null,
   ): {
     state: SubmissionState;
     started: boolean;
@@ -990,7 +991,11 @@ export function createInflightRecoveryStore({
     }
     const cleanPayload = sanitizeCanonicalPayload(payload);
     const hash = canonicalHash(cleanPayload);
-    const next = beginSubmit(baseline, generateKey, cleanPayload, hash, summaryLabel);
+    const keyGenerator =
+      customRequestKey && customRequestKey.trim()
+        ? () => customRequestKey.trim()
+        : generateKey;
+    const next = beginSubmit(baseline, keyGenerator, cleanPayload, hash, summaryLabel);
     const persisted = persistFromState(ctx, next);
     return {
       state: next,

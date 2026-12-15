@@ -25,7 +25,14 @@ export type InventoryOperationType =
   | "STOCK_IN"
   | "STOCK_OUT"
   | "COMPENSATE_STOCK"
-  | "UPDATE_THRESHOLD";
+  | "UPDATE_THRESHOLD"
+  | "OPEN_COUNT_SESSION"
+  | "EXTEND_COUNT_SESSION"
+  | "CANCEL_COUNT_SESSION"
+  | "SUBMIT_COUNT"
+  | "APPROVE_ADJUSTMENT"
+  | "REJECT_ADJUSTMENT"
+  | "WITHDRAW_ADJUSTMENT";
 
 export type CanonicalOperationType = ProductOperationType | InventoryOperationType;
 
@@ -192,6 +199,7 @@ export interface InventoryBalanceView {
   balanceVersion: number | null;
   updatedAt: string | null;
   activeCountLocked: boolean;
+  hasPendingNegativeAdjustment?: boolean;
 }
 
 export interface BalanceListResponse {
@@ -332,4 +340,160 @@ export interface PollAlertsResponse {
   totalElements: number;
   totalPages: number;
   polledAt: string;
+}
+
+export type CountSessionStatus = "OPEN" | "COMPLETED" | "CANCELLED" | "EXPIRED";
+
+export type AdjustmentStatus = "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+
+export type DiscrepancyReasonCode =
+  | "DAMAGED"
+  | "LOST"
+  | "UNRECORDED_SALE"
+  | "WRONG_RECORD"
+  | "UNKNOWN"
+  | "OTHER";
+
+export interface CountSessionView {
+  sessionId: string;
+  productId: string;
+  status: CountSessionStatus;
+  openedAt: string;
+  expiresAt: string;
+  extensionCount: number;
+  maxExtensions: number;
+  recountOfAdjustmentId: string | null;
+  recountOfCountId: string | null;
+  sourceIncidentId: string | null;
+  resumedExisting: boolean;
+}
+
+export interface ActiveSessionResponse {
+  activeSession: CountSessionView | null;
+}
+
+export interface CountPreviewResult {
+  cutoffSystemQuantity: number;
+  actualQuantity: number;
+  deltaQuantity: number;
+  reasonRequired: boolean;
+}
+
+export interface CountSubmissionResult {
+  countId: string;
+  sessionId: string;
+  productId: string;
+  sessionStatus: CountSessionStatus;
+  systemQuantity: number;
+  actualQuantity: number;
+  deltaQuantity: number;
+  reasonCode: DiscrepancyReasonCode | null;
+  note: string | null;
+  adjustmentId: string | null;
+  adjustmentStatus: AdjustmentStatus | null;
+  approvalBlockedReason: string | null;
+  recountOfCountId: string | null;
+  recountOfAdjustmentId: string | null;
+  sourceIncidentId: string | null;
+  countedAt: string;
+  newlySubmitted: boolean;
+}
+
+export interface CountSessionHistoryView {
+  sessionId: string;
+  productId: string;
+  sku: string | null;
+  productName: string | null;
+  unitCode: string | null;
+  quantityScale: number | null;
+  status: CountSessionStatus;
+  openedAt: string;
+  expiresAt: string;
+  extensionCount: number;
+  maxExtensions: number;
+  countedBy: string;
+  recountOfAdjustmentId: string | null;
+  recountOfCountId: string | null;
+  sourceIncidentId: string | null;
+  closedAt: string | null;
+  closedReason: string | null;
+  closedBy: string | null;
+  countId: string | null;
+  systemQuantity: number | null;
+  actualQuantity: number | null;
+  deltaQuantity: number | null;
+  reasonCode: DiscrepancyReasonCode | null;
+  note: string | null;
+  countedAt: string | null;
+  adjustmentId: string | null;
+  adjustmentStatus: AdjustmentStatus | null;
+}
+
+export interface PagedSessionsView {
+  items: CountSessionHistoryView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface AdjustmentHistoryView {
+  adjustmentId: string;
+  countId: string;
+  sessionId: string;
+  productId: string;
+  sku: string | null;
+  productName: string | null;
+  unitCode: string | null;
+  quantityScale: number | null;
+  status: AdjustmentStatus;
+  requestedBy: string;
+  decidedBy: string | null;
+  decisionReason: string | null;
+  withdrawReason: string | null;
+  approvedLedgerTxId: string | null;
+  decidedAt: string | null;
+  withdrawnAt: string | null;
+  createdAt: string;
+  isOverdue: boolean;
+  pendingHours: number;
+  systemQuantity: number;
+  actualQuantity: number;
+  deltaQuantity: number;
+  reasonCode: DiscrepancyReasonCode | null;
+  note: string | null;
+  countedAt: string;
+  recountOfAdjustmentId: string | null;
+  recountOfCountId: string | null;
+  sourceIncidentId: string | null;
+  currentOnHand: number | null;
+  currentReserved: number | null;
+  projectedOnHand: number | null;
+  canApprove: boolean;
+  canWithdraw: boolean;
+}
+
+export interface PagedAdjustmentsView {
+  items: AdjustmentHistoryView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface AdjustmentDecisionResult {
+  adjustmentId: string;
+  countId: string;
+  productId: string;
+  status: AdjustmentStatus;
+  deltaQuantity: number;
+  transactionId: string | null;
+  onHandBefore: number | null;
+  onHandAfter: number | null;
+  reservedAfter: number | null;
+  decisionReason: string | null;
+  withdrawReason: string | null;
+  decidedAt: string | null;
+  withdrawnAt: string | null;
+  replayed: boolean;
 }

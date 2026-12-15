@@ -28,6 +28,21 @@ import {
   searchStockLedger,
   updateBalanceThreshold,
 } from "@/features/inventory/api";
+import {
+  approveAdjustment,
+  cancelCountSession,
+  extendCountSession,
+  getActiveCountSession,
+  getAdjustmentDetail,
+  getCountSessionDetail,
+  listAdjustments,
+  listCountSessions,
+  openCountSession,
+  previewCountSession,
+  rejectAdjustment,
+  submitCountSession,
+  withdrawAdjustment,
+} from "@/features/inventory/count-api";
 
 const originalFetch = globalThis.fetch;
 
@@ -466,5 +481,85 @@ describe("D6-05: runtime response schema validators across ALL Product & Invento
       )) as typeof fetch;
     const rec = await lookupInventoryOperation("STOCK_OUT", "k-out");
     expect(rec.status).toBe("NEEDS_RECONCILIATION");
+  });
+
+  it("validates Phase 2 stock count & adjustment API wrappers strictly", async () => {
+    await expectInvalidSchema(() => getActiveCountSession(), {});
+    await expectInvalidSchema(() => openCountSession({ productId: "p-1" }, "k-open"), {
+      sessionId: "s-1",
+    });
+    await expectInvalidSchema(() => extendCountSession("s-1", "extend-s-1-1"), {
+      sessionId: "other-session",
+      productId: "p-1",
+      status: "OPEN",
+      openedAt: "2026-12-15T10:00:00Z",
+      expiresAt: "2026-12-15T10:25:00Z",
+      extensionCount: 1,
+      maxExtensions: 2,
+      resumedExisting: false,
+    });
+    await expectInvalidSchema(() => cancelCountSession("s-1", null, "k-cancel"), {});
+    await expectInvalidSchema(() => previewCountSession("s-1", 5), {
+      cutoffSystemQuantity: 10,
+      actualQuantity: -1,
+      deltaQuantity: -11,
+      reasonRequired: true,
+    });
+    await expectInvalidSchema(
+      () => submitCountSession("s-1", { actualQuantity: 5 }, "k-sub"),
+      { countId: "c-1" },
+    );
+    await expectInvalidSchema(() => listCountSessions(), { items: [] });
+    await expectInvalidSchema(() => getCountSessionDetail("s-1"), { sessionId: "s-1" });
+    await expectInvalidSchema(() => listAdjustments(), { items: [] });
+    await expectInvalidSchema(() => getAdjustmentDetail("a-1"), { adjustmentId: "a-1" });
+    await expectInvalidSchema(() => approveAdjustment("a-1", "k-app"), {
+      adjustmentId: "a-1",
+      countId: "c-1",
+      productId: "p-1",
+      status: "APPROVED",
+      deltaQuantity: -2,
+      transactionId: null,
+      onHandBefore: 10,
+      onHandAfter: 8,
+      reservedAfter: 0,
+      decisionReason: null,
+      withdrawReason: null,
+      decidedAt: "2026-12-15T10:00:00Z",
+      withdrawnAt: null,
+      replayed: false,
+    });
+    await expectInvalidSchema(() => rejectAdjustment("a-1", "Sai số", "k-rej"), {
+      adjustmentId: "a-1",
+      countId: "c-1",
+      productId: "p-1",
+      status: "REJECTED",
+      deltaQuantity: -2,
+      transactionId: null,
+      onHandBefore: null,
+      onHandAfter: null,
+      reservedAfter: null,
+      decisionReason: "",
+      withdrawReason: null,
+      decidedAt: "2026-12-15T10:00:00Z",
+      withdrawnAt: null,
+      replayed: false,
+    });
+    await expectInvalidSchema(() => withdrawAdjustment("a-1", "Kiểm lại", "k-wd"), {
+      adjustmentId: "a-1",
+      countId: "c-1",
+      productId: "p-1",
+      status: "REJECTED",
+      deltaQuantity: -2,
+      transactionId: null,
+      onHandBefore: null,
+      onHandAfter: null,
+      reservedAfter: null,
+      decisionReason: "Sai command",
+      withdrawReason: null,
+      decidedAt: "2026-12-15T10:00:00Z",
+      withdrawnAt: null,
+      replayed: false,
+    });
   });
 });
