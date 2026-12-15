@@ -12,7 +12,10 @@ public enum InventoryOperationType {
 	OPEN_COUNT_SESSION(true),
 	EXTEND_COUNT_SESSION(true),
 	CANCEL_COUNT_SESSION(true),
-	SUBMIT_COUNT(true);
+	SUBMIT_COUNT(true),
+	APPROVE_ADJUSTMENT(true),
+	REJECT_ADJUSTMENT(true),
+	WITHDRAW_ADJUSTMENT(true);
 
 	private final boolean publicLookupAllowed;
 

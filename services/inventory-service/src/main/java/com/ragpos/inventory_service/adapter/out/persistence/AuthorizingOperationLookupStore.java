@@ -40,8 +40,9 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 			case STOCK_OUT -> perms.contains("inventory.stock_out");
 			case COMPENSATE_STOCK -> isOwner;
 			case UPDATE_THRESHOLD -> isOwner && perms.contains("inventory.threshold.manage");
-			case OPEN_COUNT_SESSION, EXTEND_COUNT_SESSION, SUBMIT_COUNT -> perms.contains("inventory.count");
+			case OPEN_COUNT_SESSION, EXTEND_COUNT_SESSION, SUBMIT_COUNT, WITHDRAW_ADJUSTMENT -> perms.contains("inventory.count");
 			case CANCEL_COUNT_SESSION -> isOwner || perms.contains("inventory.count");
+			case APPROVE_ADJUSTMENT, REJECT_ADJUSTMENT -> isOwner && perms.contains("inventory.adjust.approve");
 			default -> false;
 		};
 		if (!allowed) {
@@ -55,6 +56,7 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				           result_data ->> 'voucherId',
 				           result_data ->> 'compensationTransactionId',
 				           result_data ->> 'countId',
+				           result_data ->> 'adjustmentId',
 				           result_data ->> 'sessionId',
 				           result_data ->> 'resourceId',
 				           result_data ->> 'productId'
