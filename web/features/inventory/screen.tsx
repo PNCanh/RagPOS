@@ -1,18 +1,39 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, Field } from "@/components/ui";
 import { loginWithPassword, logoutSession, useAuthSession } from "@/lib/auth-session";
 import { InventoryBalanceTab } from "@/features/inventory/balance-tab";
+import { getActiveCountSession } from "@/features/inventory/count-api";
+import type { SelectedCountProduct } from "@/features/inventory/count-session-panel";
 import { StockLedgerTab } from "@/features/inventory/ledger-tab";
 import { OwnerAlertsBar } from "@/features/inventory/owner-alerts-bar";
+import { StockCountTab } from "@/features/inventory/stock-count-tab";
 import { ProductCatalogTab } from "@/features/products/product-tab";
+import type { CountSessionView } from "@/types/product-inventory";
 
-type WorkspaceTab = "products" | "balances" | "ledger";
+type WorkspaceTab = "products" | "balances" | "counts" | "ledger";
 
-export function InventoryScreen() {
+export function InventoryScreen({
+  initialSourceIncidentId = null,
+}: {
+  initialSourceIncidentId?: string | null;
+} = {}) {
   const { profile, loading, authError, reload, isOwner, hasPermission } = useAuthSession();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("products");
+  const [sourceIncidentId] = useState<string | null>(() => {
+    if (initialSourceIncidentId?.trim()) return initialSourceIncidentId.trim();
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("sourceIncidentId")?.trim() || null;
+    }
+    return null;
+  });
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    sourceIncidentId ? "counts" : "products",
+  );
   const [ledgerProductFilter, setLedgerProductFilter] = useState<string | undefined>();
+  const [selectedCountProduct, setSelectedCountProduct] = useState<SelectedCountProduct | null>(
+    null,
+  );
+  const [activeCountSession, setActiveCountSession] = useState<CountSessionView | null>(null);
   const [toast, setToast] = useState("");
 
   // Quick real auth login form when cookie session isn't established yet
@@ -30,21 +51,55 @@ export function InventoryScreen() {
   const canReadProducts = hasPermission("product.read");
   const canReadBalances = hasPermission("inventory.read");
   const canReadLedger = hasPermission("inventory.history.read");
+  const canCount = hasPermission("inventory.count");
+  const canApproveCount = isOwner && hasPermission("inventory.adjust.approve");
+  const canViewCounts = canCount || canApproveCount || canReadLedger;
+
+  useEffect(() => {
+    if (!profile || !canCount) return;
+    let active = true;
+    getActiveCountSession()
+      .then((res) => {
+        if (active) setActiveCountSession(res.activeSession);
+      })
+      .catch(() => {
+        // Silent banner lookup failure; session tab displays explicit error when opened.
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, canCount]);
+
+  const handleSessionChanged = useCallback((sess: CountSessionView | null) => {
+    setActiveCountSession(sess);
+  }, []);
 
   const effectiveTab: WorkspaceTab =
     activeTab === "products" && !canReadProducts
       ? canReadBalances
         ? "balances"
-        : "ledger"
+        : canViewCounts
+          ? "counts"
+          : "ledger"
       : activeTab === "balances" && !canReadBalances
         ? canReadProducts
           ? "products"
-          : "ledger"
-        : activeTab === "ledger" && !canReadLedger
+          : canViewCounts
+            ? "counts"
+            : "ledger"
+        : activeTab === "counts" && !canViewCounts
           ? canReadProducts
             ? "products"
-            : "balances"
-          : activeTab;
+            : canReadBalances
+              ? "balances"
+              : "ledger"
+          : activeTab === "ledger" && !canReadLedger
+            ? canReadProducts
+              ? "products"
+              : canReadBalances
+                ? "balances"
+                : "counts"
+            : activeTab;
 
   async function handleSignIn(event: FormEvent) {
     event.preventDefault();
@@ -105,7 +160,7 @@ export function InventoryScreen() {
     );
   }
 
-  if (!canReadProducts && !canReadBalances && !canReadLedger) {
+  if (!canReadProducts && !canReadBalances && !canReadLedger && !canViewCounts) {
     return (
       <section className="panel panel-body stack">
         <h1>Không có quyền truy cập</h1>
@@ -146,6 +201,27 @@ export function InventoryScreen() {
 
       <OwnerAlertsBar isOwner={isOwner} sessionKey={`${tenantId}:${userId}`} onNotify={setToast} />
 
+      {canCount && activeCountSession && activeCountSession.status === "OPEN" && effectiveTab !== "counts" && (
+        <div
+          role="status"
+          className="row between wrap"
+          style={{
+            background: "#eff6ff",
+            border: "1px solid #93c5fd",
+            padding: 12,
+            borderRadius: 8,
+            gap: 8,
+          }}
+        >
+          <span>
+            Bạn đang có <strong>phiên kiểm kê đang mở</strong> ({activeCountSession.sessionId.slice(0, 8)}).
+          </span>
+          <Button type="button" variant="secondary" onClick={() => setActiveTab("counts")}>
+            Mở phiên kiểm kê
+          </Button>
+        </div>
+      )}
+
       <div className="tabs" role="tablist" aria-label="Phân hệ Sản phẩm và Kho">
         {canReadProducts && (
           <button
@@ -167,6 +243,17 @@ export function InventoryScreen() {
             onClick={() => setActiveTab("balances")}
           >
             Tồn kho & Phiếu kho
+          </button>
+        )}
+        {canViewCounts && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === "counts"}
+            className={effectiveTab === "counts" ? "selected" : ""}
+            onClick={() => setActiveTab("counts")}
+          >
+            Kiểm kê
           </button>
         )}
         {canReadLedger && (
@@ -201,6 +288,34 @@ export function InventoryScreen() {
             setLedgerProductFilter(productId);
             setActiveTab("ledger");
           }}
+          onStartCount={(item) => {
+            setSelectedCountProduct({
+              productId: item.productId,
+              sku: item.sku,
+              productName: item.productName,
+              unitCode: item.unitCode,
+              quantityScale: item.quantityScale,
+            });
+            setActiveTab("counts");
+          }}
+          onNotify={setToast}
+        />
+      )}
+
+      {effectiveTab === "counts" && canViewCounts && (
+        <StockCountTab
+          tenantId={tenantId}
+          userId={userId}
+          isOwner={isOwner}
+          permissions={profile.permissions}
+          initialProduct={selectedCountProduct}
+          initialSourceIncidentId={sourceIncidentId}
+          onClearInitialProduct={() => setSelectedCountProduct(null)}
+          onInspectLedger={(productId) => {
+            setLedgerProductFilter(productId);
+            setActiveTab("ledger");
+          }}
+          onSessionChanged={handleSessionChanged}
           onNotify={setToast}
         />
       )}

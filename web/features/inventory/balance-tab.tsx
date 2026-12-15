@@ -62,6 +62,7 @@ export function InventoryBalanceTab({
   isOwner,
   permissions,
   onInspectLedger,
+  onStartCount,
   onNotify,
 }: {
   tenantId: string;
@@ -69,11 +70,13 @@ export function InventoryBalanceTab({
   isOwner: boolean;
   permissions: string[];
   onInspectLedger: (productId: string) => void;
+  onStartCount?: (item: InventoryBalanceView) => void;
   onNotify: (msg: string) => void;
 }) {
   const canStockIn = permissions.includes("inventory.stock_in");
   const canStockOut = permissions.includes("inventory.stock_out");
   const canThreshold = isOwner && permissions.includes("inventory.threshold.manage");
+  const canCount = permissions.includes("inventory.count");
 
   const [query, setQuery] = useState("");
   const [underThresholdOnly, setUnderThresholdOnly] = useState(false);
@@ -386,6 +389,10 @@ export function InventoryBalanceTab({
                         {item.isUnderThreshold && item.stockStatus !== "LOW_STOCK" && (
                           <Badge tone="amber">Dưới ngưỡng</Badge>
                         )}
+                        {item.activeCountLocked && <Badge tone="blue">Đang kiểm kê</Badge>}
+                        {item.hasPendingNegativeAdjustment && (
+                          <Badge tone="red">Có điều chỉnh giảm chờ duyệt</Badge>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -393,6 +400,15 @@ export function InventoryBalanceTab({
                         <button type="button" onClick={() => onInspectLedger(item.productId)}>
                           Lịch sử kho
                         </button>
+                        {canCount &&
+                          onStartCount &&
+                          item.balanceInitialized &&
+                          (item.productStatus !== "DISCONTINUED" ||
+                            (item.onHandQuantity ?? 0) > 0) && (
+                            <button type="button" onClick={() => onStartCount(item)}>
+                              Kiểm kê
+                            </button>
+                          )}
                         {canThreshold && (
                           <button type="button" onClick={() => openThresholdModal(item)}>
                             Ngưỡng
