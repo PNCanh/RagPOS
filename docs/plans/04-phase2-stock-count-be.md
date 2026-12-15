@@ -177,7 +177,7 @@ Expected: PASS.
    - *Action & Assertions:* An mở X lúc `09:00` và Bình mở Y lúc `09:00` → cả hai thành công với `expiresAt = 09:15`, `CountSessionView` không chứa trường `cutoffOnHand`; truyền `sourceIncidentId` gọi `ReturnIncidentLinkPort.validateIncidentForProduct` và lưu `sourceIncidentId`.
    - *RED:* Fail do chưa có `OpenCountSession`.
 
-- [ ] **Step 2: Chạy test xác nhận FAIL**
+- [x] **Step 2: Chạy test xác nhận FAIL**
 
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: FAIL.
@@ -219,7 +219,7 @@ Expected: PASS.
    - *Action & Assertions:* Bình hủy phiên của An → `assertThrows(403)`; Chủ hộ hủy phiên của An thiếu lý do → `assertThrows(400, "CANCEL_REASON_REQUIRED")`; Chủ hộ hủy với lý do `"Cần nhập gấp"` → `status="CANCELLED"`, mở khóa ngay, `0` bản ghi `stock_counts`.
    - *RED:* Fail do chưa có `ManageCountSession`.
 
-- [ ] **Step 2: Chạy test xác nhận FAIL**
+- [x] **Step 2: Chạy test xác nhận FAIL**
 
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: FAIL.
@@ -259,7 +259,7 @@ Expected: PASS.
 4. `createsPendingAdjustmentForStaffAndCommitsExpiredOnLateSubmit`: nhân viên gửi `delta=-5, reason=DAMAGED` → `adjustmentId != null, status="PENDING"`, `S`/`R` không đổi, replay trả cùng `countId`/`adjustmentId`; gửi lúc `now >= expiresAt` → store trả `SubmitOutcome.Expired` (commit `EXPIRED`) và service ném `409 SESSION_EXPIRED`.
    - *RED:* Fail do chưa có `SubmitCountResult`.
 
-- [ ] **Step 2: Chạy test xác nhận FAIL**
+- [x] **Step 2: Chạy test xác nhận FAIL**
 
 Run: `bash ./mvnw -B test -Dtest=SubmitCountResultTest`
 Expected: FAIL.
@@ -298,7 +298,7 @@ Expected: PASS.
 3. `allowsOnlyRequesterToWithdrawPendingWithReason`: người gửi rút `PENDING` có lý do → `WITHDRAWN`, `S` không đổi; Chủ hộ hoặc nhân viên khác gọi rút yêu cầu của người gửi → `assertThrows(403)`.
    - *RED:* Fail do chưa có `ProcessAdjustmentRequest`.
 
-- [ ] **Step 2: Chạy test xác nhận FAIL**
+- [x] **Step 2: Chạy test xác nhận FAIL**
 
 Run: `bash ./mvnw -B test -Dtest=ProcessAdjustmentRequestTest`
 Expected: FAIL.
@@ -350,7 +350,7 @@ Expected: PASS.
     - **Test F13 (commit-safe expiry):** gọi `extend` và `submit` sau `expires_at` → nhận `409 SESSION_EXPIRED` VÀ truy vấn mới trong PostgreSQL xác nhận `stock_count_sessions.status = 'EXPIRED'` đã được lưu bền vững, sản phẩm đã mở khóa!
     - **Test concurrency:** 2 user mở cùng SP (chỉ 1 thắng); 1 user mở 2 SP (chỉ 1 thắng); rút và duyệt đồng thời trên cùng `adjustmentId` (chỉ 1 trạng thái cuối).
 
-- [ ] **Step 2: Chạy tests xác nhận FAIL**
+- [x] **Step 2: Chạy tests xác nhận FAIL**
 
 Run: `bash ./mvnw -B test -Dtest=StockCountControllersTest`
 Expected: FAIL.
@@ -371,5 +371,6 @@ Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `veri
 
 - [x] Toàn bộ `FR-INV04`, `FR-INV05` và các quy tắc BE thuộc `SC01–SC25` đã được cài đặt & kiểm chứng nội bộ (*Verified internally* bằng unit/MockMvc + PostgreSQL 17.10; các phần liên service *Pending external integration* gồm Auth `XN-AUTH-05`, Order `XN-ORDER-05`, Return `T14` Plan 07, và UI ở Plan 05).
 - [x] `F13` (commit `EXPIRED` không bị rollback khi trả `409`), `F14` (retry gia hạn không tiêu lượt) và `F12` (hook liên kết `sourceIncidentId` + phục hồi `D9-03`) được kiểm chứng đầy đủ.
-- [x] Kiểm chứng DB tách 4 bước (`F20`): `smoke_inventory.psql` pass 11 assertions trên baseline (trước 004), `verify_inventory_002/003/004.psql` và kiểm thử legacy `FAIL_ON_SHARED` / `REMAP` pass trên PG 17.10 cô lập.
-- [x] `bash ./mvnw -B verify` xanh tại `services/inventory-service`.
+- [x] Kiểm chứng DB tách 4 bước (`F20`): `smoke_inventory.psql` pass 11 assertions trên baseline (trước 004), `smoke_inventory_post_004.psql` pass 11 assertions sau 004 (`stock_counts_session_fk`, partial unique locks, `WITHDRAWN`), `verify_inventory_002/003/004.psql` và kiểm thử legacy `FAIL_ON_SHARED` / `REMAP` pass trên PG 17.10 cô lập.
+- [x] Concurrency & rollback matrix (`StockCountPostgresIntegrationTest.d1008ExtendedConcurrencyAndFailureRollbackMatrixInPostgres`) và real Jackson FE–BE contract (`StockCountControllersTest.d1008MatchesAndVerifiesExactStockCountContractJsonFixture`) đều PASS trên PG 17.10 cô lập (`0` skipped).
+- [x] `mvnw -B verify` xanh tại `services/inventory-service`.

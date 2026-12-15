@@ -1,6 +1,6 @@
 # Tổng quan Implementation Plan · Product Service & Inventory Service
 
-> **Trạng thái:** Bản kế hoạch đã cập nhật sau vòng review độc lập lần 1 (`F01–F20`), lần 2 (`V2-01–V2-10`) và lần 3 (`V3-01–V3-08`). Chưa triển khai code, chưa sửa schema/migration, chưa cài dependency, chưa commit.
+> **Trạng thái (cập nhật Đợt 11):** Đã hoàn tất triển khai & kiểm chứng nội bộ/FE–BE cô lập cho Phase 1 (Plan 01–03) và Phase 2 (Plan 04–05); **chưa** triển khai Phase 3–4 (Plan 06–07). Các điểm `XN-AUTH-06`, `XN-DESIGN-01`, `XN-DESIGN-02`, `XN-DB-04` và `XN-FE-TEST` đã được chốt; các điểm liên nhóm (`XN-AUTH-01/02/03/05`, `XN-ORDER-01..06`, `XN-PAY-01`, `XN-GATEWAY-01`, `XN-DB-01`, `XN-FE-SHELL`, `XN-FE-ALERTS` toàn workspace) giữ trạng thái *Pending external integration*.
 > **Cơ sở:** Đối chiếu đặc tả [`docs/requirements/product-inventory-spec.md`](../requirements/product-inventory-spec.md) (bản review 14/12/2026, 92 quyết định nghiệp vụ: `P01–P16`, `SC01–SC25` kiểm kê, `K01–K18`, `R01–R18`, `T01–T15`), kiến trúc tại [`docs/conventions-and-architecture.md`](../conventions-and-architecture.md), CSDL tại [`docs/database.md`](../database.md) và mã nguồn tại `cdfb204`.
 > **Phạm vi sở hữu:** Product Service (BE + FE) và Inventory Service (BE + FE). Không tự quyết định hoặc sửa mã của nhóm Auth, Order/POS, Payment, Reporting, RAG hoặc shared layout ngoài phạm vi được duyệt.
 
@@ -222,9 +222,16 @@ Tất cả số Task, tên `operation_type` chuẩn và tên class/file test dư
 
 ---
 
-## 4. Điểm chưa chốt (Cần review / xác nhận — KHÔNG tự chốt)
+## 4. Trạng thái các điểm xác nhận & phụ thuộc liên nhóm
 
-Toàn bộ mục dưới đây vẫn là **đề xuất chưa được người dùng chốt**. Lưu ý 3 phương án reviewer từng khuyến nghị (**chưa được người dùng xác nhận**, không coi là quyết định nghiệp vụ đã duyệt): (1) `product.manage` cho retry tồn `0` & `inventory.stock_in` cho tồn dương (`XN-AUTH-06`), (2) tối đa 1 lần bù thành công trên mỗi dòng giao dịch gốc (`XN-DESIGN-02`), và (3) lưu cảnh báo bền vững + polling 15 giây khi Chủ hộ online (`XN-DESIGN-01 / XN-FE-ALERTS`).
+Đã chốt chính thức trong quá trình triển khai Phase 1–2:
+- `XN-AUTH-06`: `ZERO_BALANCE_INIT` yêu cầu `product.manage`, `POSITIVE_INITIAL_STOCK` yêu cầu `inventory.stock_in`.
+- `XN-DESIGN-02`: Tối đa 1 lần bù thành công trên mỗi dòng giao dịch gốc (`STOCK_IN`/`STOCK_OUT` thủ công), có DB constraint chống bù trùng.
+- `XN-DESIGN-01`: Lưu cảnh báo bền vững trong `inventory_alerts` + FE polling mỗi 15 giây khi Chủ hộ online (tích hợp toàn workspace vẫn phối hợp `XN-FE-ALERTS`).
+- `XN-DB-04`: Đã chốt phương án A (`FAIL_ON_SHARED` mặc định / explicit `REMAP` trên migration `004`).
+- `XN-FE-TEST`: Đã sử dụng `vitest` + `@testing-library/react` + `jsdom` kết hợp `node --experimental-strip-types --test`.
+
+Các mục dưới đây thuộc phối hợp liên service hoặc môi trường dùng chung (*Pending external integration*):
 
 ### 4.1 Phối hợp với nhóm Auth (`services/authentication-service`)
 
@@ -234,7 +241,7 @@ Toàn bộ mục dưới đây vẫn là **đề xuất chưa được người 
 | `XN-AUTH-02` | Mã quyền giao dịch bù (`K10`, chỉ `OWNER`) và đối soát (`R16`, `OWNER`) | **Trước nghiệm thu Phase 1 / Trước Phase 3** (Plan 02 T6, Plan 06 T5) | Nhóm Auth + Bạn | **Khuyến nghị:** Dùng `actor.isOwner()` kết hợp quyền kho ở giai đoạn đầu, nâng cấp sang mã quyền riêng khi Auth bổ sung. |
 | `XN-AUTH-03` | Chuẩn xác thực danh tính service-to-service (`F04`, `V2-05`) | **Trước triển khai Phase 1** (Plan 01 T1/T6, Plan 02 T1/T2/T3) | Nhóm Auth + Bạn | **Khuyến nghị:** Per-service credential map (`Authorization: ServiceToken <token>`) cấu hình qua env hoặc service JWT ký bởi Auth; bỏ hẳn niềm tin vào `X-Source-Service` tự khai. |
 | `XN-AUTH-05` | Endpoint nội bộ kiểm tra tenant có Chủ hộ khác sở hữu `inventory.adjust.approve` (`SC05`) | **Trước triển khai Phase 2** (Plan 04 T4) | Nhóm Auth | **Khuyến nghị:** `GET /internal/auth/tenants/{tenantId}/has-other-approver?excludeUserId=...` sau port `TenantApproverDirectory`. |
-| `XN-AUTH-06` | Quyền retry khởi tạo tồn đầu `0` (`ZERO_BALANCE_INIT` — `V2-06`, `V3-03`) | **Trước triển khai Plan 01 T6 / Plan 03 T3–T4** (Phase 1) | Bạn | **Khuyến nghị reviewer (CHƯA ĐƯỢC BẠN CHỐT):** `product.manage` cho `ZERO_BALANCE_INIT` (không cấp thêm `inventory.stock_in` cho Quản lý) và `inventory.stock_in` cho `POSITIVE_INITIAL_STOCK`. *Thay thế:* cho phép cả `inventory.stock_in` retry tồn `0`. |
+| `XN-AUTH-06` | Quyền retry khởi tạo tồn đầu `0` (`ZERO_BALANCE_INIT` — `V2-06`, `V3-03`) | Phase 1 (Plan 01 T6 / Plan 03 T3–T4) | Bạn | **ĐÃ CHỐT & ĐÃ TRIỂN KHAI:** `ZERO_BALANCE_INIT` yêu cầu `product.manage`; `POSITIVE_INITIAL_STOCK` yêu cầu `inventory.stock_in`. Áp dụng thống nhất trên application, controller, operation lookup và FE. |
 
 ### 4.2 Phối hợp với nhóm Order/POS (`services/order-service`) & Payment
 
@@ -256,10 +263,10 @@ Toàn bộ mục dưới đây vẫn là **đề xuất chưa được người 
 | `XN-DB-04` | Migration `inventory_db/004` (15 bảng) & chính sách xử lý `stock_counts` legacy dùng chung `count_session_id` (`V3-07B`) | **Đã chốt (Phương án A)** | Bạn | **ĐÃ CHỐT (Phương án A — `FAIL_ON_SHARED` mặc định):** Chặn an toàn khi phát hiện `count_session_id` dùng chung và từ chối mọi mode không hợp lệ. Chỉ cho phép `REMAP` sang `session_id` riêng + lưu `legacy_count_session_id` + gắn FK ghép 3 cột `(tenant_id, product_id, count_session_id)` khi người vận hành cấu hình rõ `SET ragpos.migration_004_legacy_mode = 'REMAP'`. |
 | `XN-DB-04B` | Review migration `inventory_db/005` (16 bảng, gồm `price_verification_status`, `expected_price_snapshot`, `reservation_reconciliations`) | **Trước triển khai Phase 3** (Plan 06 T1) | Bạn | Không ảnh hưởng Phase 1–2. |
 | `XN-DB-05` | Xử lý dữ liệu hàng trả cũ có `damaged_quantity > 0` nhưng `damage_reason_code IS NULL` khi áp dụng `inventory_db/006` (`V2-09`) | **Trước triển khai Phase 4** (Plan 07 T1) | Bạn | **Khuyến nghị (A):** Giữ `damage_reason_code = NULL` và áp dụng `CHECK (...) NOT VALID` (bảo toàn 100% `condition_note`, chặn chặt bản ghi mới). *Thay thế (B):* Backfill `'LEGACY_UNSPECIFIED'` để constraint `VALID` toàn bảng. |
-| `XN-DESIGN-01 / XN-FE-ALERTS` | Kênh & độ trễ cảnh báo Chủ hộ phạm vi workspace (`K08`, `R15`, `R17`, `T11`, `T14`, `F07`) | **Trước nghiệm thu Phase 1** (Plan 02 T5, Plan 03 T6) | Bạn + Chủ sở hữu Shared FE | **Khuyến nghị reviewer (CHƯA ĐƯỢC BẠN CHỐT):** Lưu cảnh báo bền vững `inventory_alerts` + polling 15 giây khi Chủ hộ online trong `WorkspaceLayout`. *Thay thế:* polling 30 giây hoặc SSE nếu cần < 2s. |
-| `XN-DESIGN-02` | Chính sách số lần bù cho 1 dòng giao dịch gốc (`K10–K11`, `F09`) | **Trước triển khai Plan 02 T6** (Phase 1) | Bạn | **Khuyến nghị reviewer (CHƯA ĐƯỢC BẠN CHỐT):** Đề xuất A (tối đa 1 lần bù thành công/dòng gốc) vs Đề xuất B (nhiều đợt miễn tổng `<= |original_delta|`). |
-| `XN-FE-SHELL` | Đồng bộ `web/components/app-shell.tsx` từ `useDemo()` sang `useAuthSession()` (`F16`) | **Trước nghiệm thu Phase 1 FE** (Plan 03 T7) | Chủ sở hữu Shared FE + Bạn | Không tự sửa toàn bộ `AppShell`; phối hợp chủ sở hữu shared FE. |
-| `XN-FE-TEST` | Công cụ component test FE nếu cần thêm dependency (`F19`) | **Trước triển khai Plan 03 T3–T7** (nếu chạy component tests tự động) | Bạn | Pure TS helpers chạy sẵn bằng `node --experimental-strip-types --test web/tests/*.test.mts` (0 dependency); đề xuất `vitest` + `@testing-library/react` + `jsdom` khi bạn duyệt. |
+| `XN-DESIGN-01 / XN-FE-ALERTS` | Kênh & độ trễ cảnh báo Chủ hộ (`K08`, `R15`, `R17`, `T11`, `T14`, `F07`) | Phase 1 (`AppShell` tích hợp trước nghiệm thu hệ thống) | Bạn + Chủ sở hữu Shared FE | **ĐÃ CHỐT CƠ CHẾ BE/FE:** Lưu cảnh báo bền vững `inventory_alerts` + polling 15 giây khi Chủ hộ online (`<OwnerAlertsBar />` trong `/inventory`). *Chờ liên nhóm:* gắn toàn workspace trong `AppShell`. |
+| `XN-DESIGN-02` | Chính sách số lần bù cho 1 dòng giao dịch gốc (`K10–K11`, `F09`) | Phase 1 (Plan 02 T6) | Bạn | **ĐÃ CHỐT & ĐÃ TRIỂN KHAI:** Phương án A — tối đa 1 lần bù thành công trên mỗi dòng giao dịch gốc (kể cả bù một phần), có constraint PostgreSQL chống race condition. |
+| `XN-FE-SHELL` | Đồng bộ `web/components/app-shell.tsx` từ `useDemo()` sang `useAuthSession()` (`F16`) | **Trước nghiệm thu hệ thống Phase 1 FE** | Chủ sở hữu Shared FE + Bạn | Không tự sửa toàn bộ `AppShell`; phối hợp chủ sở hữu shared FE. |
+| `XN-FE-TEST` | Công cụ component test FE (`F19`) | Đã chốt & cài đặt | Bạn | **ĐÃ CHỐT & ĐÃ TRIỂN KHAI:** `node --experimental-strip-types --test web/tests/*.test.mts` cho pure TS + `vitest`, `@testing-library/react`, `jsdom` cho component/contract tests. |
 | `XN-NFR` | Phạm vi tải, môi trường và bộ đo chỉ tiêu phi chức năng (500 CCU, độ trễ, coverage — cuối §9) | **Trước nghiệm thu cuối** (Plan 07) | Cả nhóm + Bạn | Không ảnh hưởng triển khai Phase 1–4. |
 
 ---

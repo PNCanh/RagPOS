@@ -1,7 +1,7 @@
 # Phase 2 · Stock Count & Adjustment (Frontend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Kế hoạch đã rà soát sau vòng review độc lập — chưa triển khai code, chưa cài dependency, chưa commit.
+> **Trạng thái (Đợt 11):** *Implemented* & *Verified FE–BE* trên môi trường cô lập (Next.js `/inventory` ↔ `product-service` + `inventory-service` + PostgreSQL 17.10 với Auth test double). *Pending external integration:* Auth thật (`XN-AUTH-05`), Order/POS (`XN-ORDER-05`), Return `T14` (Plan 07), và `AppShell` dùng chung (`XN-FE-SHELL`). Chưa triển khai Plan 06/07.
 > **Lưu ý Next.js 16 (`web/AGENTS.md`):** Đọc hướng dẫn cục bộ tại `web/node_modules/next/dist/docs/` trước khi viết code.
 
 **Goal:** Xây dựng giao diện Kiểm kê & Duyệt chênh lệch trong `/inventory` kết nối trực tiếp API Plan 04, đáp ứng đầy đủ `FR-INV04`, `FR-INV05`, 25 quyết định kiểm kê (`SC01–SC25`), retry gia hạn an toàn (`F14`), máy trạng thái chống lặp `F08` và tiếp nhận tham chiếu sự cố trả hàng `T14` (`F12`).
@@ -65,7 +65,7 @@
   - `validateCountReason(delta: number, reasonCode: string, reasonDetail: string)` -> `string | null`.
   - `formatWaitingDuration(createdAt: string, nowMs: number)` -> `{ label: string; isOverdue: boolean }`.
 
-- [ ] **Step 1: Viết failing unit test `web/tests/count-helpers.test.mts`**
+- [x] **Step 1: Viết failing unit test `web/tests/count-helpers.test.mts`**
 
 ```ts
 import test from "node:test";
@@ -99,19 +99,19 @@ test("validates discrepancy reason and strictly >3 days overdue threshold", () =
 });
 ```
 
-- [ ] **Step 2: Chạy test xác nhận FAIL**
+- [x] **Step 2: Chạy test xác nhận FAIL**
 
 Run: `node --experimental-strip-types --test web/tests/count-helpers.test.mts`
 Expected: FAIL (`Cannot find module`).
 
-- [ ] **Step 3: Implement `count-api.ts` và `count-helpers.ts`**
+- [x] **Step 3: Implement `count-api.ts` và `count-helpers.ts`**
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `node --experimental-strip-types --test web/tests/count-helpers.test.mts`
 Expected: PASS (2/2 tests).
 
-- [ ] **Step 5: Commit** (`feat(web): add stock count API client and deterministic extend-retry helpers`)
+- [x] **Step 5: Commit** (`feat(web): implement stock count API client, helpers, and contract validation`)
 
 ---
 
@@ -124,7 +124,7 @@ Expected: PASS (2/2 tests).
 - Consumes: `count-api.ts`, `count-helpers.ts`, `submission-guard.ts`, `web/features/inventory/api.ts`.
 - Produces: `<CountSessionPanel activeSession recountTarget sourceIncidentTarget onSessionChanged onOpenNext />`.
 
-- [ ] **Step 1: Implement `count-session-panel.tsx`**
+- [x] **Step 1: Implement `count-session-panel.tsx`**
   - Khi có `sourceIncidentTarget`: tự chọn sẵn sản phẩm của sự cố, hiển thị banner tham chiếu mã phiếu nhận trả/sự cố và nhắc kiểm kê chỉ sửa `S` (`F12`).
   - Khi có phiên `OPEN`:
     - Đồng hồ đếm ngược từ `expiresAt`, hiển thị `extensionCount / 2`; nút **"Gia hạn (+10 phút)"** dùng `buildExtendRequestKey(session.sessionId, session.extensionCount)` + `SubmissionState` + `InflightRecoveryStore` (`operationType = EXTEND_COUNT_SESSION`, `resourceScopeId = sessionId`, khi lỗi mạng giữ `UNCERTAIN_LOCKED` và cho bấm "Thử lại gia hạn / Kiểm tra phiên" với cùng khóa kể cả sau reload — không bao giờ tiêu lượt thứ 2 `F14`, `V3-01`).
@@ -136,12 +136,12 @@ Expected: PASS (2/2 tests).
     - *Case 2B (Extend timeout retry — `F14`):* Mock `POST .../extend` lần 1 reject timeout, lần 2 trả `200` → khẳng định cả 2 lần gửi cùng header `Idempotency-Key: extend:sess-1:step:1` và kết thúc với `extensionCount = 1`.
     - *Case 2C (Submit reload recovery & conflict — `V3-01`, `V3-02`):* Mock `POST .../submit` mất phản hồi trước khi tới BE → lưu `InflightRecoveryRecord` → reload → lookup `NOT_FOUND` vẫn khóa ô nhập và bấm "Thử lại đúng lệnh cũ" gửi lại đúng `(requestKey, canonicalPayload)` thành công; mock `409 IDEMPOTENCY_CONFLICT` → giữ `CONFLICT_LOCKED`, không xoay khóa.
 
-- [ ] **Step 2: Kiểm tra lint**
+- [x] **Step 2: Kiểm tra lint**
 
 Run: `npm --prefix web run lint`
 Expected: 0 errors.
 
-- [ ] **Step 3: Commit** (`feat(web): implement blind stock count session panel with safe extend retry`)
+- [x] **Step 3: Commit** (`feat(web): implement blind stock count session panel with safe extend retry`)
 
 ---
 
@@ -154,19 +154,19 @@ Expected: 0 errors.
 - Consumes: `count-api.ts`, `count-helpers.ts`, `submission-guard.ts`.
 - Produces: `<AdjustmentQueuePanel currentUserId onProcessed />` (chỉ render khi `isOwner && hasPermission("inventory.adjust.approve")`).
 
-- [ ] **Step 1: Implement `adjustment-queue-panel.tsx`**
+- [x] **Step 1: Implement `adjustment-queue-panel.tsx`**
   - Liệt kê `PENDING` kèm thời gian chờ và badge quá hạn khi `isOverdue === true` (`> 3 ngày`).
   - Chi tiết từng yêu cầu: người gửi, mốc đếm, `S` tại mốc, thực đếm, `Δ` (chỉ đọc), lý do, `S`/`R` mới nhất, `S` dự kiến (`S mới nhất + Δ`), và liên kết sự cố `T14` nếu có.
   - Disable duyệt nếu `requestedBy === currentUserId` hoặc `currentOnHand + delta < currentReserved`; hỗ trợ "Duyệt" (`APPROVE_ADJUSTMENT`), **"Duyệt và xem yêu cầu tiếp theo"** (dừng lại tại chỗ khi gặp `409 ADJUSTMENT_BELOW_RESERVED` hoặc lỗi mạng), và "Từ chối" (`REJECT_ADJUSTMENT`, bắt buộc lý do) — cả hai thao tác ghi đều dùng `SubmissionState` + `InflightRecoveryStore` (`V3-01`, `V3-02`, `V3-03`).
   - Component test case (chạy khi chốt `XN-FE-TEST`):
     - *Case 3A:* Bấm "Duyệt và xem yêu cầu tiếp theo" khi API trả `409 ADJUSTMENT_BELOW_RESERVED` → màn hình giữ nguyên yêu cầu hiện tại, không nhảy sang mục kế tiếp, hiện thông báo xung đột.
 
-- [ ] **Step 2: Kiểm tra lint**
+- [x] **Step 2: Kiểm tra lint**
 
 Run: `npm --prefix web run lint`
 Expected: 0 errors.
 
-- [ ] **Step 3: Commit** (`feat(web): implement owner stock adjustment approval queue`)
+- [x] **Step 3: Commit** (`feat(web): implement owner stock adjustment approval queue`)
 
 ---
 
@@ -182,24 +182,24 @@ Expected: 0 errors.
 - Consumes: `count-session-panel.tsx`, `adjustment-queue-panel.tsx`, `count-api.ts`.
 - Produces: Tab Kiểm kê hoàn chỉnh + cảnh báo trên danh sách tồn kho + nhận điều hướng kiểm kê từ sự cố `T14`.
 
-- [ ] **Step 1: Implement `count-history-panel.tsx`, `stock-count-tab.tsx` và cập nhật `balance-tab.tsx`, `screen.tsx`**
+- [x] **Step 1: Implement `count-history-panel.tsx`, `stock-count-tab.tsx` và cập nhật `balance-tab.tsx`, `screen.tsx`**
   - `count-history-panel.tsx`: danh sách phiên (`OPEN`, `COMPLETED`, `CANCELLED`, `EXPIRED`) và yêu cầu lọc trạng thái (`PENDING`, `APPROVED`, `REJECTED`, `WITHDRAWN`); Chủ hộ hủy phiên `OPEN` của người khác có lý do (`CANCEL_COUNT_SESSION`); người gửi rút `PENDING` có lý do (`WITHDRAW_ADJUSTMENT`, cả hai dùng `SubmissionState` + `InflightRecoveryStore` `V3-01`/`V3-03`); nút **"Kiểm kê lại"** truyền `recountOfAdjustmentId`; hiển thị liên kết `recountOfAdjustmentId`/`supersedesId`/`sourceIncidentId` (nhân viên chỉ thấy bản của mình do BE lọc).
   - `balance-tab.tsx`: nhãn "Đang kiểm kê" khi `isBeingCounted === true`; cảnh báo "Tồn kho có thể thấp hơn ghi nhận (đang chờ duyệt điều chỉnh giảm)" khi `hasPendingNegativeAdjustment === true` (không lộ chi tiết phiên); nút nhanh "Kiểm kê" / "Tiếp tục kiểm kê".
   - `screen.tsx`: gắn tab Kiểm kê và banner nhắc phiên đang mở.
 
-- [ ] **Step 2: Chạy toàn bộ checks FE**
+- [x] **Step 2: Chạy toàn bộ checks FE**
 
 Run: `node --experimental-strip-types --test web/tests/*.test.mts && npm --prefix web run lint && npm --prefix web run build`
 Expected: Tất cả pure unit tests PASS, `eslint` 0 errors, `next build` thành công.
 
-- [ ] **Step 3: Commit** (`feat(web): integrate stock count tab, history, withdraw/recount, and balance warnings`)
+- [x] **Step 3: Commit** (`feat(web): integrate stock count tab, history, withdraw/recount, and balance warnings`)
 
 ---
 
 ## Acceptance Criteria & Verification
 
-- [ ] Màn hình đếm ẩn hoàn toàn `S` và `Δ` trước khi người dùng nhập số thực đếm hợp lệ (`SC08`, `SC09`).
-- [ ] Retry gia hạn sau timeout giữ nguyên `Idempotency-Key` theo bước `(sessionId, extensionCount)` và không tiêu lượt thứ 2 (`F14`).
-- [ ] Tải lại trang giữ nguyên phiên mở, đồng hồ không reset; hết hạn khóa form; Chủ hộ duy nhất thấy thông báo rõ `NO_OTHER_OWNER_APPROVER`.
-- [ ] Chủ hộ duyệt từng yêu cầu, thấy đánh dấu quá 3 ngày, dừng lại khi `409`; nhân viên rút `PENDING` có lý do và kiểm kê lại giữ liên kết bản cũ.
-- [ ] `node --experimental-strip-types --test web/tests/*.test.mts`, `npm --prefix web run lint`, `npm --prefix web run build` đều PASS (và component tests PASS khi chốt `XN-FE-TEST`).
+- [x] Màn hình đếm ẩn hoàn toàn `S` và `Δ` trước khi người dùng nhập số thực đếm hợp lệ (`SC08`, `SC09`).
+- [x] Retry gia hạn sau timeout giữ nguyên `Idempotency-Key` theo bước `(sessionId, extensionCount)` và không tiêu lượt thứ 2 (`F14`).
+- [x] Tải lại trang giữ nguyên phiên mở, đồng hồ không reset; hết hạn khóa form; Chủ hộ duy nhất thấy thông báo rõ `NO_OTHER_OWNER_APPROVER`.
+- [x] Chủ hộ duyệt từng yêu cầu, thấy đánh dấu quá 3 ngày, dừng lại khi `409`; nhân viên rút `PENDING` có lý do và kiểm kê lại giữ liên kết bản cũ.
+- [x] `node --experimental-strip-types --test web/tests/*.test.mts`, `vitest run` (bao gồm `stock-count-contract.test.ts` đối chiếu fixture Jackson BE thật), `tsc --noEmit`, `eslint --max-warnings=0`, `next build` và kiểm thử browser E2E trực tiếp trên PG 17.10 cô lập (Desktop & Mobile) đều PASS. *Pending external integration:* Auth `XN-AUTH-05` thật, Order `XN-ORDER-05`, Return `T14` Plan 07, shared `AppShell`.
