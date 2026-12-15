@@ -19,6 +19,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 
 	public static final String CALLER_PRODUCT = "product-service";
+	public static final String CALLER_ORDER = "order-service";
 
 	private static final Pattern INTERNAL_OP_PATH = Pattern.compile(
 			"^/internal/inventory/operations/([A-Za-z0-9_]+)/[^/]+$");
@@ -45,7 +46,13 @@ public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 	}
 
 	private static boolean isAllowed(String serviceId, String method, String path) {
-		if (!CALLER_PRODUCT.equals(serviceId) || path == null) {
+		if (serviceId == null || path == null) {
+			return false;
+		}
+		if (CALLER_ORDER.equals(serviceId)) {
+			return "POST".equalsIgnoreCase(method) && "/internal/inventory/products/count-status".equals(path);
+		}
+		if (!CALLER_PRODUCT.equals(serviceId)) {
 			return false;
 		}
 		if ("POST".equalsIgnoreCase(method) && "/internal/inventory/balances/initialize".equals(path)) {

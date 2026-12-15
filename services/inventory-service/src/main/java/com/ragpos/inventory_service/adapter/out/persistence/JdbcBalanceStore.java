@@ -11,12 +11,15 @@ import com.ragpos.inventory_service.domain.service.InventoryRules;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -402,6 +405,41 @@ public class JdbcBalanceStore implements BalanceStore {
 		operations.markSucceeded(tenantId, claim.operationId(), objectMapper.writeValueAsString(opData));
 
 		return updated;
+	}
+
+	@Override
+	public Set<UUID> findPendingNegativeAdjustmentProductIds(UUID tenantId, Collection<UUID> productIds) {
+		if (tenantId == null || productIds == null || productIds.isEmpty()) {
+			return Set.of();
+		}
+		List<UUID> unique = productIds.stream().filter(Objects::nonNull).distinct().toList();
+		if (unique.isEmpty()) {
+			return Set.of();
+		}
+		Set<UUID> result = new java.util.HashSet<>();
+		for (int from = 0; from < unique.size(); from += 500) {
+			List<UUID> chunk = unique.subList(from, Math.min(unique.size(), from + 500));
+			String placeholders = String.join(", ", Collections.nCopies(chunk.size(), "?"));
+			String sql = """
+					SELECT DISTINCT r.product_id
+					FROM stock_adjustment_requests r
+					JOIN stock_counts c
+					  ON c.tenant_id = r.tenant_id
+					 AND c.count_id = r.count_id
+					WHERE r.tenant_id = ?
+					  AND r.status = 'PENDING'
+					  AND c.delta_quantity < 0
+					  AND r.product_id IN (%s)
+					""".formatted(placeholders);
+			List<Object> params = new ArrayList<>(1 + chunk.size());
+			params.add(tenantId);
+			params.addAll(chunk);
+			result.addAll(jdbc.sql(sql)
+					.params(params)
+					.query((rs, rowNum) -> rs.getObject("product_id", UUID.class))
+					.list());
+		}
+		return Collections.unmodifiableSet(result);
 	}
 
 	private <T> T readStored(String json, Class<T> type) {

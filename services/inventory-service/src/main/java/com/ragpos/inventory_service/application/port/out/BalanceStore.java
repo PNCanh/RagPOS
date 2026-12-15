@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface BalanceStore {
@@ -12,6 +13,10 @@ public interface BalanceStore {
 	Optional<BalanceRecord> findByProductId(UUID tenantId, UUID productId);
 
 	Map<UUID, BalanceRecord> findByProductIds(UUID tenantId, Collection<UUID> productIds);
+
+	default Set<UUID> findPendingNegativeAdjustmentProductIds(UUID tenantId, Collection<UUID> productIds) {
+		return Set.of();
+	}
 
 	ZeroBalanceResult initializeZeroBalance(
 			UUID tenantId,

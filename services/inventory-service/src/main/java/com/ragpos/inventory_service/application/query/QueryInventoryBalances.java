@@ -85,11 +85,13 @@ public class QueryInventoryBalances {
 		List<UUID> allProductIds = products.stream().map(ProductSummary::productId).toList();
 		Map<UUID, BalanceRecord> balances = new java.util.LinkedHashMap<>();
 		Set<UUID> countingIds = new java.util.HashSet<>();
+		Set<UUID> pendingNegAdjIds = new java.util.HashSet<>();
 		// Batch in chunks of 500 for DB IN (...) hygiene without N+1 calls
 		for (int from = 0; from < allProductIds.size(); from += 500) {
 			List<UUID> chunk = allProductIds.subList(from, Math.min(allProductIds.size(), from + 500));
 			balances.putAll(balanceStore.findByProductIds(tenantId, chunk));
 			countingIds.addAll(activeCountLocks.findActiveCountProductIds(tenantId, chunk));
+			pendingNegAdjIds.addAll(balanceStore.findPendingNegativeAdjustmentProductIds(tenantId, chunk));
 		}
 
 		List<InventoryBalanceView> filtered = new ArrayList<>();
@@ -111,7 +113,11 @@ public class QueryInventoryBalances {
 				}
 			}
 
-			filtered.add(toView(product, bal, countingIds.contains(product.productId())));
+			filtered.add(toView(
+					product,
+					bal,
+					countingIds.contains(product.productId()),
+					pendingNegAdjIds.contains(product.productId())));
 		}
 
 		long totalElements = filtered.size();
@@ -129,7 +135,8 @@ public class QueryInventoryBalances {
 				.orElseThrow(() -> InventoryException.notFound("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm trong hộ kinh doanh."));
 		BalanceRecord bal = balanceStore.findByProductId(tenantId, productId).orElse(null);
 		boolean locked = activeCountLocks.isLockedForCount(tenantId, productId);
-		return toView(product, bal, locked);
+		boolean pendingNeg = balanceStore.findPendingNegativeAdjustmentProductIds(tenantId, List.of(productId)).contains(productId);
+		return toView(product, bal, locked, pendingNeg);
 	}
 
 	public InventoryBalanceView scanByBarcode(UUID tenantId, String barcode) {
@@ -142,10 +149,20 @@ public class QueryInventoryBalances {
 				.orElseThrow(() -> InventoryException.notFound("BARCODE_NOT_FOUND", "Không tìm thấy sản phẩm với mã vạch này."));
 		BalanceRecord bal = balanceStore.findByProductId(tenantId, product.productId()).orElse(null);
 		boolean locked = activeCountLocks.isLockedForCount(tenantId, product.productId());
-		return toView(product, bal, locked);
+		boolean pendingNeg = balanceStore.findPendingNegativeAdjustmentProductIds(tenantId, List.of(product.productId()))
+				.contains(product.productId());
+		return toView(product, bal, locked, pendingNeg);
 	}
 
 	public static InventoryBalanceView toView(ProductSummary p, BalanceRecord bal, boolean activeCountLocked) {
+		return toView(p, bal, activeCountLocked, false);
+	}
+
+	public static InventoryBalanceView toView(
+			ProductSummary p,
+			BalanceRecord bal,
+			boolean activeCountLocked,
+			boolean hasPendingNegativeAdjustment) {
 		boolean initialized = bal != null;
 		StockStatus stockStatus = bal == null
 				? null
@@ -169,7 +186,8 @@ public class QueryInventoryBalances {
 				isUnderThreshold,
 				bal == null ? null : bal.version(),
 				bal == null ? null : bal.updatedAt(),
-				activeCountLocked);
+				activeCountLocked,
+				hasPendingNegativeAdjustment);
 	}
 
 	public record BalanceListResponse(
@@ -198,6 +216,31 @@ public class QueryInventoryBalances {
 			boolean isUnderThreshold,
 			Long balanceVersion,
 			Instant updatedAt,
-			boolean activeCountLocked) {
+			boolean activeCountLocked,
+			boolean hasPendingNegativeAdjustment) {
+
+		public InventoryBalanceView(
+				UUID productId,
+				String sku,
+				String barcode,
+				String productName,
+				String unitCode,
+				int quantityScale,
+				String productStatus,
+				boolean balanceInitialized,
+				BigDecimal onHandQuantity,
+				BigDecimal reservedQuantity,
+				BigDecimal availableQuantity,
+				BigDecimal minimumQuantity,
+				StockStatus stockStatus,
+				boolean isUnderThreshold,
+				Long balanceVersion,
+				Instant updatedAt,
+				boolean activeCountLocked) {
+			this(
+					productId, sku, barcode, productName, unitCode, quantityScale, productStatus,
+					balanceInitialized, onHandQuantity, reservedQuantity, availableQuantity, minimumQuantity,
+					stockStatus, isUnderThreshold, balanceVersion, updatedAt, activeCountLocked, false);
+		}
 	}
 }

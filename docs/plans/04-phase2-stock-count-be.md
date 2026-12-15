@@ -1,11 +1,11 @@
 # Phase 2 · Stock Count & Adjustment (Backend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Kế hoạch đã rà soát sau vòng review độc lập — chưa triển khai code, chưa sửa schema/migration, chưa cài dependency, chưa commit.
+> **Trạng thái:** Đang triển khai Đợt 9 (Task 1–3 đã hoàn thành & kiểm chứng PG17; đang triển khai Task 4–6; `XN-DB-04` đã chốt Phương án A `FAIL_ON_SHARED` mặc định).
 
 **Goal:** Triển khai đầy đủ vòng đời phiên kiểm kê (`FR-INV04`), xử lý chênh lệch (`FR-INV05`), lịch sử kiểm kê phân quyền, hook liên kết sự cố trả hàng `T14` và API trạng thái kiểm kê cho POS trong `services/inventory-service`, phủ toàn bộ 25 quyết định nghiệp vụ kiểm kê (13/12/2026).
 
-**Architecture:** Mở rộng `inventory_db` bằng migration `003_stock_count_sessions.sql` (kèm backfill an toàn cho dữ liệu `stock_counts` cũ trước khi gắn FK và cập nhật CHECK `WITHDRAWN` trên `stock_adjustment_requests`). Thay `NoOpActiveCountLockChecker` ở Plan 02 bằng `JdbcActiveCountLockChecker` (`@Primary`). **Ranh giới transaction (`F13`):** các thao tác có thể vừa cập nhật trạng thái `EXPIRED` vừa trả lỗi `409` (gia hạn muộn, gửi muộn) dùng mô hình sealed outcome trả về từ method `@Transactional` (commit xong `EXPIRED` rồi tầng service/controller mới ánh xạ thành `409`), tuyệt đối không ném `RuntimeException` bên trong `@Transactional` làm rollback mất `EXPIRED`. Dùng hook `ReturnIncidentLinkPort` (`NoOp` ở GĐ 2, cài đặt thật ở Plan 07) để liên kết 2 chiều sự cố `T14` ↔ kiểm kê.
+**Architecture:** Mở rộng `inventory_db` bằng migration `004_stock_count_sessions.sql` (tiếp sau `003_inventory_alerts_shared_schema.sql`; mặc định `FAIL_ON_SHARED`, chỉ `REMAP` khi cấu hình tường minh `SET ragpos.migration_004_legacy_mode = 'REMAP'` trước khi gắn FK ghép 3 cột và cập nhật CHECK `WITHDRAWN` trên `stock_adjustment_requests`). Thay `NoOpActiveCountLockChecker` ở Plan 02 bằng `JdbcActiveCountLockChecker` (`@Primary`). **Ranh giới transaction (`F13`):** các thao tác có thể vừa cập nhật trạng thái `EXPIRED` vừa trả lỗi `409` (gia hạn muộn, gửi muộn) dùng mô hình sealed outcome trả về từ method `@Transactional` (commit xong `EXPIRED` rồi tầng service/controller mới ánh xạ thành `409`), tuyệt đối không ném `RuntimeException` bên trong `@Transactional` làm rollback mất `EXPIRED`. Dùng hook `ReturnIncidentLinkPort` (`FailClosedReturnIncidentLinkPort` ở GĐ 2, cài đặt thật ở Plan 07) để liên kết 2 chiều sự cố `T14` ↔ kiểm kê.
 
 **Tech Stack:** Java 21, Spring Boot 4.1.1 (`webmvc`, `jdbc`, `scheduling`, `validation`), PostgreSQL 16 (`inventory_db`), JUnit 5, Mockito, Spring MockMvc.
 
@@ -32,7 +32,7 @@
 ## Điểm chưa chốt cần xác nhận trước khi thực thi
 
 - `[CẦN CHỐT - XN-AUTH-05]` Cách Inventory kiểm tra “tenant có Chủ hộ khác sở hữu `inventory.adjust.approve` hay không” (`SC05`). Plan định nghĩa port `TenantApproverDirectory.hasAnotherOwnerApprover(UUID tenantId, UUID excludeUserId)` và đề xuất nhóm Auth bổ sung endpoint nội bộ `GET /internal/auth/tenants/{tenantId}/has-other-approver?permission=inventory.adjust.approve&excludeUserId=...` (bảo vệ bằng xác thực service `XN-AUTH-03`).
-- `[CẦN CHỐT - XN-DB-04]` Review migration `infra/postgres/migrations/inventory_db/003_stock_count_sessions.sql` (kèm phương án xử lý dữ liệu `stock_counts` cũ có `count_session_id` dùng chung cho nhiều sản phẩm/tenant: ĐX A remap sang `session_id` riêng + lưu `legacy_count_session_id` bảo toàn 100% dòng vs ĐX B chặn preflight yêu cầu dọn tay trước khi migrate — `V3-07`, và thay đổi CHECK `WITHDRAWN`).
+- `[ĐÃ CHỐT - XN-DB-04 (Phương án A)]` Migration `infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql` **mặc định `FAIL_ON_SHARED`** (chặn an toàn khi phát hiện `count_session_id` dùng chung trước khi thay đổi dữ liệu và từ chối mọi mode không hợp lệ ngoài `FAIL_ON_SHARED`/`REMAP`). Chỉ cho phép `REMAP` (sinh `session_id` riêng + bảo toàn `legacy_count_session_id` + gắn FK ghép 3 cột `(tenant_id, product_id, count_session_id)`) khi người vận hành cấu hình tường minh `SET ragpos.migration_004_legacy_mode = 'REMAP';` trước khi chạy migration. Verification script: `infra/postgres/checks/verify_inventory_004.psql`.
 - `[CẦN CHỐT - XN-ORDER-05]` Hình thức POS đọc trạng thái "Đang kiểm kê" + `expiresAt` và cảnh báo lệch âm `hasPendingNegativeAdjustment` (Plan cung cấp sẵn endpoint internal `POST /internal/inventory/products/count-status` chỉ cấp cho `order-service`).
 
 ---
@@ -40,8 +40,8 @@
 ## File Structure
 
 - **Migration & Checks:**
-  - Create: `infra/postgres/migrations/inventory_db/003_stock_count_sessions.sql`
-  - Create: `infra/postgres/checks/verify_inventory_003.psql`
+  - Create: `infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql`
+  - Create: `infra/postgres/checks/verify_inventory_004.psql`
 - **Domain (`com.ragpos.inventory_service.domain.*`):**
   - Create: `domain/model/CountSessionStatus.java` (`OPEN`, `COMPLETED`, `CANCELLED`, `EXPIRED`)
   - Create: `domain/model/AdjustmentStatus.java` (`PENDING`, `APPROVED`, `REJECTED`, `WITHDRAWN`)
@@ -73,11 +73,11 @@
 
 ---
 
-### Task 1: Migration `003_stock_count_sessions.sql` & Domain Policy (`StockCountPolicy`)
+### Task 1: Migration `004_stock_count_sessions.sql` & Domain Policy (`StockCountPolicy`)
 
 **Files:**
-- Create: `infra/postgres/migrations/inventory_db/003_stock_count_sessions.sql`
-- Create: `infra/postgres/checks/verify_inventory_003.psql`
+- Create: `infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql`
+- Create: `infra/postgres/checks/verify_inventory_004.psql`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/domain/model/CountSessionStatus.java`, `AdjustmentStatus.java`, `DiscrepancyReason.java`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/domain/service/StockCountPolicy.java`
 - Test: `services/inventory-service/src/test/java/com/ragpos/inventory_service/domain/service/StockCountPolicyTest.java`
@@ -94,7 +94,7 @@
     - `isOverduePending(Instant createdAt, Instant now)` -> `boolean` (`Duration.between(createdAt, now).compareTo(OVERDUE_PENDING_THRESHOLD) > 0`)
     - `validateDiscrepancyReason(BigDecimal delta, DiscrepancyReason reason, String detail)` -> `void`
 
-- [ ] **Step 1: Viết failing unit test `StockCountPolicyTest`**
+- [x] **Step 1: Viết failing unit test `StockCountPolicyTest`**
 
 ```java
 @Test
@@ -121,15 +121,18 @@ void enforcesExtensionLimits35MinuteCapAndStrictlyOverThreeDaysOverdueRule() {
 Run: `bash ./mvnw -B test -Dtest=StockCountPolicyTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Viết `003_stock_count_sessions.sql`, `verify_inventory_003.psql` và implement enums + `StockCountPolicy`**
-  - Nội dung `003_stock_count_sessions.sql` (an toàn trên cả DB sạch lẫn DB đã có dữ liệu `stock_counts` cũ có thể dùng chung `count_session_id` — `F20`, `V3-07`):
+- [x] **Step 3: Viết `004_stock_count_sessions.sql`, `verify_inventory_004.psql` và implement enums + `StockCountPolicy`**
+  - Nội dung `004_stock_count_sessions.sql` (an toàn trên cả DB sạch lẫn DB đã có dữ liệu `stock_counts` cũ — `F20`, `V3-07`, `XN-DB-04`):
     - Tạo `stock_count_sessions(session_id UUID PK, legacy_count_session_id UUID, tenant_id UUID NOT NULL, product_id UUID NOT NULL, counted_by UUID NOT NULL, status VARCHAR(15) CHECK IN ('OPEN','COMPLETED','CANCELLED','EXPIRED'), cutoff_on_hand NUMERIC(18,3) NOT NULL CHECK (>= 0), cutoff_version BIGINT NOT NULL CHECK (>= 0), opened_at TIMESTAMPTZ NOT NULL, expires_at TIMESTAMPTZ NOT NULL, extension_count SMALLINT NOT NULL DEFAULT 0 CHECK (extension_count BETWEEN 0 AND 2), closed_at TIMESTAMPTZ, cancelled_by UUID, cancel_reason TEXT, recount_of_count_id UUID, recount_of_adjustment_id UUID, source_incident_id UUID, UNIQUE(tenant_id, session_id), UNIQUE(tenant_id, product_id, session_id), FK(tenant_id, product_id) -> inventory_balances)`.
-    - **Preflight & Backfill tương thích dữ liệu cũ không làm mất dòng hay gán nhầm sản phẩm (`V3-07`):**
+    - **Preflight `XN-DB-04` (Đã chốt Phương án A) & Backfill không mất dòng (`V3-07`):**
       - Vì baseline `04_inventory.sql` chỉ có `UNIQUE (tenant_id, product_id, count_session_id)`, dữ liệu cũ có thể chứa nhiều dòng cùng `count_session_id` nhưng khác `product_id` hoặc khác `tenant_id`. **Tuyệt đối không** dùng `INSERT ... ON CONFLICT DO NOTHING` vì sẽ âm thầm bỏ mất phiên trùng ID hoặc gán nhầm kết quả kiểm kê của sản phẩm này vào phiên sản phẩm khác!
-      - *Preflight check trong khối `DO $$` trước backfill:* đếm số nhóm `SELECT count_session_id FROM stock_counts GROUP BY count_session_id HAVING COUNT(*) > 1`.
-      - *Chiến lược backfill mặc định (ĐX A — bảo toàn 100% dữ liệu, chờ chốt `XN-DB-04` nếu chính sách audit yêu cầu ĐX B chặn preflight):*
+      - *Preflight check bắt buộc trước khi tạo bảng/backfill:* đọc `ragpos.migration_004_legacy_mode` (mặc định **`FAIL_ON_SHARED`**; chỉ chấp nhận `'FAIL_ON_SHARED'` hoặc `'REMAP'`, mọi giá trị khác đều `RAISE EXCEPTION` từ chối ngay không fallback). Nếu có `count_session_id` dùng chung (`COUNT(*) > 1`) và mode là `FAIL_ON_SHARED`, dừng migration an toàn với hướng dẫn kiểm tra/xử lý tay hoặc bật tường minh `SET ragpos.migration_004_legacy_mode = 'REMAP'`.
+      - *Cách chạy từng mode:*
+        - Kiểm tra preflight & chạy mặc định (chặn shared `count_session_id`): `psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -f infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql`
+        - Chỉ khi người vận hành xác nhận remap giữ nguyên `legacy_count_session_id`: `psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -c "SET ragpos.migration_004_legacy_mode = 'REMAP'" -f infra/postgres/migrations/inventory_db/004_stock_count_sessions.sql` (hoặc wrapper `\ir` trong cùng session).
+      - *Backfill khi không có shared group hoặc đang chạy `REMAP`:*
         1. Với mọi dòng `stock_counts` có `count_session_id` là duy nhất toàn bảng: chèn `stock_count_sessions(session_id = count_session_id, legacy_count_session_id = count_session_id, tenant_id, product_id, ...)` với `status = 'COMPLETED'`.
-        2. Với các dòng có `count_session_id` bị dùng chung giữa nhiều `(tenant_id, product_id)`: giữ nguyên `legacy_count_session_id = old_count_session_id`, sinh `new_session_id = gen_random_uuid()` riêng cho từng cặp `(tenant_id, product_id, old_count_session_id)`, chèn đủ bản ghi `stock_count_sessions(session_id = new_session_id, legacy_count_session_id = old_count_session_id, ...)` và cập nhật `stock_counts.count_session_id = new_session_id` (chỉ trong transaction migration trước khi gắn FK) để không mất bất kỳ dòng nào và vẫn truy vết được ID cũ qua `legacy_count_session_id`.
+        2. Với các dòng có `count_session_id` bị dùng chung (chỉ chạy khi bật `REMAP`): giữ nguyên `legacy_count_session_id = old_count_session_id`, sinh `new_session_id = gen_random_uuid()` riêng cho từng cặp `(tenant_id, product_id, old_count_session_id)`, chèn đủ bản ghi `stock_count_sessions` và cập nhật `stock_counts.count_session_id = new_session_id` trong cùng transaction migration trước khi gắn FK.
         3. Gắn **FK ghép 3 cột** đảm bảo đúng cả tenant, sản phẩm lẫn phiên:
            `ALTER TABLE stock_counts ADD CONSTRAINT stock_counts_session_fk FOREIGN KEY (tenant_id, product_id, count_session_id) REFERENCES stock_count_sessions (tenant_id, product_id, session_id);`
     - Partial unique `stock_count_sessions_open_product_uq ON stock_count_sessions(tenant_id, product_id) WHERE status = 'OPEN'` và `stock_count_sessions_open_user_uq ON stock_count_sessions(tenant_id, counted_by) WHERE status = 'OPEN'`.
@@ -138,14 +141,14 @@ Expected: FAIL.
     - Mở rộng `stock_adjustment_requests`: thêm `withdrawn_at TIMESTAMPTZ`, `withdraw_reason TEXT`; dùng khối `DO $$ ... $$` tra `pg_constraint` trên bảng `stock_adjustment_requests` để gỡ an toàn hai CHECK unnamed từ baseline (`status IN (...)` và `status = 'PENDING' OR (decided_by IS NOT NULL AND decided_at IS NOT NULL)`) rồi tạo hai CHECK có tên rõ ràng:
       - `stock_adjustment_requests_status_chk`: `status IN ('PENDING','APPROVED','REJECTED','WITHDRAWN')`
       - `stock_adjustment_requests_decision_chk`: `(status = 'PENDING') OR (status = 'WITHDRAWN' AND withdrawn_at IS NOT NULL AND btrim(COALESCE(withdraw_reason, '')) <> '') OR (status IN ('APPROVED','REJECTED') AND decided_by IS NOT NULL AND decided_at IS NOT NULL)`
-    - `verify_inventory_003.psql` (`V2-04`, `V3-07`): chạy **ngay sau khi áp dụng `003_stock_count_sessions.sql` trên schema `002` (14 bảng)**, kiểm tra chính xác **15 bảng `public`** theo tên (14 bảng sau `002` + `stock_count_sessions`), cột `legacy_count_session_id`, FK ghép `(tenant_id, product_id, count_session_id)`, các cột mới trên `stock_counts` và `stock_adjustment_requests`, 2 partial unique index phiên `OPEN`, 2 named CHECK cho `WITHDRAWN`, số dòng `stock_count_sessions >= stock_counts` (0 dòng bị rơi) và bản ghi `003_stock_count_sessions` trong `ragpos_meta.schema_migrations`.
+    - `verify_inventory_004.psql` (`V2-04`, `V3-07`): chạy **ngay sau khi áp dụng `004_stock_count_sessions.sql` trên schema `003` (14 bảng)**, kiểm tra chính xác **15 bảng `public`** theo tên (14 bảng sau `003` + `stock_count_sessions`), cột `legacy_count_session_id`, FK ghép `(tenant_id, product_id, count_session_id)`, các cột mới trên `stock_counts` và `stock_adjustment_requests`, 2 partial unique index phiên `OPEN`, 2 named CHECK cho `WITHDRAWN`, số dòng `stock_count_sessions >= stock_counts` (0 dòng bị rơi, không có orphan) và bản ghi `004_stock_count_sessions` trong `ragpos_meta.schema_migrations`.
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `bash ./mvnw -B test -Dtest=StockCountPolicyTest`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** (`feat(inventory): add stock count migration 003 with backfill and domain policy`)
+- [x] **Step 5: Commit** (`feat(inventory): add stock count schema and domain policies` — checkpoint `3e66a99`)
 
 ---
 
@@ -164,7 +167,7 @@ Expected: PASS.
   - `OpenCountSession.execute(OpenCommand cmd)` -> `CountSessionView(UUID sessionId, UUID productId, String status, Instant openedAt, Instant expiresAt, int extensionCount, int maxExtensions, UUID recountOfAdjustmentId, UUID recountOfCountId, UUID sourceIncidentId)` — **không trả `cutoffOnHand` (`S`) lúc mở phiên** (`SC08`, `SC09`).
   - `JdbcActiveCountLockChecker` (`@Primary`): kiểm tra `EXISTS (SELECT 1 FROM stock_count_sessions WHERE tenant_id = :tenantId AND product_id IN (...) AND status = 'OPEN' AND expires_at > now())`.
 
-- [ ] **Step 1: Viết failing tests trong `OpenAndManageCountSessionTest`**
+- [x] **Step 1: Viết failing tests trong `OpenAndManageCountSessionTest`**
 
 **Test Scenarios (TDD — RED → GREEN, mỗi scenario cài thành `@Test` riêng có assertion cụ thể):**
 1. `blocksOpenWhenProductHasActiveReservationPendingAdjustmentOrDuplicateSession`:
@@ -178,15 +181,15 @@ Expected: PASS.
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `OpenCountSession`, `JdbcStockCountStore`, `JdbcActiveCountLockChecker`, `NoOpReturnIncidentLinkPort`**
+- [x] **Step 3: Implement `OpenCountSession`, `JdbcStockCountStore`, `JdbcActiveCountLockChecker`, `NoOpReturnIncidentLinkPort`**
   - Trong transaction mở phiên: expire trước các phiên quá hạn của `productId` và `actorId`, khóa `inventory_balances ... FOR UPDATE`, kiểm tra không có `stock_reservations(status='ACTIVE')` và không có `stock_adjustment_requests(status='PENDING')`, chèn `stock_count_sessions`.
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** (`feat(inventory): implement count session open, active count lock, and T14 incident link hook`)
+- [x] **Step 5: Commit** (`feat(inventory): implement stock count session lifecycle and locking` — checkpoint `fe85b06`)
 
 ---
 
@@ -205,7 +208,7 @@ Expected: PASS.
   - `ManageCountSession.cancel(UUID tenantId, UUID actorId, boolean isOwner, UUID sessionId, String reason, String requestKey)` -> `CountSessionView`.
   - `ManageCountSession.expireOverdueSessions(Instant now)` -> `int`.
 
-- [ ] **Step 1: Thêm failing tests vào `OpenAndManageCountSessionTest`**
+- [x] **Step 1: Thêm failing tests vào `OpenAndManageCountSessionTest`**
 
 **Test Scenarios (TDD — RED → GREEN):**
 1. `extendsUpToTwoTimesIdempotentlyAndCommitsExpiredOnLateAttempt`:
@@ -220,14 +223,14 @@ Expected: PASS.
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `ManageCountSession` (với `ExtendOutcome` tách ranh giới commit/lỗi) và `CountSessionExpiryScheduler`**
+- [x] **Step 3: Implement `ManageCountSession` (với `ExtendOutcome` tách ranh giới commit/lỗi) và `CountSessionExpiryScheduler`**
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `bash ./mvnw -B test -Dtest=OpenAndManageCountSessionTest`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** (`feat(inventory): implement idempotent extend, commit-safe expiry, and cancel`)
+- [x] **Step 5: Commit** (`feat(inventory): implement stock count session lifecycle and locking` — checkpoint `fe85b06`)
 
 ---
 
@@ -246,7 +249,7 @@ Expected: PASS.
   - `sealed interface SubmitOutcome permits SubmitOutcome.Submitted, SubmitOutcome.Expired` (bảo toàn commit `EXPIRED` khi gửi muộn lúc `now >= expires_at` rồi mới trả `409 SESSION_EXPIRED` — `F13`).
   - `SubmitCountResult.submit(SubmitCommand cmd)` -> `CountSubmissionResult(UUID countId, UUID sessionId, BigDecimal systemQuantity, BigDecimal actualQuantity, BigDecimal deltaQuantity, UUID adjustmentId, String adjustmentStatus, String approvalBlockedReason, UUID sourceIncidentId)`.
 
-- [ ] **Step 1: Viết failing tests trong `SubmitCountResultTest`**
+- [x] **Step 1: Viết failing tests trong `SubmitCountResultTest`**
 
 **Test Scenarios (TDD — RED → GREEN):**
 1. `rejectsInvalidActualQuantityInPreviewWithoutRevealingSystemStock`: `previewDelta` với `-1` hoặc `1.25` cho sản phẩm `chai(scale=0)` → `assertThrows(400)`, không lộ `cutoffSystemQuantity`.
@@ -260,9 +263,9 @@ Expected: PASS.
 Run: `bash ./mvnw -B test -Dtest=SubmitCountResultTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `SubmitCountResult`, `TenantApproverDirectory`, `HttpTenantApproverDirectory`**
+- [x] **Step 3: Implement `SubmitCountResult`, `TenantApproverDirectory`, `HttpTenantApproverDirectory`**
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `bash ./mvnw -B test -Dtest=SubmitCountResultTest`
 Expected: PASS.
@@ -286,7 +289,7 @@ Expected: PASS.
   - `ProcessAdjustmentRequest.reject(UUID tenantId, UUID actorId, boolean isOwner, Set<String> permissions, UUID adjustmentId, String decisionReason, String requestKey)` -> `AdjustmentDecisionResult`.
   - `ProcessAdjustmentRequest.withdraw(UUID tenantId, UUID actorId, UUID adjustmentId, String withdrawReason, String requestKey)` -> `AdjustmentDecisionResult`.
 
-- [ ] **Step 1: Viết failing tests trong `ProcessAdjustmentRequestTest`**
+- [x] **Step 1: Viết failing tests trong `ProcessAdjustmentRequestTest`**
 
 **Test Scenarios (TDD — RED → GREEN):**
 1. `appliesDeltaToCurrentOnHandAfterSubsequentSaleAndReplaysIdempotently`: mốc `S=100`, đếm `95` (`delta=-5`); sau gửi bán `10` nên `S hiện tại = 90, R = 0`; Chủ hộ khác người gửi duyệt với `key="app-1"` → `assertEquals(90, onHandBefore)`, `assertEquals(85, onHandAfter)`, ghi đúng 1 `ADJUSTMENT −5`; retry `key="app-1"` trả cùng `transactionId`.
@@ -299,10 +302,10 @@ Expected: PASS.
 Run: `bash ./mvnw -B test -Dtest=ProcessAdjustmentRequestTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `ProcessAdjustmentRequest` và `JdbcAdjustmentStore`**
+- [x] **Step 3: Implement `ProcessAdjustmentRequest` và `JdbcAdjustmentStore`**
   - Trong `approve`: khóa `stock_adjustment_requests FOR UPDATE`, `stock_counts FOR UPDATE`, `inventory_balances FOR UPDATE`; cập nhật chỉ `inventory_balances.on_hand_quantity` (`currentS + delta`), không bao giờ chạm dữ liệu trả hàng (`T14`).
 
-- [ ] **Step 4: Chạy test xác nhận PASS**
+- [x] **Step 4: Chạy test xác nhận PASS**
 
 Run: `bash ./mvnw -B test -Dtest=ProcessAdjustmentRequestTest`
 Expected: PASS.
@@ -337,12 +340,12 @@ Expected: PASS.
 - Produces (Internal REST — chỉ `order-service`):
   - `POST /internal/inventory/products/count-status` (`tenantId`, `productIds[]`) -> `{ productId, isBeingCounted, countSessionExpiresAt, hasPendingNegativeAdjustment }` (không lộ chi tiết phiên `SC21`, `SC22`, `SC25`).
 
-- [ ] **Step 1: Viết failing tests trong `StockCountControllersTest` và `StockCountPostgresIntegrationTest`**
+- [x] **Step 1: Viết failing tests trong `StockCountControllersTest` và `StockCountPostgresIntegrationTest`**
   - `StockCountControllersTest`: xác minh phân quyền toàn bộ endpoints và đúng tên `operation_type` chuẩn (`V3-03`); Bình gọi `GET /api/inventory/counts/sessions/{anSessionId}`, `GET /api/inventory/adjustments/{anAdjId}` hoặc `GET /api/inventory/operations/{OPEN_COUNT_SESSION|EXTEND_COUNT_SESSION|CANCEL_COUNT_SESSION|SUBMIT_COUNT|WITHDRAW_ADJUSTMENT}/{anKey}` (`SC17`, `V2-05`, đối chiếu `actor_user_id`) đều nhận `403`/`404`; nhân viên tra `APPROVE_ADJUSTMENT`/`REJECT_ADJUSTMENT` → `403`; `product-service` gọi `/internal/inventory/products/count-status` bị chặn `403`, chỉ `order-service` được phép (`200`).
   - `StockCountPostgresIntegrationTest` (`INVENTORY_TEST_JDBC_URL`):
     - **Test DB đúng trình tự Phase 2 & backfill legacy dùng chung `count_session_id` (`F20`, `V2-04`, `V3-07`):**
-      - DB sạch: baseline (11 bảng) → `002` (14 bảng) → `verify_inventory_002.psql` → `003` → `verify_inventory_003.psql` (15 bảng).
-      - **DB có dữ liệu legacy trùng `count_session_id` (`V3-07B`):** nạp sẵn 3 dòng `stock_counts` dùng chung đúng 1 `count_session_id = S-SHARED`: `(tenantA, prodX, S-SHARED)`, `(tenantA, prodY, S-SHARED)` và `(tenantB, prodZ, S-SHARED)`, cùng 1 dòng có `count_session_id` riêng `(tenantA, prodW, S-UNIQ)` → chạy `003` thành công không rơi bất kỳ dòng nào (`stock_count_sessions` có đủ 4 phiên), tất cả đều bảo toàn `legacy_count_session_id`, mỗi dòng `stock_counts` khớp đúng `(tenant_id, product_id, count_session_id)` của mình (không gán `prodY` vào phiên `prodX`), thử chèn dòng `stock_counts` trỏ chéo `product_id`/`tenant_id` bị FK `stock_counts_session_fk` từ chối (`23503`), và chạy lại `003` lần 2 không lỗi & không tạo phiên trùng.
+      - DB sạch: baseline (11 bảng) → `002` (14 bảng) → `verify_inventory_002.psql` → `003` (`inventory_alerts_shared_schema`, 14 bảng) → `verify_inventory_003.psql` → `004` → `verify_inventory_004.psql` (15 bảng).
+      - **DB có dữ liệu legacy trùng `count_session_id` (`V3-07B`, `XN-DB-04`):** nạp sẵn 3 dòng `stock_counts` dùng chung đúng 1 `count_session_id = S-SHARED`: `(tenantA, prodX, S-SHARED)`, `(tenantA, prodY, S-SHARED)` và `(tenantB, prodZ, S-SHARED)`, cùng 1 dòng có `count_session_id` riêng `(tenantA, prodW, S-UNIQ)` → chạy `004` ở mode mặc định `FAIL_ON_SHARED` phải dừng an toàn & rollback; chế độ không hợp lệ phải lỗi; chạy tường minh với `SET ragpos.migration_004_legacy_mode = 'REMAP'` thành công không rơi bất kỳ dòng nào (`stock_count_sessions` có đủ 4 phiên), tất cả đều bảo toàn `legacy_count_session_id`, mỗi dòng `stock_counts` khớp đúng `(tenant_id, product_id, count_session_id)` của mình, thử chèn dòng `stock_counts` trỏ chéo `product_id`/`tenant_id` bị FK `stock_counts_session_fk` từ chối (`23503`), và chạy lại `004` lần 2 không lỗi & không tạo phiên trùng.
     - **Test F13 (commit-safe expiry):** gọi `extend` và `submit` sau `expires_at` → nhận `409 SESSION_EXPIRED` VÀ truy vấn mới trong PostgreSQL xác nhận `stock_count_sessions.status = 'EXPIRED'` đã được lưu bền vững, sản phẩm đã mở khóa!
     - **Test concurrency:** 2 user mở cùng SP (chỉ 1 thắng); 1 user mở 2 SP (chỉ 1 thắng); rút và duyệt đồng thời trên cùng `adjustmentId` (chỉ 1 trạng thái cuối).
 
@@ -351,13 +354,13 @@ Expected: PASS.
 Run: `bash ./mvnw -B test -Dtest=StockCountControllersTest`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `QueryStockCounts`, `StockCountController`, `StockAdjustmentController`, cập nhật `InternalInventoryController` và `JdbcBalanceStore`**
+- [x] **Step 3: Implement `QueryStockCounts`, `StockCountController`, `StockAdjustmentController`, cập nhật `InternalInventoryController` và `JdbcBalanceStore`**
 
-- [ ] **Step 4: Chạy toàn bộ test suite & verify**
+- [x] **Step 4: Chạy toàn bộ test suite & verify**
 
 Run: `bash ./mvnw -B verify` (từ `services/inventory-service`)
 Expected: `BUILD SUCCESS`, toàn bộ unit tests và `MockMvc` tests xanh (bao gồm hồi quy Plan 02).
-Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_003.psql`.
+Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_004.psql`.
 
 - [ ] **Step 5: Commit** (`feat(inventory): expose stock count/adjustment APIs, RBAC history, POS count-status, and Postgres tests`)
 
@@ -365,7 +368,7 @@ Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `veri
 
 ## Acceptance Criteria & Verification
 
-- [ ] Toàn bộ `FR-INV04`, `FR-INV05` và 25 quyết định kiểm kê (`SC01–SC25`) đều có test tự động tương ứng.
-- [ ] `F13` (commit `EXPIRED` không bị rollback khi trả `409`), `F14` (retry gia hạn không tiêu lượt) và `F12` (hook liên kết `sourceIncidentId`) được kiểm chứng đầy đủ.
-- [ ] Kiểm chứng DB tách 4 bước (`F20`) với `verify_inventory_003.psql` và `smoke_inventory.psql`.
-- [ ] `bash ./mvnw -B verify` xanh tại `services/inventory-service`.
+- [x] Toàn bộ `FR-INV04`, `FR-INV05` và 25 quyết định kiểm kê (`SC01–SC25`) đều có test tự động tương ứng.
+- [x] `F13` (commit `EXPIRED` không bị rollback khi trả `409`), `F14` (retry gia hạn không tiêu lượt) và `F12` (hook liên kết `sourceIncidentId`) được kiểm chứng đầy đủ.
+- [ ] Kiểm chứng DB tách 4 bước (`F20`) với `verify_inventory_004.psql` (đã verify) và `smoke_inventory.psql` (chưa chạy).
+- [x] `bash ./mvnw -B verify` xanh tại `services/inventory-service`.

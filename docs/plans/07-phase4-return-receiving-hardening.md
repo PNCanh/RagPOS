@@ -5,7 +5,7 @@
 
 **Goal:** Triển khai đầy đủ nghiệp vụ tiếp nhận hàng trả vào kho (`FR-INV10`, `T01–T15`), hỗ trợ nhận nhiều đợt khi Sales ở trạng thái xử lý (`F10`), truy vết lịch sử phiếu nhận trả hỏng 100% (`F11`), hoàn thiện liên kết 2 chiều sự cố `T14` ↔ kiểm kê (`F12`), đồng bộ kết quả sang Sales qua Outbox (`F03`), hoàn tất `FR-INV07` và thực hiện kiểm thử hồi quy toàn hệ thống.
 
-**Architecture:** `inventory-service` mở rộng schema bằng migration `005_return_receiving_incidents.sql` (lý do hỏng theo dòng, bảng `return_discrepancy_incidents`, trigger bất biến phiếu đã xác nhận, gắn FK liên kết `source_incident_id` / `linked_count_id`). Giao tiếp với Sales đi qua `SalesReturnClient` (xác thực service `F04`) và hai `OutboxEventPublisher` (`RETURN_RECEIPT_CONFIRMED`, `RETURN_DISCREPANCY_REPORTED`) chạy trên `OutboxRelayScheduler` của Plan 02 (`F03`) để chống mất đồng bộ mà không cần broker ngoài. Thay thế `NoOpReturnIncidentLinkPort` (Plan 04) bằng `JdbcReturnIncidentLinkPort` (`@Primary`) cho luồng `F12`. Giao diện kho bổ sung tab "Nhận hàng trả" và tab con thứ 3 trong Lịch sử kho cho phiếu nhận trả (gồm phiếu hỏng 100% — `F11`).
+**Architecture:** `inventory-service` mở rộng schema bằng migration `006_return_receiving_incidents.sql` (lý do hỏng theo dòng, bảng `return_discrepancy_incidents`, trigger bất biến phiếu đã xác nhận, gắn FK liên kết `source_incident_id` / `linked_count_id`). Giao tiếp với Sales đi qua `SalesReturnClient` (xác thực service `F04`) và hai `OutboxEventPublisher` (`RETURN_RECEIPT_CONFIRMED`, `RETURN_DISCREPANCY_REPORTED`) chạy trên `OutboxRelayScheduler` của Plan 02 (`F03`) để chống mất đồng bộ mà không cần broker ngoài. Thay thế `FailClosedReturnIncidentLinkPort` (Plan 04) bằng `JdbcReturnIncidentLinkPort` (`@Primary`) cho luồng `F12`. Giao diện kho bổ sung tab "Nhận hàng trả" và tab con thứ 3 trong Lịch sử kho cho phiếu nhận trả (gồm phiếu hỏng 100% — `F11`).
 
 **Tech Stack:** Java 21, Spring Boot 4.1.1 (`webmvc`, `jdbc`, `validation`), PostgreSQL 16 (`inventory_db`), Next.js 16.3.5 / React 19 / TypeScript 5 (`web/`).
 
@@ -40,7 +40,7 @@
   - `GET /internal/sales/returns/{returnId}?tenantId=...` — chi tiết yêu cầu trả & `approvedQuantity` từng `returnItemId`, `orderItemId`, `productId`, `unitCode`, `quantityScale`, `canReceiveStock`, `stockReturnStatus`, `refundStatus`.
   - `POST /internal/sales/returns/{returnId}/receipts` — Inventory gửi kết quả từng phiếu `CONFIRMED` kèm `eventId` và `receiptId` (Sales xử lý idempotent, chỉ cộng mỗi `receiptItemId` một lần và cập nhật `return_items.received_quantity` + `return_requests.stock_return_status`).
   - `POST /internal/sales/returns/{returnId}/discrepancies` — Inventory báo sự cố `T14` kèm `eventId` và `incidentId` để Sales đối chiếu hạn mức/tiền hoàn mà không sửa phiếu gốc.
-- `[CẦN CHỐT - XN-DB-05]` Review migration `infra/postgres/migrations/inventory_db/005_return_receiving_incidents.sql`.
+- `[CẦN CHỐT - XN-DB-05]` Review migration `infra/postgres/migrations/inventory_db/006_return_receiving_incidents.sql`.
 - `[CẦN CHỐT - NFR]` Nhóm thống nhất phạm vi tải, môi trường và bộ đo chỉ tiêu phi chức năng (500 CCU, độ trễ, coverage) nêu cuối §9 của spec trước khi nghiệm thu cuối khóa.
 
 ---
@@ -48,8 +48,8 @@
 ## File Structure
 
 - **Migration & Checks:**
-  - Create: `infra/postgres/migrations/inventory_db/005_return_receiving_incidents.sql`
-  - Create: `infra/postgres/checks/verify_inventory_005.psql`
+  - Create: `infra/postgres/migrations/inventory_db/006_return_receiving_incidents.sql`
+  - Create: `infra/postgres/checks/verify_inventory_006.psql`
 - **Backend (`services/inventory-service/src/main/java/com/ragpos/inventory_service/`):**
   - Create: `domain/model/DamageReasonCode.java` (`PHYSICAL_DAMAGE`, `PACKAGING_BROKEN`, `EXPIRED`, `QUALITY_COMPROMISED`, `OTHER`)
   - Create: `domain/model/ReturnDiscrepancyType.java` (`WRONG_QUANTITY`, `WRONG_CLASSIFICATION`, `OTHER`)
@@ -287,13 +287,14 @@ Expected: Tất cả PASS.
   Tuyệt đối **không** chạy toàn bộ migration `002..005` trước rồi mới chạy các script `verify_inventory_002..004.psql` (vì mỗi script kiểm tra chính xác số bảng của phiên bản tương ứng). Thực hiện theo đúng thứ tự sau:
   1. **Baseline trước migration:** Khởi tạo DB sạch → chạy `verify.psql` (Product **2** bảng, Inventory **11** bảng) và `smoke.psql`.
   2. **Từng bước migration + verify tương ứng:**
-     - Áp dụng `product_db/002_product_spec_extensions.sql` → chạy ngay `verify_product_002.psql` (**7 bảng `public`**).
+     - Áp dụng `product_db/002_product_spec_extensions.sql` → chạy ngay `verify_product_002.psql` (**7 bảng `public`**) → `product_db/003_product_attempt_actor_id.sql` → `verify_product_003.psql`.
      - Áp dụng `inventory_db/002_inventory_vouchers_and_alerts.sql` → chạy ngay `verify_inventory_002.psql` (**14 bảng `public`**).
-     - Áp dụng `inventory_db/003_stock_count_sessions.sql` → chạy ngay `verify_inventory_003.psql` (**15 bảng `public`**).
-     - Áp dụng `inventory_db/004_sales_reconciliation.sql` → chạy ngay `verify_inventory_004.psql` (**16 bảng `public`**).
-     - Áp dụng `inventory_db/005_return_receiving_incidents.sql` → chạy ngay `verify_inventory_005.psql` (**17 bảng `public`**).
-  3. **Idempotent re-run & smoke cuối:** Chạy lại toàn bộ file migration `product_db/002` và `inventory_db/002..005` lần 2 (bỏ qua sạch qua `ragpos_meta.schema_migrations`, không lỗi, không backfill trùng, không giảm `product_sku_sequences`) → chạy kiểm chứng schema đích cuối (`verify_product_002.psql` + `verify_inventory_005.psql`) → chạy `smoke_inventory.psql` và các PostgreSQL integration tests kiểm chứng mọi constraint/trigger mới (không coi `smoke.psql` baseline là bằng chứng đủ cho các constraint mới).
-  4. **Bảo toàn dữ liệu legacy trên DB có sẵn dữ liệu:** Khởi tạo DB baseline, nạp dữ liệu tiền-migration hỗn hợp (`products` có SKU nhập tay/SKU số > 18 chữ số/barcode `00A1`, `inventory_balances`, `stock_transactions`, `stock_counts` có `count_session_id` dùng chung giữa nhiều sản phẩm/tenant `V3-07B`, `stock_reservations`, `return_receipts` cũ có hỏng 1 phần/toàn bộ/thiếu `condition_note` `V2-09`) → áp dụng tuần tự `002..005` kèm verify từng bước → kiểm tra 100% dữ liệu cũ được bảo toàn, backfill chính xác và dữ liệu mới sai ràng buộc bị từ chối.
+     - Áp dụng `inventory_db/003_inventory_alerts_shared_schema.sql` → chạy ngay `verify_inventory_003.psql` (**14 bảng `public`**).
+     - Áp dụng `inventory_db/004_stock_count_sessions.sql` → chạy ngay `verify_inventory_004.psql` (**15 bảng `public`**).
+     - Áp dụng `inventory_db/005_sales_reconciliation.sql` → chạy ngay `verify_inventory_005.psql` (**16 bảng `public`**).
+     - Áp dụng `inventory_db/006_return_receiving_incidents.sql` → chạy ngay `verify_inventory_006.psql` (**17 bảng `public`**).
+  3. **Idempotent re-run & smoke cuối:** Chạy lại toàn bộ file migration `product_db/002..003` và `inventory_db/002..006` lần 2 (bỏ qua sạch qua `ragpos_meta.schema_migrations`, không lỗi, không backfill trùng, không giảm `product_sku_sequences`) → chạy kiểm chứng schema đích cuối (`verify_product_003.psql` + `verify_inventory_006.psql`) → chạy `smoke_inventory.psql` và các PostgreSQL integration tests kiểm chứng mọi constraint/trigger mới (không coi `smoke.psql` baseline là bằng chứng đủ cho các constraint mới).
+  4. **Bảo toàn dữ liệu legacy trên DB có sẵn dữ liệu:** Khởi tạo DB baseline, nạp dữ liệu tiền-migration hỗn hợp (`products` có SKU nhập tay/SKU số > 18 chữ số/barcode `00A1`, `inventory_balances`, `stock_transactions`, `stock_counts` có `count_session_id` dùng chung giữa nhiều sản phẩm/tenant `V3-07B` — bật `REMAP` tường minh khi cần, `stock_reservations`, `return_receipts` cũ có hỏng 1 phần/toàn bộ/thiếu `condition_note` `V2-09`) → áp dụng tuần tự `002..006` kèm verify từng bước → kiểm tra 100% dữ liệu cũ được bảo toàn, backfill chính xác và dữ liệu mới sai ràng buộc bị từ chối.
 
 - [ ] **Step 2: Chạy toàn bộ Backend Unit + MockMvc + PostgreSQL Integration Tests**
 

@@ -40,15 +40,15 @@
 - `[CẦN CHỐT - XN-ORDER-04]` Nhóm Order/POS xác nhận: (a) gửi `expectedUnitPrice` (và `expectedProductVersion` nếu dùng) trong `reserve` để chốt giá `P15` và yêu cầu khách xác nhận lại khi nhận `409 PRICE_CHANGED_BEFORE_RESERVE`; (b) chuyển tính tiền dòng sang làm tròn `HALF_UP` đến đồng nguyên cho hàng `kg`/`lít` (thay `RoundingMode.UNNECESSARY` trong `EditDraftOrder.java`); (c) cơ chế dùng lại mã đơn hay tạo nháp mới cho luồng sửa sau cảnh báo `R04`.
 - `[CẦN CHỐT - XN-ORDER-05]` Nhóm Order/POS xác nhận tích hợp POS: đếm ngược 10 phút & cảnh báo còn 2 phút (`R05–R06`), gọi `POST /internal/inventory/products/count-status` (`SC21`, `SC22`), hiện cảnh báo `R04` trước khi nhả sửa và trạng thái `PAID_PENDING_STOCK` + nút kiểm tra lại (`R14`).
 - `[CẦN CHỐT - XN-PAY-01]` Nhóm Payment & Order xác nhận: (a) endpoint đóng thu/xác minh `verifyAndCloseUnpaid` phân biệt `CLOSED_UNPAID` / `PAID` / `UNKNOWN` (`R08`); (b) bằng chứng thu (`paymentId`, `paidAt`); (c) tần suất lịch `R15` (cấu hình được qua `application.yaml`, mặc định đề xuất ngay → mỗi 30s trong 5p → cảnh báo sau 5p → mỗi 5p); (d) caller được phép gọi `late-payment-alert` (`R17`).
-- `[CẦN CHỐT - XN-DB-04B]` Review migration `infra/postgres/migrations/inventory_db/004_sales_reconciliation.sql` (cột `price_verification_status`, `expected_price_snapshot`, `reserve_operation_id` và bảng `reservation_reconciliations`).
+- `[CẦN CHỐT - XN-DB-04B]` Review migration `infra/postgres/migrations/inventory_db/005_sales_reconciliation.sql` (cột `price_verification_status`, `expected_price_snapshot`, `reserve_operation_id` và bảng `reservation_reconciliations`).
 
 ---
 
 ## File Structure
 
 - **Migration & Checks:**
-  - Create: `infra/postgres/migrations/inventory_db/004_sales_reconciliation.sql`
-  - Create: `infra/postgres/checks/verify_inventory_004.psql`
+  - Create: `infra/postgres/migrations/inventory_db/005_sales_reconciliation.sql`
+  - Create: `infra/postgres/checks/verify_inventory_005.psql`
 - **Backend (`services/inventory-service/src/main/java/com/ragpos/inventory_service/`):**
   - Create: `domain/model/ReservationStatus.java`, `ReleaseReasonCode.java`
   - Create: `application/port/out/ReservationStore.java`, `OrderPaymentReconciliationClient.java`, `OrderNotificationClient.java`
@@ -77,11 +77,11 @@
 
 ---
 
-### Task 1: Migration `004_sales_reconciliation.sql` & Hợp đồng Internal Sales API (`F04`, `F05`)
+### Task 1: Migration `005_sales_reconciliation.sql` & Hợp đồng Internal Sales API (`F04`, `F05`)
 
 **Files:**
-- Create: `infra/postgres/migrations/inventory_db/004_sales_reconciliation.sql`
-- Create: `infra/postgres/checks/verify_inventory_004.psql`
+- Create: `infra/postgres/migrations/inventory_db/005_sales_reconciliation.sql`
+- Create: `infra/postgres/checks/verify_inventory_005.psql`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/domain/model/ReservationStatus.java`, `ReleaseReasonCode.java`
 
 **Interfaces:**
@@ -93,11 +93,11 @@
   - `GET /internal/inventory/reservations/by-order/{orderId}?tenantId=...` (chỉ `order-service`) — tra kết quả giữ/nhả/xuất kèm `priceVerificationStatus` khi mất phản hồi (`G3`, `R09`, `R14`, `V3-06`).
   - **Mở rộng Internal Operation Lookup ở Phase 3 (`V3-03`):** bổ sung quyền trên `GET /internal/inventory/operations/{operationType}/{requestKey}?tenantId=...` riêng cho caller `order-service` và **chỉ giới hạn 3 loại `RESERVE_ORDER`, `RELEASE_RESERVATION`, `ISSUE_ORDER`** (không mở cho `INIT_ZERO_BALANCE`/`INITIAL_STOCK` hay các lệnh kho công khai).
 
-- [ ] **Step 1: Viết `004_sales_reconciliation.sql` và `verify_inventory_004.psql`**
+- [ ] **Step 1: Viết `005_sales_reconciliation.sql` và `verify_inventory_005.psql`**
   - Mở rộng `stock_reservations` (cột nullable/default an toàn với dữ liệu cũ): `reserve_operation_id UUID`, `price_verification_status VARCHAR(25) NOT NULL DEFAULT 'VERIFIED' CHECK (price_verification_status IN ('PENDING_POST_CHECK','VERIFIED','PRICE_MISMATCH_RELEASED'))` (`V3-06`), `expected_price_snapshot JSONB` (lưu `{ productId, expectedUnitPrice, expectedProductVersion, checkedAt }` để tiếp quản post-check sau crash), `issue_operation_id UUID`, `payment_id UUID`, `last_reconciliation_at TIMESTAMPTZ`, `next_reconciliation_at TIMESTAMPTZ`, `reconciliation_attempts INTEGER NOT NULL DEFAULT 0 CHECK (reconciliation_attempts >= 0)`, `reconciliation_alerted_at TIMESTAMPTZ`.
   - Tạo `reservation_reconciliations(reconciliation_id UUID PK DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL, reservation_id UUID NOT NULL, order_id UUID NOT NULL, trigger_type VARCHAR(30) NOT NULL CHECK IN ('EXPIRY_CHECK','MANUAL_RECHECK','ISSUE_MISMATCH','LATE_PAYMENT'), outcome VARCHAR(30) NOT NULL CHECK IN ('UNKNOWN','CLOSED_UNPAID','PAID_CONFIRMED','MISMATCH','LATE_PAYMENT_ALERTED'), detail TEXT, requested_by UUID, occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(), FOREIGN KEY (tenant_id, reservation_id, order_id) REFERENCES stock_reservations(tenant_id, reservation_id, order_id))`.
   - Trigger `BEFORE UPDATE OR DELETE ON reservation_history` từ chối sửa/xóa (`G4`).
-  - `verify_inventory_004.psql` (`V2-04`, `V3-07`): chạy **ngay sau khi áp dụng `004_sales_reconciliation.sql` trên schema `003` (15 bảng)**, kiểm tra chính xác **16 bảng `public`** theo tên (15 bảng sau `003` + `reservation_reconciliations`), các cột đối soát & `price_verification_status`/`expected_price_snapshot` trên `stock_reservations`, trigger bất biến trên `reservation_history` và bản ghi `004_sales_reconciliation` trong `ragpos_meta.schema_migrations`.
+  - `verify_inventory_005.psql` (`V2-04`, `V3-07`): chạy **ngay sau khi áp dụng `005_sales_reconciliation.sql` trên schema `004` (15 bảng)**, kiểm tra chính xác **16 bảng `public`** theo tên (15 bảng sau `004` + `reservation_reconciliations`), các cột đối soát & `price_verification_status`/`expected_price_snapshot` trên `stock_reservations`, trigger bất biến trên `reservation_history` và bản ghi `005_sales_reconciliation` trong `ragpos_meta.schema_migrations`.
 
 - [ ] **Step 2: Implement `ReservationStatus` và `ReleaseReasonCode`** (`CUSTOMER_CHANGED_MIND`, `EDIT_ORDER_ITEMS`, `CANNOT_PAY`, `CASHIER_MISTAKE`, `OTHER`, `EXPIRED`, `SYSTEM_ERROR`, `PRICE_CHANGED_CONCURRENTLY`).
 
@@ -266,7 +266,7 @@ Expected: PASS.
     - `GET /api/inventory/balances/{id}/reservations` với `inventory.read` → `200`, xác nhận JSON không chứa `customer`, `phone`, `amount`, `payment` và không có route release công khai cho kho.
     - `WAREHOUSE_STAFF` gọi `GET /api/inventory/reconciliations` hoặc tra `RECHECK_RESERVATION` → `403`; `OWNER` → `200`.
   - `ReservationPostgresIntegrationTest` (`INVENTORY_TEST_JDBC_URL`):
-    - **Test DB đúng trình tự Phase 3 (`F20`, `V2-04`, `V3-07`):** DB sạch áp dụng tuần tự baseline (11) → `002` (14) → `003` (15) → `004` → `verify_inventory_004.psql` (16 bảng); chạy `004` trên DB đã có `stock_reservations`/`reservation_history` cũ; chạy lại `004` lần 2.
+    - **Test DB đúng trình tự Phase 3 (`F20`, `V2-04`, `V3-07`):** DB sạch áp dụng tuần tự baseline (11) → `002` (14) → `003` (14) → `004` (15) → `005` → `verify_inventory_005.psql` (16 bảng); chạy `005` trên DB đã có `stock_reservations`/`reservation_history` cũ; chạy lại `005` lần 2.
     - **Test F13 (commit-safe issue mismatch):** gọi `issue` với dòng lệch → nhận `409 RESERVATION_LINE_MISMATCH` VÀ truy vấn mới trong PostgreSQL xác nhận `stock_reservations.requires_reconciliation = true` + 1 dòng trong `reservation_reconciliations(ISSUE_MISMATCH)` đã được commit, `S`/`R` giữ nguyên!
     - **Test concurrency & `V2-07` / `V3-06`:** 2 thread tranh 1 chai cuối; đua `issue` vs `expire`; đua `reserve` vs mở phiên kiểm kê (chỉ 1 bên thắng); trigger chặn `UPDATE`/`DELETE` trên `reservation_history`; thay đổi giá/ngừng bán đúng trong cửa sổ giữa bước 1 và bước 2 (`V2-07` → bù giải phóng tức thời, `R` về `0`, trả `409`); crash sau bước 2 để lại `PENDING_POST_CHECK` + 2 thread retry/compensation chạy đồng thời (`V3-06` → khóa `FOR UPDATE`, `R` chỉ bị giảm tối đa 1 lần, không âm).
 
@@ -281,7 +281,7 @@ Expected: FAIL.
 
 Run: `bash ./mvnw -B verify` (từ `services/inventory-service`)
 Expected: `BUILD SUCCESS`.
-Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_004.psql`.
+Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_005.psql`.
 
 - [ ] **Step 5: Commit** (`feat(inventory): expose internal sales reservation APIs, R-detail, and Postgres tests`)
 
@@ -320,5 +320,5 @@ Expected: Tất cả PASS.
 ## Acceptance Criteria & Verification
 
 - [ ] **Kiểm chứng nội bộ Inventory:** Toàn bộ `FR-INV08`, `FR-INV09`, `R01–R18` (phía Inventory), `F05` (đối chiếu giá/trạng thái `P15`), `F06` (`RECONCILIATION_OVERDUE`), `F13` (commit-safe `ISSUE_MISMATCH`) và tab Lịch sử giữ hàng đều pass unit + `MockMvc` + Postgres integration tests.
-- [ ] **Kiểm chứng DB 4 bước (`F20`):** baseline `verify.psql` → áp dụng `004` + `verify_inventory_004.psql` + `smoke_inventory.psql` → chạy lại `004` lần 2 → chạy `004` trên DB đã có dữ liệu.
+- [ ] **Kiểm chứng DB 4 bước (`F20`):** baseline `verify.psql` → áp dụng `005` + `verify_inventory_005.psql` + `smoke_inventory.psql` → chạy lại `005` lần 2 → chạy `005` trên DB đã có dữ liệu.
 - [ ] **Điều kiện nghiệm thu liên service (KHÔNG đánh dấu hoàn tất chỉ bằng mock):** Sau khi nhóm Order/POS & Payment chốt `XN-ORDER-01..05`, `XN-PAY-01` và nối HTTP adapter thật, chạy kiểm thử tích hợp end-to-end 3 service (Product + Inventory + Order/Payment) phủ toàn bộ `AC-R01..R18`.

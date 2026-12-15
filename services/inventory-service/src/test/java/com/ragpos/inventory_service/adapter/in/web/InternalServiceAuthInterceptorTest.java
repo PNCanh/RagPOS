@@ -62,5 +62,24 @@ class InternalServiceAuthInterceptorTest {
 		InventoryException callerEx = assertThrows(InventoryException.class,
 				() -> interceptor.preHandle(wrongCaller, new MockHttpServletResponse(), new Object()));
 		assertEquals(HttpStatus.FORBIDDEN, callerEx.status());
+
+		// Allowed: order-service calling POS count-status endpoint
+		MockHttpServletRequest orderCountStatus = new MockHttpServletRequest("POST", "/internal/inventory/products/count-status");
+		orderCountStatus.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-ord");
+		assertTrue(interceptor.preHandle(orderCountStatus, new MockHttpServletResponse(), new Object()));
+
+		// Forbidden: product-service calling order-service POS count-status endpoint
+		MockHttpServletRequest prodCountStatus = new MockHttpServletRequest("POST", "/internal/inventory/products/count-status");
+		prodCountStatus.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-prod");
+		InventoryException prodCountEx = assertThrows(InventoryException.class,
+				() -> interceptor.preHandle(prodCountStatus, new MockHttpServletResponse(), new Object()));
+		assertEquals(HttpStatus.FORBIDDEN, prodCountEx.status());
+
+		// Forbidden: order-service calling arbitrary operation lookup
+		MockHttpServletRequest orderLookup = new MockHttpServletRequest("GET", "/internal/inventory/operations/INITIAL_STOCK/k1");
+		orderLookup.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-ord");
+		InventoryException ordLookupEx = assertThrows(InventoryException.class,
+				() -> interceptor.preHandle(orderLookup, new MockHttpServletResponse(), new Object()));
+		assertEquals(HttpStatus.FORBIDDEN, ordLookupEx.status());
 	}
 }
