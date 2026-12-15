@@ -37,6 +37,7 @@ import com.ragpos.inventory_service.application.port.out.StockCountStore.SubmitO
 import com.ragpos.inventory_service.application.port.out.StockCountStore.SubmitPersistenceCommand;
 import com.ragpos.inventory_service.application.port.out.TenantApproverDirectory;
 import com.ragpos.inventory_service.application.port.out.TenantApproverDirectory.ApproverAvailability;
+import com.ragpos.inventory_service.application.port.out.VoucherStore.VoucherResult;
 import com.ragpos.inventory_service.application.query.QueryInventoryBalances;
 import com.ragpos.inventory_service.application.query.QueryStockCounts;
 import com.ragpos.inventory_service.domain.model.DiscrepancyReason;
@@ -1653,6 +1654,419 @@ class StockCountPostgresIntegrationTest {
 				jdbc.execute("DROP TRIGGER IF EXISTS trg_d904_fail ON outbox_events");
 				jdbc.execute("DROP FUNCTION IF EXISTS public." + failFunc + "()");
 			}
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void d1008ExtendedConcurrencyAndFailureRollbackMatrixInPostgres() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		ExecutorService pool = Executors.newFixedThreadPool(4);
+		try {
+			// 1. Approve vs Reject concurrent race
+			UUID pApproveReject = UUID.randomUUID();
+			seedProductWithStock(tenant, pApproveReject, "SP-D1008-AR", new BigDecimal("50"));
+			CountSessionView s1 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pApproveReject, "d1008-o1", null, null);
+			CountSubmissionResult sub1 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s1.sessionId(), "d1008-s1",
+					new BigDecimal("45"), DiscrepancyReason.DAMAGED, "Hư 5"));
+
+			CountDownLatch goAR = new CountDownLatch(1);
+			Future<Object> fApp1 = pool.submit(() -> {
+				goAR.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub1.adjustmentId(), "d1008-ar-app");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fRej1 = pool.submit(() -> {
+				goAR.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.reject(tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub1.adjustmentId(), "Từ chối", "d1008-ar-rej");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goAR.countDown();
+			Object rApp1 = fApp1.get(10, TimeUnit.SECONDS);
+			Object rRej1 = fRej1.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (rApp1 instanceof AdjustmentDecisionResult ? 1 : 0) + (rRej1 instanceof AdjustmentDecisionResult ? 1 : 0));
+			String st1 = jdbc.queryForObject(
+					"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, sub1.adjustmentId());
+			assertTrue("APPROVED".equals(st1) || "REJECTED".equals(st1));
+			assertEquals("APPROVED".equals(st1) ? 1 : 0, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_transactions WHERE tenant_id = ? AND adjustment_id = ?",
+					Integer.class, tenant, sub1.adjustmentId()));
+
+			// 2. Reject vs Withdraw concurrent race
+			UUID pRejWd = UUID.randomUUID();
+			seedProductWithStock(tenant, pRejWd, "SP-D1008-RW", new BigDecimal("30"));
+			CountSessionView s2 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pRejWd, "d1008-o2", null, null);
+			CountSubmissionResult sub2 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s2.sessionId(), "d1008-s2",
+					new BigDecimal("28"), DiscrepancyReason.LOST, "Thiếu 2"));
+
+			CountDownLatch goRW = new CountDownLatch(1);
+			Future<Object> fRej2 = pool.submit(() -> {
+				goRW.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.reject(tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub2.adjustmentId(), "Không hợp lệ", "d1008-rw-rej");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fWd2 = pool.submit(() -> {
+				goRW.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.withdraw(tenant, USER_A, Set.of("inventory.count"), sub2.adjustmentId(), "Đếm lại", "d1008-rw-wd");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goRW.countDown();
+			Object rRej2 = fRej2.get(10, TimeUnit.SECONDS);
+			Object rWd2 = fWd2.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (rRej2 instanceof AdjustmentDecisionResult ? 1 : 0) + (rWd2 instanceof AdjustmentDecisionResult ? 1 : 0));
+			String st2 = jdbc.queryForObject(
+					"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, sub2.adjustmentId());
+			assertTrue("REJECTED".equals(st2) || "WITHDRAWN".equals(st2));
+			assertEquals(0, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_transactions WHERE tenant_id = ? AND adjustment_id = ?",
+					Integer.class, tenant, sub2.adjustmentId()));
+
+			// 3. Approve vs Withdraw concurrent race
+			UUID pAppWd = UUID.randomUUID();
+			seedProductWithStock(tenant, pAppWd, "SP-D1008-AW", new BigDecimal("30"));
+			CountSessionView s3 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pAppWd, "d1008-o3", null, null);
+			CountSubmissionResult sub3 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s3.sessionId(), "d1008-s3",
+					new BigDecimal("26"), DiscrepancyReason.WRONG_RECORD, "Sai số liệu"));
+
+			CountDownLatch goAW = new CountDownLatch(1);
+			Future<Object> fApp3 = pool.submit(() -> {
+				goAW.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub3.adjustmentId(), "d1008-aw-app");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fWd3 = pool.submit(() -> {
+				goAW.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.withdraw(tenant, USER_A, Set.of("inventory.count"), sub3.adjustmentId(), "Hủy nhầm", "d1008-aw-wd");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goAW.countDown();
+			Object rApp3 = fApp3.get(10, TimeUnit.SECONDS);
+			Object rWd3 = fWd3.get(10, TimeUnit.SECONDS);
+			assertEquals(1, (rApp3 instanceof AdjustmentDecisionResult ? 1 : 0) + (rWd3 instanceof AdjustmentDecisionResult ? 1 : 0));
+			String st3 = jdbc.queryForObject(
+					"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, sub3.adjustmentId());
+			assertTrue("APPROVED".equals(st3) || "WITHDRAWN".equals(st3));
+			assertEquals("APPROVED".equals(st3) ? 1 : 0, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_transactions WHERE tenant_id = ? AND adjustment_id = ?",
+					Integer.class, tenant, sub3.adjustmentId()));
+
+			// 4. Approve vs StockOut concurrent serialization:
+			// 4a. Sufficient available balance (S0=20, R=0, Approve -3 + StockOut -5 -> final S=12, no lost update)
+			UUID pAppOut = UUID.randomUUID();
+			seedProductWithStock(tenant, pAppOut, "SP-D1008-AO", new BigDecimal("20"));
+			CountSessionView s4 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pAppOut, "d1008-o4", null, null);
+			CountSubmissionResult sub4 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s4.sessionId(), "d1008-s4",
+					new BigDecimal("17"), DiscrepancyReason.LOST, "Thiếu 3"));
+
+			CountDownLatch goAO = new CountDownLatch(1);
+			Future<Object> fApp4 = pool.submit(() -> {
+				goAO.await(5, TimeUnit.SECONDS);
+				return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub4.adjustmentId(), "d1008-ao-app");
+			});
+			Future<Object> fOut4 = pool.submit(() -> {
+				goAO.await(5, TimeUnit.SECONDS);
+				return createStockOut.execute(new CreateStockOutVoucher.Command(
+						tenant, USER_B, "d1008-ao-out", "INTERNAL_USE", null, "Xuất nội bộ",
+						List.of(new CreateStockOutVoucher.LineInput(pAppOut, new BigDecimal("5")))));
+			});
+			goAO.countDown();
+			assertNotNull(fApp4.get(10, TimeUnit.SECONDS));
+			assertNotNull(fOut4.get(10, TimeUnit.SECONDS));
+			assertEquals(0, new BigDecimal("12").compareTo(queryBalances.getDetail(tenant, pAppOut).onHandQuantity()));
+
+			// 4b. Tight reserve contention (S=20, R=10, delta=-8 vs StockOut -5 -> combined -13 < R=10 so at most 1 succeeds, S >= R always holds!)
+			UUID pTight = UUID.randomUUID();
+			seedProductWithStock(tenant, pTight, "SP-D1008-AOT", new BigDecimal("20"));
+			CountSessionView sTight = openSession.open(tenant, USER_A, Set.of("inventory.count"), pTight, "d1008-ot", null, null);
+			CountSubmissionResult subTight = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), sTight.sessionId(), "d1008-st",
+					new BigDecimal("12"), DiscrepancyReason.LOST, "Thiếu 8"));
+			jdbc.update("UPDATE inventory_balances SET reserved_quantity = 10 WHERE tenant_id = ? AND product_id = ?", tenant, pTight);
+
+			CountDownLatch goTight = new CountDownLatch(1);
+			Future<Object> fAppTight = pool.submit(() -> {
+				goTight.await(5, TimeUnit.SECONDS);
+				try {
+					return processAdjustment.approve(tenant, OWNER, true, Set.of("inventory.adjust.approve"), subTight.adjustmentId(), "d1008-aot-app");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fOutTight = pool.submit(() -> {
+				goTight.await(5, TimeUnit.SECONDS);
+				try {
+					return createStockOut.execute(new CreateStockOutVoucher.Command(
+							tenant, USER_B, "d1008-aot-out", "INTERNAL_USE", null, "Xuất nội bộ",
+							List.of(new CreateStockOutVoucher.LineInput(pTight, new BigDecimal("5")))));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goTight.countDown();
+			Object rAppTight = fAppTight.get(10, TimeUnit.SECONDS);
+			Object rOutTight = fOutTight.get(10, TimeUnit.SECONDS);
+			var tightBal = queryBalances.getDetail(tenant, pTight);
+			assertTrue(tightBal.onHandQuantity().compareTo(tightBal.reservedQuantity()) >= 0);
+			assertTrue(!(rAppTight instanceof AdjustmentDecisionResult) || !(rOutTight instanceof VoucherResult),
+					"Both concurrent -8 and -5 cannot both commit when S=20, R=10");
+
+			// 5. Submit vs Scheduler expiry race
+			UUID pSubExp = UUID.randomUUID();
+			seedProductWithStock(tenant, pSubExp, "SP-D1008-SE", new BigDecimal("25"));
+			Instant tBase = TestClockConfig.NOW.get();
+			CountSessionView s5 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pSubExp, "d1008-o5", null, null);
+			TestClockConfig.NOW.set(tBase.plusSeconds(16 * 60L));
+
+			CountDownLatch goSE = new CountDownLatch(1);
+			Future<Object> fSub5 = pool.submit(() -> {
+				goSE.await(5, TimeUnit.SECONDS);
+				try {
+					return submitCount.submit(new SubmitCommand(
+							tenant, USER_A, false, Set.of("inventory.count"), s5.sessionId(), "d1008-s5",
+							new BigDecimal("24"), DiscrepancyReason.LOST, "Thiếu 1"));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Integer> fExp5 = pool.submit(() -> {
+				goSE.await(5, TimeUnit.SECONDS);
+				return manageSession.expireOverdueSessions(50);
+			});
+			goSE.countDown();
+			Object rSub5 = fSub5.get(10, TimeUnit.SECONDS);
+			fExp5.get(10, TimeUnit.SECONDS);
+			String st5 = jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s5.sessionId());
+			if ("COMPLETED".equals(st5)) {
+				assertInstanceOf(CountSubmissionResult.class, rSub5);
+				assertEquals(1, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s5.sessionId()));
+			} else {
+				assertEquals("EXPIRED", st5);
+				assertInstanceOf(InventoryException.class, rSub5);
+				assertEquals("SESSION_EXPIRED", ((InventoryException) rSub5).code());
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s5.sessionId()));
+			}
+
+			// 6. Extend vs Cancel race
+			TestClockConfig.NOW.set(tBase.plusSeconds(17 * 60L));
+			UUID pExtCan = UUID.randomUUID();
+			seedProductWithStock(tenant, pExtCan, "SP-D1008-EC", new BigDecimal("15"));
+			CountSessionView s6 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pExtCan, "d1008-o6", null, null);
+			CountDownLatch goEC = new CountDownLatch(1);
+			Future<Object> fExt6 = pool.submit(() -> {
+				goEC.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), s6.sessionId(), "d1008-ec-ext");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Object> fCan6 = pool.submit(() -> {
+				goEC.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.cancel(tenant, USER_A, false, Set.of("inventory.count"), s6.sessionId(), "Đóng phiên", "d1008-ec-can");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			goEC.countDown();
+			fExt6.get(10, TimeUnit.SECONDS);
+			Object rCan6 = fCan6.get(10, TimeUnit.SECONDS);
+			assertInstanceOf(CountSessionView.class, rCan6);
+			assertEquals("CANCELLED", jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s6.sessionId()));
+			assertFalse(activeCountLocks.isLockedForCount(tenant, pExtCan));
+
+			// 7. Extend vs Scheduler expiry race at boundary
+			TestClockConfig.NOW.set(tBase.plusSeconds(20 * 60L));
+			UUID pExtExp = UUID.randomUUID();
+			seedProductWithStock(tenant, pExtExp, "SP-D1008-EE", new BigDecimal("18"));
+			CountSessionView s7 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pExtExp, "d1008-o7", null, null);
+			TestClockConfig.NOW.set(s7.expiresAt().plusSeconds(1));
+			CountDownLatch goEE = new CountDownLatch(1);
+			Future<Object> fExt7 = pool.submit(() -> {
+				goEE.await(5, TimeUnit.SECONDS);
+				try {
+					return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), s7.sessionId(), "d1008-ee-ext");
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<Integer> fExp7 = pool.submit(() -> {
+				goEE.await(5, TimeUnit.SECONDS);
+				return manageSession.expireOverdueSessions(50);
+			});
+			goEE.countDown();
+			Object rExt7 = fExt7.get(10, TimeUnit.SECONDS);
+			fExp7.get(10, TimeUnit.SECONDS);
+			assertEquals("EXPIRED", jdbc.queryForObject(
+					"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s7.sessionId()));
+			assertInstanceOf(InventoryException.class, rExt7);
+			assertEquals("SESSION_EXPIRED", ((InventoryException) rExt7).code());
+
+			// 8. Extend near deadline vs concurrent StockIn movement (SC21: counted product stays blocked, other product succeeds, then unlocked after expiry)
+			TestClockConfig.NOW.set(tBase.plusSeconds(25 * 60L));
+			UUID pExtMov = UUID.randomUUID();
+			UUID pExtOther = UUID.randomUUID();
+			seedProductWithStock(tenant, pExtMov, "SP-D1008-EM", new BigDecimal("10"));
+			seedProductWithStock(tenant, pExtOther, "SP-D1008-EMO", new BigDecimal("10"));
+			CountSessionView s8 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pExtMov, "d1008-o8", null, null);
+			TestClockConfig.NOW.set(s8.expiresAt().minusSeconds(30));
+			CountDownLatch goEM = new CountDownLatch(1);
+			Future<CountSessionView> fExt8 = pool.submit(() -> {
+				goEM.await(5, TimeUnit.SECONDS);
+				return manageSession.extend(tenant, USER_A, Set.of("inventory.count"), s8.sessionId(), "d1008-em-ext");
+			});
+			Future<Object> fIn8Blocked = pool.submit(() -> {
+				goEM.await(5, TimeUnit.SECONDS);
+				try {
+					return createStockIn.execute(new CreateStockInVoucher.Command(
+							tenant, USER_B, "d1008-em-in-blk", "NEW_PURCHASE", null, "NCC", null,
+							List.of(new CreateStockInVoucher.LineInput(pExtMov, new BigDecimal("6")))));
+				} catch (Exception ex) {
+					return ex;
+				}
+			});
+			Future<VoucherResult> fIn8Other = pool.submit(() -> {
+				goEM.await(5, TimeUnit.SECONDS);
+				return createStockIn.execute(new CreateStockInVoucher.Command(
+						tenant, USER_B, "d1008-em-in-ok", "NEW_PURCHASE", null, "NCC", null,
+						List.of(new CreateStockInVoucher.LineInput(pExtOther, new BigDecimal("4")))));
+			});
+			goEM.countDown();
+			CountSessionView extended8 = fExt8.get(10, TimeUnit.SECONDS);
+			Object rIn8Blocked = fIn8Blocked.get(10, TimeUnit.SECONDS);
+			assertNotNull(fIn8Other.get(10, TimeUnit.SECONDS));
+			InventoryException blockedEx8 = assertInstanceOf(InventoryException.class, rIn8Blocked);
+			assertEquals("VOUCHER_VALIDATION_FAILED", blockedEx8.code());
+			assertEquals("PRODUCT_COUNT_IN_PROGRESS", blockedEx8.lineErrors().getFirst().code());
+			assertEquals(1, extended8.extensionCount());
+			assertEquals(0, new BigDecimal("10").compareTo(queryBalances.getDetail(tenant, pExtMov).onHandQuantity()));
+			assertEquals(0, new BigDecimal("14").compareTo(queryBalances.getDetail(tenant, pExtOther).onHandQuantity()));
+			// Once extended session expires, StockIn on pExtMov succeeds cleanly
+			TestClockConfig.NOW.set(extended8.expiresAt().plusSeconds(1));
+			manageSession.expireOverdueSessions(50);
+			assertNotNull(createStockIn.execute(new CreateStockInVoucher.Command(
+					tenant, USER_B, "d1008-em-in-after", "NEW_PURCHASE", null, "NCC", null,
+					List.of(new CreateStockInVoucher.LineInput(pExtMov, new BigDecimal("6"))))));
+			assertEquals(0, new BigDecimal("16").compareTo(queryBalances.getDetail(tenant, pExtMov).onHandQuantity()));
+
+			// 9. Failure at stock_transactions INSERT -> full rollback + clean same-key retry
+			UUID pFailLedger = UUID.randomUUID();
+			seedProductWithStock(tenant, pFailLedger, "SP-D1008-FL", new BigDecimal("30"));
+			CountSessionView s9 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pFailLedger, "d1008-o9", null, null);
+			CountSubmissionResult sub9 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s9.sessionId(), "d1008-s9",
+					new BigDecimal("27"), DiscrepancyReason.DAMAGED, "Hư 3"));
+			String ledgerFailFn = "pg_temp_d1008_ledger_" + UUID.randomUUID().toString().replace("-", "");
+			String ledgerApproveKey = "d1008-fl-app-" + UUID.randomUUID();
+			jdbc.execute("CREATE OR REPLACE FUNCTION public." + ledgerFailFn + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'SIMULATED_LEDGER_FAILURE'; END $$");
+			try {
+				jdbc.execute("CREATE TRIGGER trg_d1008_ledger_fail BEFORE INSERT ON stock_transactions FOR EACH ROW WHEN (NEW.movement_type = 'ADJUSTMENT') EXECUTE FUNCTION public." + ledgerFailFn + "()");
+				assertThrows(Exception.class, () -> processAdjustment.approve(
+						tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub9.adjustmentId(), ledgerApproveKey));
+				assertEquals("PENDING", jdbc.queryForObject(
+						"SELECT status FROM stock_adjustment_requests WHERE adjustment_id = ?", String.class, sub9.adjustmentId()));
+				assertEquals(0, new BigDecimal("30").compareTo(queryBalances.getDetail(tenant, pFailLedger).onHandQuantity()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM operation_requests WHERE tenant_id = ? AND request_key = ?", Integer.class, tenant, ledgerApproveKey));
+			} finally {
+				jdbc.execute("DROP TRIGGER IF EXISTS trg_d1008_ledger_fail ON stock_transactions");
+				jdbc.execute("DROP FUNCTION IF EXISTS public." + ledgerFailFn + "()");
+			}
+			// Retry with SAME requestKey after fault clears -> must succeed cleanly
+			AdjustmentDecisionResult retriedApprove = processAdjustment.approve(
+					tenant, OWNER, true, Set.of("inventory.adjust.approve"), sub9.adjustmentId(), ledgerApproveKey);
+			assertEquals("APPROVED", retriedApprove.status());
+			assertEquals(0, new BigDecimal("27").compareTo(retriedApprove.onHandAfter()));
+
+			// 10. Failure at stock_counts INSERT (before adjustment) -> session stays OPEN + clean same-key retry
+			UUID pFailCount = UUID.randomUUID();
+			seedProductWithStock(tenant, pFailCount, "SP-D1008-FC", new BigDecimal("40"));
+			CountSessionView s10 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pFailCount, "d1008-o10", null, null);
+			String countFailFn = "pg_temp_d1008_count_" + UUID.randomUUID().toString().replace("-", "");
+			String countSubmitKey = "d1008-fc-sub-" + UUID.randomUUID();
+			jdbc.execute("CREATE OR REPLACE FUNCTION public." + countFailFn + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'SIMULATED_COUNT_INSERT_FAILURE'; END $$");
+			try {
+				jdbc.execute("CREATE TRIGGER trg_d1008_count_fail BEFORE INSERT ON stock_counts FOR EACH ROW WHEN (NEW.count_session_id = '" + s10.sessionId() + "'::uuid) EXECUTE FUNCTION public." + countFailFn + "()");
+				assertThrows(Exception.class, () -> submitCount.submit(new SubmitCommand(
+						tenant, USER_A, false, Set.of("inventory.count"), s10.sessionId(), countSubmitKey,
+						new BigDecimal("35"), DiscrepancyReason.LOST, "Thiếu 5")));
+				assertEquals("OPEN", jdbc.queryForObject(
+						"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s10.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s10.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_adjustment_requests WHERE tenant_id = ? AND product_id = ?", Integer.class, tenant, pFailCount));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM operation_requests WHERE tenant_id = ? AND request_key = ?", Integer.class, tenant, countSubmitKey));
+			} finally {
+				jdbc.execute("DROP TRIGGER IF EXISTS trg_d1008_count_fail ON stock_counts");
+				jdbc.execute("DROP FUNCTION IF EXISTS public." + countFailFn + "()");
+			}
+			// Retry submit with SAME key succeeds cleanly
+			CountSubmissionResult retriedSubmit10 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s10.sessionId(), countSubmitKey,
+					new BigDecimal("35"), DiscrepancyReason.LOST, "Thiếu 5"));
+			assertEquals("COMPLETED", retriedSubmit10.sessionStatus());
+			assertNotNull(retriedSubmit10.adjustmentId());
+
+			// 11. Failure between saving count/adjustment and closing session (UPDATE stock_count_sessions -> COMPLETED) -> full rollback + clean same-key retry
+			UUID pFailClose = UUID.randomUUID();
+			seedProductWithStock(tenant, pFailClose, "SP-D1008-FCL", new BigDecimal("50"));
+			CountSessionView s11 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pFailClose, "d1008-o11", null, null);
+			String closeFailFn = "pg_temp_d1008_close_" + UUID.randomUUID().toString().replace("-", "");
+			String closeSubmitKey = "d1008-fcl-sub-" + UUID.randomUUID();
+			jdbc.execute("CREATE OR REPLACE FUNCTION public." + closeFailFn + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'SIMULATED_SESSION_CLOSE_FAILURE'; END $$");
+			try {
+				jdbc.execute("CREATE TRIGGER trg_d1008_close_fail BEFORE UPDATE ON stock_count_sessions FOR EACH ROW WHEN (NEW.session_id = '" + s11.sessionId() + "'::uuid AND NEW.status = 'COMPLETED') EXECUTE FUNCTION public." + closeFailFn + "()");
+				assertThrows(Exception.class, () -> submitCount.submit(new SubmitCommand(
+						tenant, USER_A, false, Set.of("inventory.count"), s11.sessionId(), closeSubmitKey,
+						new BigDecimal("47"), DiscrepancyReason.WRONG_RECORD, "Sai 3")));
+				assertEquals("OPEN", jdbc.queryForObject(
+						"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s11.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s11.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_adjustment_requests WHERE tenant_id = ? AND product_id = ?", Integer.class, tenant, pFailClose));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM operation_requests WHERE tenant_id = ? AND request_key = ?", Integer.class, tenant, closeSubmitKey));
+			} finally {
+				jdbc.execute("DROP TRIGGER IF EXISTS trg_d1008_close_fail ON stock_count_sessions");
+				jdbc.execute("DROP FUNCTION IF EXISTS public." + closeFailFn + "()");
+			}
+			// Retry submit with SAME key recovers cleanly
+			CountSubmissionResult retriedSubmit11 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s11.sessionId(), closeSubmitKey,
+					new BigDecimal("47"), DiscrepancyReason.WRONG_RECORD, "Sai 3"));
+			assertEquals("COMPLETED", retriedSubmit11.sessionStatus());
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_adjustment_requests WHERE adjustment_id = ?", Integer.class, retriedSubmit11.adjustmentId()));
 		} finally {
 			pool.shutdownNow();
 		}
