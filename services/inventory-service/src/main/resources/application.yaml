@@ -50,7 +50,7 @@ ragpos:
   security:
     # Shared-secret filter only for the new endpoints; legacy paths keep their own auth (design 06 §6).
     enabled: true
-    include-paths: /internal/inventory/reservations/**
+    include-paths: /api/inventory/return-receipts/**,/internal/inventory/reservations/**
     jwt-secret: ${JWT_SECRET}
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET:}
