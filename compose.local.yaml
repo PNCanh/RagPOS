@@ -368,6 +368,7 @@ services:
       ORDER_SERVICE_URL: http://order-service:8083
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
+      CUSTOMER_SERVICE_URL: http://customer-service:8087
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

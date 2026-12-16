@@ -13,7 +13,6 @@ code is non-zero when any step failed.
 import json
 import os
 import random
-import subprocess
 import sys
 import time
 import urllib.error
@@ -384,20 +383,12 @@ def main():
         items = body.get("items", []) if isinstance(body, dict) else []
         return {item["productId"]: item.get("orderItemId") for item in items}
 
-    def item_ids_from_db(order_id):
-        """Fallback while the public order API hides orderItemId: read sales_db through the postgres container."""
-        container = os.environ.get("E2E_PG_CONTAINER", "ragpos_e2e-postgres-1")
-        out = subprocess.run(["docker", "exec", container, "psql", "-U", "postgres", "-d", "sales_db", "-At", "-F", "|", "-c",
-                              "SELECT product_id, order_item_id FROM order_items WHERE order_id = '%s'" % order_id],
-                             capture_output=True, text=True, timeout=30)
-        return dict(line.split("|") for line in out.stdout.split()) if out.returncode == 0 else {}
-
     def s_item_ids():
         need("cashOrder")
         ids = find_order_item_ids(state["cashOrder"])
         ok = bool(ids) and all(ids.values())
-        state["cashItems"] = ids if ok else item_ids_from_db(state["cashOrder"])
-        return ok, "orderItemId in GET /api/orders/{id} items: %s" % ("present" if ok else "ABSENT (read from sales_db for the next steps)")
+        state["cashItems"] = ids
+        return ok, "orderItemId in GET /api/orders/{id} items: %s" % ("present" if ok else "ABSENT")
     step("5.2 order items expose orderItemId (needed to request a return)", "orderItemId present", s_item_ids)
 
     def s_return_create():

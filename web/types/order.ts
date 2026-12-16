@@ -20,42 +20,51 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   RETURNED: "Đã trả hàng",
 };
 
+/** Line of `GET /api/orders/{id}` (FindOrder.Item). A return references the line by `orderItemId`. */
 export type OrderItem = {
   orderItemId: string;
   productId: string;
   sku: string;
-  productName: string;
-  unitCode: string;
-  quantityScale: number;
+  name: string;
+  unit: string;
   quantity: number;
   unitPrice: number;
-  grossLineAmount: number;
-  lineDiscountAmount: number;
-  lineTotalAmount: number;
+  grossAmount: number;
+  discountAmount: number;
+  totalAmount: number;
 };
 
+/** Row of `GET /api/orders` (FindOrder.Summary): no lines. */
+export type OrderSummary = {
+  orderId: string;
+  orderNumber: string;
+  createdBy: string;
+  createdAt: string;
+  status: OrderStatus;
+  totalAmount: number;
+  currency: string;
+  updatedAt: string;
+  grossAmount: number;
+  discountAmount: number;
+};
+
+export type OrderPage = { items: OrderSummary[]; page: number; size: number; hasNext: boolean };
+
+/** `GET /api/orders/{id}` (FindOrder.Result). */
 export type Order = {
   orderId: string;
   orderNumber: string;
-  status: OrderStatus;
-  customerId: string | null;
   createdBy: string;
+  createdAt: string;
+  status: OrderStatus;
   grossAmount: number;
   discountAmount: number;
   totalAmount: number;
   currency: string;
-  paymentId: string | null;
-  reservationId: string | null;
-  /** Only while AWAITING_PAYMENT: when the stock hold lapses. */
-  reservationExpiresAt: string | null;
-  confirmedAt: string | null;
-  paidAt: string | null;
-  completedAt: string | null;
+  items: OrderItem[];
+  updatedAt: string;
   cancelledAt: string | null;
   cancellationReason: string | null;
-  createdAt: string;
-  updatedAt: string;
-  items: OrderItem[];
 };
 
 export type DiscountType = "PERCENT" | "AMOUNT";
@@ -96,12 +105,11 @@ export const ORDER_ACTION_LABELS: Record<string, string> = {
 };
 
 export type OrderSearchParams = {
-  from?: string;
-  to?: string;
+  /** Case-insensitive prefix of the order number. */
+  orderNumber?: string;
   status?: OrderStatus;
-  createdBy?: string;
-  q?: string;
-  productId?: string;
+  createdFrom?: string;
+  createdTo?: string;
   page?: number;
   size?: number;
 };

@@ -1,97 +1,97 @@
-# Ma trận truy vết yêu cầu SRS → API → kiểm thử
+# Ma trận truy vết yêu cầu → API → kiểm thử
 
-Mỗi dòng nối một yêu cầu chức năng của SRS SE214 nhóm 9 với endpoint cài đặt nó, bài kiểm thử tích hợp của service (Maven, chạy trong CI job `backend`) và bước của kịch bản end-to-end `scripts/e2e-smoke.mjs` (CI job `e2e`, chạy qua Gateway trên toàn bộ compose). Số bước `[NN]` là số in ra khi chạy kịch bản.
+Mô tả code thực tế trên nhánh này. Mỗi dòng nối một yêu cầu với controller, bài kiểm thử trong `services/*/src/test` và bước của `scripts/e2e_flow.py` (chạy bằng `bash scripts/e2e.sh`, qua Gateway, stack Compose cô lập; số bước `[n.m]` là số in ra khi chạy). `scripts/e2e_flow.py` không phủ rag-service, web, kiểm kê, PIN/khôi phục.
 
-Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = có API và test service, e2e không đi qua; **Chưa làm** = không có trong mã nguồn.
+Đánh số yêu cầu: `FR-PROD01–08`, `FR-INV01–10` theo `docs/requirements/product-inventory-spec.md`; `FR-POS01–11` theo bảng truy vết trong `BAO_CAO_KIEM_THU.md` của nhánh này (FR-POS02 Tìm sản phẩm, FR-POS04 Tính tiền và giảm giá, FR-POS05 Gắn khách hàng); `FR-REP01–06`, `FR-KG01–03` và `FR01–04` (Auth) theo SRS SE214 nhóm 9.
 
-## Xác thực và quản trị (SRS 2.2.1)
+Trạng thái: **Đủ** = có API, test service và bước e2e; **Service** = có API và test service, e2e không đi qua; **Chưa làm** = không có trong mã nguồn. Test tích hợp PostgreSQL chỉ chạy khi đặt biến `*_TEST_JDBC_URL` (xem README); thiếu biến thì bị bỏ qua.
 
-| Yêu cầu | Endpoint | Test service (`authentication-service`) | E2E | Trạng thái |
+## Xác thực và quản trị (SRS 2.2.1, `authentication-service`)
+
+| Yêu cầu | Controller / endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR01 Đăng ký hộ kinh doanh, chờ duyệt | `POST /api/auth/register` | `AuthRegisterLoginJwtIntegrationTest` | [01] | Đủ |
-| FR01 Admin phê duyệt / khóa / gia hạn tenant | `GET /api/auth/admin/tenants`, `POST .../{id}/approve\|lock\|unlock\|extend` | `AuthStaffAdminIntegrationTest` | [01] | Đủ |
-| FR02 Đăng nhập mật khẩu, JWT trong cookie HttpOnly, refresh, logout | `POST /api/auth/login`, `/refresh`, `/logout`, `GET /api/auth/me` | `AuthRegisterLoginJwtIntegrationTest`, `AuthFoundationIntegrationTest` | [01], [02] | Đủ |
-| FR02 Chặn đăng nhập khi tenant chưa duyệt hoặc bị khóa | `POST /api/auth/login` → `403 TENANT_PENDING` / `TENANT_LOCKED` | `AuthStaffAdminIntegrationTest` | [01] | Đủ |
-| FR03 Tạo nhân sự với mật khẩu tạm, bắt đổi mật khẩu lần đầu | `GET/POST /api/auth/staff`, `POST /api/auth/password/change` | `AuthStaffAdminIntegrationTest`, `AuthQuickPinAndPasswordIntegrationTest` | [02] | Đủ |
-| FR03 Phân quyền theo vai trò và quyền riêng (ALLOW/DENY) | `GET /api/auth/staff/permission-catalog`, `PUT /api/auth/staff/{id}/permissions` | `AuthStaffAdminIntegrationTest`, `EffectivePermissionPersistenceAdapterTest` | [03], [05], [08], [11] (403 theo vai trò) | Đủ |
-| FR03 Khóa / vô hiệu nhân sự, thu hồi phiên | `POST /api/auth/staff/{id}/lock\|disable` | `AuthStaffAdminIntegrationTest` | [15] | Đủ |
-| FR04 Thiết lập PIN, đăng nhập nhanh bằng PIN trên thiết bị đã có phiên | `POST /api/auth/pin/setup`, `GET /api/auth/pos/staff`, `POST /api/auth/login/pin` | `AuthQuickPinAndPasswordIntegrationTest` | [02] | Đủ |
-| FR04 Quên mật khẩu qua OTP, hỗ trợ nhân sự (mở khóa, cấp lại mật khẩu/PIN) | `POST /api/auth/password/forgot\|reset`, `POST /api/auth/staff/{id}/unlock\|reset-password\|reset-pin` | `AuthRecoveryAndStaffSupportIntegrationTest` | — | Service |
-| Chính sách bảo mật (độ dài mật khẩu, số lần sai, TTL token) | `GET/PUT /api/auth/admin/policies` | `AuthStaffAdminIntegrationTest`, `PasswordPolicyValidatorTest` | — | Service |
-| Nhật ký audit | `GET /api/auth/audit` | `AuthStaffAdminIntegrationTest` | — | Service |
-| Hồ sơ tenant cho service khác | `GET /api/auth/internal/tenants/{id}` | `InternalTenantEndpointIntegrationTest` | gián tiếp qua [08] (múi giờ báo cáo) | Đủ |
+| FR01 Đăng ký hộ kinh doanh, Admin duyệt / khóa / mở khóa | `AuthController` `POST /api/auth/register`; `SystemAdminController` `GET /api/auth/admin/tenants`, `PATCH .../{id}`, `POST .../{id}/approve\|lock\|unlock` | `AuthRegisterLoginJwtIntegrationTest`, `AuthSystemAdminIntegrationTest` | [1.2], [1.3] (cần `BOOTSTRAP_ADMIN_PASSWORD`, xem decisions.md) | Đủ |
+| FR02 Đăng nhập, JWT cookie, refresh, logout, `me` | `AuthController` `/login`, `/refresh`, `/logout`, `/me` | `AuthRegisterLoginJwtIntegrationTest`, `AuthFoundationIntegrationTest`, `AuthInternalSessionVerifyIntegrationTest` | [1.1], [1.4] | Đủ |
+| FR03 Nhân sự, mật khẩu tạm, phân quyền theo vai trò và quyền riêng | `StaffManagementController` `/api/auth/staff[/{id}]`, `.../lock\|disable`, `GET/PUT .../{id}/permissions`; `POST /api/auth/password/change` | `AuthStaffManagementAndPermissionsIntegrationTest`, `EffectivePermissionPersistenceAdapterTest`, `RoleHierarchyPolicyTest`, `PasswordPolicyValidatorTest` | — (e2e chỉ dùng OWNER) | Service |
+| FR04 PIN, đăng nhập nhanh | `POST /api/auth/pin/setup`, `GET /api/auth/pos/staff`, `POST /api/auth/login/pin` | `AuthQuickPinAndPasswordIntegrationTest` | — | Service |
+| FR04 Quên mật khẩu, hỗ trợ nhân sự | `POST /api/auth/password/forgot\|reset`; `StaffSupportController` `.../unlock\|reset-password\|reset-pin` | `AuthRecoveryAndStaffSupportIntegrationTest` | — | Service |
+| Chính sách bảo mật, nhật ký audit | `GET/PUT /api/auth/admin/security-policies`, `GET /api/auth/admin/audit-logs` | `AuthSystemAdminIntegrationTest`, `SecurityPolicyValidatorTest` | — | Service |
+| Xác minh phiên cho service khác | `InternalAuthController` `POST /internal/auth/verify-session` | `AuthInternalSessionVerifyIntegrationTest`, `RemoteSessionVerifierTest` (`ragpos-common`) | gián tiếp ([0.2], mọi bước dùng JWT) | Đủ |
 
 ## Danh mục sản phẩm và khách hàng (SRS 2.2.2, 2.2.3)
 
-| Yêu cầu | Endpoint | Test service | E2E | Trạng thái |
+| Yêu cầu | Controller / endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| Danh mục hàng hóa | `GET/POST/PUT /api/categories` | `ProductApiIntegrationTest` | [03] | Đủ |
-| Sản phẩm: SKU/barcode duy nhất theo tenant, đơn vị, `quantityScale`, giá bán | `GET/POST/PUT /api/products`, `GET /api/products/{id}` | `ProductApiIntegrationTest`, `ProductDatabaseTest` | [03] | Đủ |
-| Tìm sản phẩm theo tên / SKU / barcode | `GET /api/products?q=` | `ProductApiIntegrationTest` | [03] | Đủ |
-| Tạo sản phẩm khởi tạo tồn kho 0 | Product → Inventory `POST /internal/balances` | `ProductApiIntegrationTest`, `InventoryBalanceApiIntegrationTest` | [03] | Đủ |
-| Tra cứu sản phẩm theo lô cho Sales/Inventory | `GET /internal/products/batch?ids=` | `ProductApiIntegrationTest` | [06] (snapshot dòng đơn) | Đủ |
-| Hồ sơ khách hàng: tạo, sửa, ngừng giao dịch; số điện thoại duy nhất theo tenant | `GET/POST/PUT /api/customers`, `GET /api/customers/{id}` → `409 PHONE_EXISTS`, `400 INVALID_PHONE` | `CustomerApiIntegrationTest` (`customer-service`) | [04] | Đủ |
-| Tìm khách theo tên / số điện thoại / email, tra đúng số | `GET /api/customers?q=`, `GET /api/customers?phone=` | `CustomerApiIntegrationTest` | [04] | Đủ |
-| Chọn khách khi bán (FR-POS05), khách vãng lai không cần hồ sơ | Sales `PUT /api/orders/{id}/customer {customerId}` → Customer `GET /internal/customers/{id}` (`400 CUSTOMER_NOT_FOUND` khi không có / khác tenant) | `OrderDraftApiIntegrationTest`, `CustomerApiIntegrationTest` | [05], [13] | Đủ |
+| FR-PROD05 Danh mục | `CategoryController` `/api/categories` | `CategoryControllerTest`, `ProductPostgresIntegrationTest` | [2.1] | Đủ |
+| FR-PROD01–04 Tạo, SKU/barcode, đơn vị và giá, sửa/ngừng bán | `ProductController` `POST/PUT /api/products`, `.../discontinue\|reactivate` | `CreateProductTest`, `UpdateProductTest`, `ProductValidatorTest`, `ProductControllerTest`, `ProductPostgresIntegrationTest` | [2.2], [2.3] | Đủ |
+| FR-PROD06 Tồn ban đầu (gọi inventory), retry | `POST /api/products/{id}/initial-stock/retry`; inventory `InternalInventoryController` `/internal/inventory/initial-stock` | `RetryInitialStockTest`, `HttpInventoryProvisionClientTest`, `InitializeProductBalanceTest` | [2.4] | Đủ |
+| FR-PROD07 Tìm và xem | `GET /api/products`, `GET /api/products/{id}`; nội bộ `InternalProductController` | `ProductControllerTest`, `InternalProductControllerTest` | gián tiếp [3.1] (order đọc `/internal/products/{id}`) | Đủ |
+| FR-PROD08 Xuất danh sách | `GET /api/products/export` | `ProductControllerTest` | — | Service |
+| Hồ sơ khách hàng: tạo, sửa, ngừng; SĐT duy nhất theo tenant, cách ly tenant | `CustomerController` `/api/customers`; `InternalCustomerController` | `CustomerApiIntegrationTest`, `CustomerDatabaseTest` | [2.6] | Đủ |
+| Tìm khách theo tên / SĐT / email | `GET /api/customers?q=&phone=` | `CustomerApiIntegrationTest` | — | Service |
 
-## Kho (SRS 2.2.4, FR-INV)
+## Kho (SRS 2.2.4, `inventory-service`)
 
-| Yêu cầu | Endpoint | Test service (`inventory-service`) | E2E | Trạng thái |
+| Yêu cầu | Controller / endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-INV01 Tồn kho: `S`, `R`, `A = S − R` | `GET /api/inventory/balances`, `/{productId}` | `InventoryBalanceApiIntegrationTest`, `InventoryDatabaseTest` | [03]–[12] | Đủ |
-| FR-INV02 Nhập kho, idempotent theo `Idempotency-Key` | `POST /api/inventory/stock-in` | `StockMovementApiIntegrationTest` | [05] | Đủ |
-| FR-INV03 Xuất kho có lý do, không vượt khả dụng | `POST /api/inventory/stock-out` → `409 INSUFFICIENT_STOCK` | `StockMovementApiIntegrationTest` | [05] | Đủ |
-| FR-INV04 Kiểm kê: ghi số thực đếm, `cutoff_version`, chênh lệch so với `S`; không đổi tồn | `POST /api/inventory/counts`, `GET /api/inventory/counts?productId=` | `InventoryCountAdjustApiIntegrationTest` | [10] | Đủ |
-| FR-INV05 Điều chỉnh tồn có duyệt: một yêu cầu `PENDING`/sản phẩm, người duyệt khác người yêu cầu, cộng chênh lệch vào `S` hiện tại, idempotent | `POST /api/inventory/adjustments`, `GET .../adjustments?status=`, `POST .../adjustments/{id}/approve|reject` → `409 SELF_APPROVAL_FORBIDDEN`, `409 ADJUSTMENT_BELOW_RESERVED` | `InventoryCountAdjustApiIntegrationTest` | [10], [12] | Đủ |
-| FR-INV06 Ngưỡng tồn tối thiểu, cảnh báo sắp hết | `PUT /api/inventory/balances/{id}/minimum`, `GET /api/inventory/balances?lowStock=true` | `InventoryBalanceApiIntegrationTest` | [05] | Đủ |
-| FR-INV07 Lịch sử biến động | `GET /api/inventory/transactions`, `/reservations/history` | `InventoryBalanceApiIntegrationTest`, `StockMovementApiIntegrationTest` | [05] | Đủ |
-| FR-INV08 Giữ hàng khi xác nhận đơn, giải phóng, hết hạn 10 phút | `POST /internal/reservations`, `.../release`, scheduler hết hạn | `ReservationApiIntegrationTest` | [06], [11] | Đủ |
-| FR-INV09 Trừ kho khi thanh toán xong (commit) | `POST /internal/reservations/{id}/commit` | `ReservationApiIntegrationTest` | [07] | Đủ |
-| FR-INV10 Nhận hàng trả về kho | `POST /api/inventory/return-receipts`, `.../{id}/confirm` | `ReturnReceiptApiIntegrationTest` | [09] | Đủ |
+| FR-INV01 Tra tồn `S`, `R`, `A` | `InventoryBalanceController` `GET /api/inventory/balances[/{id}]`, `/scan` | `InventoryCoreControllersTest`, `InventoryCorePostgresIntegrationTest`, `HttpProductCatalogClientTest` | [2.4], [3.2] | Đủ |
+| FR-INV02 Nhập kho, idempotent | `StockVoucherController` `POST /api/inventory/vouchers/stock-in`, `.../transactions/{id}/compensate` | `CreateStockInVoucherTest`, `CompensateStockTransactionTest` | [2.5] | Đủ |
+| FR-INV03 Xuất kho ngoài bán | `POST /api/inventory/vouchers/stock-out` | `CreateStockOutVoucherTest` | — | Service |
+| FR-INV04 Kiểm kê theo phiên | `StockCountController` `/api/inventory/counts/sessions[...]` | `StockCountPolicyTest`, `OpenAndManageCountSessionTest`, `SubmitCountResultTest`, `StockCountControllersTest`, `StockCountPostgresIntegrationTest` | — | Service |
+| FR-INV05 Xử lý chênh lệch: duyệt/từ chối/rút | `StockAdjustmentController` `/api/inventory/adjustments[...]` | `ProcessAdjustmentRequestTest`, `StockCountPostgresIntegrationTest` | — | Service |
+| FR-INV06 Ngưỡng tồn tối thiểu, cảnh báo | `PUT /api/inventory/balances/{id}/threshold`; `InventoryAlertController` `/api/inventory/alerts` | `ManageThresholdTest`, `InventoryRulesTest` | — | Service |
+| FR-INV07 Lịch sử biến động | `StockLedgerController` `/api/inventory/ledger/stock[...]`, `/operations/{type}/{key}` | `InventoryCoreControllersTest`, `DispatchOutboxEventsTest` | — | Service |
+| FR-INV08 Giữ / giải phóng / hết hạn hold | `InternalReservationController` `POST /internal/inventory/reservations`, `.../{id}/release\|guarantee` | `ManageReservationsTest`, `InternalReservationAuthWebTest`, `ReservationPostgresIntegrationTest`, `SalesHttpClientTest` (order: `InventoryHttpClientTests`) | [3.1], [4.6] (hết hạn bằng scheduler chưa có bước) | Đủ |
+| FR-INV09 Xuất bán khi thanh toán xong | `.../reservations/{id}/commit` | `ReservationPostgresIntegrationTest` | [3.2], [4.5] | Đủ |
+| FR-INV10 Nhận hàng trả về kho | `ReturnReceiptController` `POST/GET /api/inventory/return-receipts` | `ReturnReceiptPostgresIntegrationTest`, `ReturnReceiptAuthWebTest`, `ReturnSalesClientTest` | [5.7], [5.9], [5.10], [5.11] | Đủ |
 
-## Bán hàng (SRS 2.2.4, FR-POS)
+## Bán hàng (SRS 2.2.4, `order-service`, `payment-service`)
 
-| Yêu cầu | Endpoint | Test service (`order-service`, `payment-service`) | E2E | Trạng thái |
+| Yêu cầu | Controller / endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-POS01 Tạo đơn nháp, số đơn `HD-yyyyMMdd-NNNN` | `POST /api/orders` | `OrderDraftApiIntegrationTest`, `OrderDatabaseTest` | [06] | Đủ |
-| FR-POS02–03 Thêm / sửa / xóa dòng, chặn sản phẩm ngừng bán | `POST/PUT/DELETE /api/orders/{id}/items` | `OrderDraftApiIntegrationTest` | [06] | Đủ |
-| FR-POS04 Tổng tiền tính ở server, số lượng theo `quantityScale` | trả về trong `OrderView` | `OrderDraftApiIntegrationTest` | [06] (gạo 1,5 kg) | Đủ |
-| FR-POS05 Giảm giá % hoặc số tiền, trong chính sách của Chủ hộ | `PUT /api/orders/{id}/discount`, `GET/PUT /api/discounts/policy` | `OrderDraftApiIntegrationTest` | [06] | Đủ |
-| FR-POS06 Xác nhận đơn, đối chiếu tổng, giữ hàng | `POST /api/orders/{id}/confirm` → `AWAITING_PAYMENT` | `OrderLifecycleApiIntegrationTest` | [06] | Đủ |
-| FR-POS07 Thanh toán tiền mặt (tiền khách đưa ≥ phải thu) | `POST /api/orders/{id}/payments {method: CASH}` | `OrderCheckoutApiIntegrationTest`, `PaymentApiIntegrationTest` | [11] | Đủ |
-| FR-POS07 Thanh toán QR, webhook có chữ ký, giả lập khách đã trả | `POST /api/orders/{id}/payments {method: QR}`, `GET .../payment-status`, `POST /api/payments/{id}/mock/confirm`, `POST /api/payments/webhooks/{provider}` | `PaymentApiIntegrationTest`, `SalesNotificationIntegrationTest` | [07] | Đủ |
-| FR-POS08 Hoàn tất đơn: trừ kho, phát sự kiện `OrderCompleted` | `POST /internal/orders/{id}/payment-result` → `COMPLETED` | `OrderCheckoutApiIntegrationTest` | [07] | Đủ |
-| FR-POS09 Lịch sử đơn theo quyền (`read.own` / `read.all`), chi tiết có nhật ký | `GET /api/orders`, `/{id}`, `/{id}/detail` | `OrderHistoryApiIntegrationTest` | [13] | Đủ |
-| FR-POS10 Hủy đơn theo quyền, giải phóng giữ hàng, chặn đơn đã thu tiền | `POST /api/orders/{id}/cancel` → `CANCELLED` / `409 ORDER_PAID` | `OrderHistoryApiIntegrationTest` | [11] | Đủ |
-| FR-POS11 Trả hàng một phần, duyệt bởi người có quyền, hoàn tiền | `POST /api/returns`, `.../{id}/approve\|reject`, `GET /api/returns/{id}`, Payment `POST /internal/payments/{id}/refunds` | `ReturnApiIntegrationTest`, `PaymentApiIntegrationTest` | [09] | Đủ |
+| FR-POS01 Tạo đơn nháp, idempotent | `OrderController` `POST /api/orders` | `DraftOrderIntegrationTests`, `OrderControllerTests` | [3.1] | Đủ |
+| FR-POS02 Tìm sản phẩm | Dùng `GET /api/products?q=` của product-service; order không có API tìm riêng | `ProductControllerTest` | [2.2] (chỉ tạo) | Service |
+| FR-POS03 Chi tiết đơn: thêm/sửa/xóa dòng, chặn sản phẩm không ACTIVE | `OrderItemsController` `POST/PATCH/DELETE /api/orders/{id}/items[/{productId}]` | `DraftOrderIntegrationTests`, `OrderLineTests`, `ProductAndCustomerHttpClientTests` | [3.1] | Đủ |
+| FR-POS04 Tính tiền ở server, giảm giá cố định theo dòng | `PUT /api/orders/{id}/items/{productId}/discount` (`sales.discount.manage`) | `DraftOrderIntegrationTests`, `OrderLineTests` | — | Service |
+| FR-POS05 Gắn khách hàng | `OrderCustomerController` `PUT/GET /api/orders/{id}/customer` → customer `GET /internal/customers/{id}` | `OrderLoopIntegrationTests`, `NewPathsAuthWebTests`, `ProductAndCustomerHttpClientTests` | [3.1] | Đủ |
+| FR-POS06 Xác nhận đơn, giữ hàng | `OrderLifecycleController` `POST /api/orders/{id}/confirm` → inventory reserve | `DraftOrderIntegrationTests`, `OrderLoopIntegrationTests`, `InventoryHttpClientTests` | [3.1] | Đủ |
+| FR-POS07 Thanh toán tiền mặt | `POST /api/orders/{id}/payments/cash` (+`/recover`) → payment `InternalPaymentController` | `DraftOrderIntegrationTests`, `PaymentHttpClientTests` (order); `CashPaymentIntegrationTests`, `InternalPaymentControllerTests` (payment) | [3.2], [3.3] | Đủ |
+| FR-POS07 Thanh toán QR, webhook ký HMAC, mock | `QrCheckoutController`; payment `QrPaymentController`, `InternalQrPaymentController` | `QrCheckoutIntegrationTests`, `QrCheckoutWebTests` (order); `QrPaymentsTests`, `QrPaymentWebTests`, `QrPaymentIntegrationTests` (payment) | [4.1]–[4.5], [4.7] (webhook ký đúng và dedupe chưa có bước) | Đủ |
+| FR-POS08 Hoàn tất đơn, biên nhận, sự kiện `OrderCompleted` | `GET /api/orders/{id}/receipt`; `PaymentResultController` | `DraftOrderIntegrationTests` (`demonstratesCashSaleThroughHttpApiWithSafeStockRetry`), `QrCheckoutIntegrationTests` | [3.2], [3.3], [4.5], [6.1] | Đủ |
+| FR-POS09 Tra cứu đơn theo quyền | `GET /api/orders`, `/{id}`, `/{id}/history` | `DraftOrderIntegrationTests`, `OrderControllerTests` | — | Service |
+| FR-POS10 Hủy đơn, giải phóng hold | `POST /api/orders/{id}/cancel` | `DraftOrderIntegrationTests`, `QrCheckoutIntegrationTests` | [4.6] | Đủ |
+| FR-POS11 Trả hàng một phần, duyệt, hoàn tiền | `ReturnController` `/api/returns[...]`; `InternalReturnController`; payment `InternalRefundController` | `ReturnsIntegrationTests`, `ReturnAuthWebTests` (order); `RefundsTests`, `RefundWebTests`, `RefundIntegrationTests` (payment) | [5.1]–[5.11] | Đủ |
 
-## Báo cáo (SRS 2.2.4, FR-REP)
+Không có: chính sách giảm giá của tenant (`/api/discounts`), giảm theo %, giảm toàn đơn.
 
-| Yêu cầu | Endpoint | Test service (`report-service`) | E2E | Trạng thái |
+## Báo cáo (SRS 2.2.4, `report-service`)
+
+| Yêu cầu | Controller / endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-REP01 Nhận sự kiện đơn hoàn tất, không trùng | `POST /internal/events` (inbox) | `ReportIngestIntegrationTest` | [08] | Đủ |
-| FR-REP02 Hoàn tiền tính vào ngày hoàn | `POST /internal/events` (`RefundSucceeded`) | `ReportIngestIntegrationTest` | [09] | Đủ |
-| FR-REP03 Doanh thu theo ngày / tuần / tháng | `GET /api/reports/revenue?groupBy=` | `ReportQueryApiIntegrationTest` | [08], [09] | Đủ |
-| FR-REP04 Doanh thu theo sản phẩm | `GET /api/reports/products` | `ReportQueryApiIntegrationTest` | — | Service |
-| FR-REP05 Xuất CSV từ snapshot | `POST /api/reports/snapshots`, `POST /api/reports/exports`, `GET .../exports/{id}/file` | `ReportQueryApiIntegrationTest` | — | Service |
-| FR-REP06 Đối chiếu định kỳ với Sales / Payment | scheduler 5 phút, `GET /internal/orders/completed`, `GET /internal/refunds/succeeded` | `ReportIngestIntegrationTest` | — | Service |
+| FR-REP01 Nhận `OrderCompleted`, không trùng | `InternalEventController` `POST /internal/events` | `ReportIngestIntegrationTest`, `ReportDatabaseTest` | [6.1] (qua outbox) | Đủ |
+| FR-REP02 Hoàn tiền tính vào ngày hoàn | `POST /internal/events` (`RefundSucceeded`) | `ReportIngestIntegrationTest` | [6.1] | Đủ |
+| FR-REP03 Doanh thu theo ngày/tuần/tháng | `ReportController` `GET /api/reports/revenue` | `ReportQueryApiIntegrationTest` | [6.1], [6.5] | Đủ |
+| FR-REP04 Doanh thu theo sản phẩm | `GET /api/reports/products` | `ReportQueryApiIntegrationTest` | [6.2] | Đủ |
+| FR-REP05 Snapshot và xuất CSV | `POST/GET /api/reports/snapshots`, `/exports[...]` | `ReportQueryApiIntegrationTest` | [6.3], [6.4] | Đủ |
+| FR-REP06 Đối soát định kỳ với order/payment | `ReconciliationService` (5 phút) ← `GET /internal/orders/completed`, `/internal/refunds/succeeded` | `ReportIngestIntegrationTest` | — (feed thật chưa có bước) | Service |
 
-## Trợ lý pháp luật (SRS 2.2.5)
+## Trợ lý pháp luật (SRS 2.2.5, `rag-service`)
 
-| Yêu cầu | Endpoint | Test service (`rag-service`) | E2E | Trạng thái |
+| Yêu cầu | Endpoint | Test | E2E | Trạng thái |
 | --- | --- | --- | --- | --- |
-| FR-KG01 Kho văn bản luật: cây Chương/Điều/Khoản, quan hệ, hiệu lực | `GET /api/law/documents`, `/{id}`, `GET /api/law/nodes/{id}` | `LawApiIntegrationTest`, `LawDatabaseTest`, `SeedFilesValidationTest` | [14] (qua trích dẫn) | Đủ |
-| FR-KG01 Tra cứu lai (toàn văn bỏ dấu + vector) | `GET /api/law/search?q=` | `LawApiIntegrationTest` | [14] | Đủ |
-| FR-KG02 Hỏi đáp có trích dẫn, từ chối ngoài phạm vi | `POST /api/law/conversations/{id}/messages` → `ANSWERED` / `NO_EVIDENCE` / `OUT_OF_SCOPE` | `LawAssistantIntegrationTest` | [14] | Đủ |
-| FR-KG03 Lịch sử hội thoại theo người dùng | `GET/POST /api/law/conversations`, `GET .../{id}` | `LawAssistantIntegrationTest` | [14] | Đủ |
+| FR-KG01 Kho văn bản luật: cây Chương/Điều/Khoản, quan hệ, hiệu lực | `LawController` `GET /api/law/documents`, `/{id}`, `GET /api/law/nodes/{id}` | `LawApiIntegrationTest`, `LawDatabaseTest`, `SeedFilesValidationTest` | — | Service |
+| FR-KG01 Tra cứu lai (toàn văn bỏ dấu + vector) | `GET /api/law/search?q=` | `LawApiIntegrationTest` | — | Service |
+| FR-KG02 Hỏi đáp có trích dẫn, từ chối ngoài phạm vi | `LawAssistantController` `POST /api/law/conversations/{id}/messages` | `LawAssistantIntegrationTest` | — | Service |
+| FR-KG03 Lịch sử hội thoại theo người dùng | `GET/POST /api/law/conversations`, `GET .../{id}` | `LawAssistantIntegrationTest` | — | Service |
 | Nạp lại kho văn bản | `POST /api/law/admin/reingest` (SYSTEM_ADMIN) | `LawApiIntegrationTest` | — | Service |
 
 ## Phi chức năng và hạ tầng
 
 | Yêu cầu | Cách kiểm | Trạng thái |
 | --- | --- | --- |
-| Chạy local một lệnh (SRS 2.3, 6.5) | `scripts/start-local.*`; CI job `e2e` dựng toàn bộ compose từ `.env.example` | Đủ |
-| Schema 8 database đúng chương 5 | `infra/postgres/checks/verify.psql`, `smoke.psql` (CI job `database`) | Đủ |
-| Cách ly tenant trong JWT và dữ liệu | `JwtVerifierTest` (`ragpos-common`), mọi `*ApiIntegrationTest` dùng token tenant khác | Service |
-| Idempotency mọi thao tác ghi tiền / kho | `operation_requests` + `Idempotency-Key`; `StockMovementApiIntegrationTest`, `PaymentApiIntegrationTest` | Đủ ([05]) |
-| Dữ liệu demo | `scripts/seed-demo.mjs` (idempotent) | Đủ |
+| Chạy local một lệnh | `scripts/start-local.*` | Đủ |
+| Schema 8 database | `infra/postgres/checks/verify.psql`, `smoke.psql` (CI job `database`); số bảng xem [database.md](database.md) | Đủ |
+| Cách ly tenant và xác thực | `AuthenticationFilterTest`, `JwtVerifierTest`, `RemoteSessionVerifierTest`, `RagposCommonAutoConfigurationTest` (`ragpos-common`); test tenant khác 404 trong từng `*IntegrationTest(s)`; lỗ hổng đã biết F1 (decisions.md) | Service |
+| Idempotency ghi tiền / kho | `IdempotencyService`, `operation_requests`; test replay trong `RefundIntegrationTests`, `QrPaymentIntegrationTests`, `ReservationPostgresIntegrationTest`, `ReturnReceiptPostgresIntegrationTest`; e2e [5.9] | Đủ |
+| OpenAPI | `*OpenApiTests` ở từng service, `GatewayOpenApiTests` | Service |
+| Dữ liệu demo | `scripts/seed-demo.mjs` đang được viết lại, chưa mô tả | Chưa xác nhận |

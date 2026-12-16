@@ -263,6 +263,8 @@ class DraftOrderIntegrationTests {
         var order = findOrder.execute(tenant, ACTOR, false, orderId).orElseThrow();
         assertEquals(List.of(new BigDecimal("0.25"), new BigDecimal("1.01")),
                 order.items().stream().map(FindOrder.Item::grossAmount).sorted().toList());
+        assertEquals(2, order.items().stream().map(FindOrder.Item::orderItemId).filter(java.util.Objects::nonNull)
+                .distinct().count());
         assertEquals(new BigDecimal("1.26"), order.totalAmount());
 
         editDraftOrder.changeQuantity(tenant, ACTOR, orderId, productId, new BigDecimal("0.500"));

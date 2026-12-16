@@ -93,7 +93,7 @@ Database cloud phải có extension `vector` và `unaccent` (Neon hỗ trợ s�
 | --- | --- |
 | `APP_ENV=local` | Màn hình đăng nhập (mặc định khi dùng script start-local) |
 | `APP_ENV=test` | Trang chủ hiển thị readiness của chín backend |
-| `API_BASE_URL` | Địa chỉ Gateway mà `web/proxy.ts` chuyển tiếp `/api/*` tới; Compose đặt `http://api-gateway:8080` |
+| `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL`, `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` | Đích `web/proxy.ts` rewrite `/api/*` tới (mặc định `http://127.0.0.1:8081/8086/8082/8083/8084/8085/8087`). Compose hiện đặt `AUTHENTICATION_SERVICE_URL` (không phải `AUTH_SERVICE_URL`) và chưa đặt `PRODUCT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` cho web |
 | `API_GATEWAY_URL` và các `*_SERVICE_URL` | URL nội bộ cho trang trạng thái readiness |
 
 Job `neo4j-init` dùng những giá trị này để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
@@ -105,7 +105,7 @@ Job `neo4j-init` dùng những giá trị này để áp dụng `infra/neo4j/ini
 | `APP_ENV=test` | Dashboard kiểm tra readiness sáu backend; mặc định bộ local |
 | `APP_ENV=local` | Giao diện demo hiện có; mặc định bộ cloud được giữ từ dự án gốc |
 | `NEXT_PUBLIC_API_BASE_URL` | Địa chỉ Gateway nhìn từ browser, mặc định `http://localhost:8080` |
-| `API_BASE_URL`, `API_GATEWAY_URL` và các `*_SERVICE_URL` | URL nội bộ cho Next.js chạy trong container; Compose đặt theo tên service |
+| `API_BASE_URL`, `API_GATEWAY_URL`, `*_SERVICE_URL` | URL nội bộ cho Next.js trong container; `web/proxy.ts` chỉ đọc các `*_SERVICE_URL` nêu trên, `API_BASE_URL` không còn được web đọc |
 
 `APP_ENV=local` chưa làm UI dùng PostgreSQL: UI vẫn lưu dữ liệu demo trong bộ nhớ. Khi đổi biến của container, chạy `up -d --force-recreate web` với đúng file môi trường và Compose; `restart` không nạp lại file môi trường.
 

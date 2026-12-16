@@ -8,21 +8,21 @@ Dự án RagPOS đầu vào khác bộ Starter database đã cung cấp trước
 
 ## Danh mục database và bảng
 
-| Service sở hữu dữ liệu | Database | Role PostgreSQL | Bảng nghiệp vụ | Bảng hạ tầng | Tổng `public` |
-| --- | --- | --- | ---: | ---: | ---: |
-| Auth | `auth_db` | `ragpos_auth_app` | 11 | 0 | 11 |
-| Product | `product_db` | `ragpos_product_app` | 2 | 0 | 2 |
-| Customer | `customer_db` | `ragpos_customer_app` | 1 | 0 | 1 |
-| Inventory | `inventory_db` | `ragpos_inventory_app` | 9 | 2 | 11 |
-| Sales | `sales_db` | `ragpos_sales_app` | 5 | 2 | 7 |
-| Payment | `payment_db` | `ragpos_payment_app` | 4 | 2 | 6 |
-| Reporting | `reporting_db` | `ragpos_report_app` | 10 | 1 | 11 |
-| KnowledgeGraph (hội thoại SQL + đồ thị luật) | `knowledge_db` | `ragpos_knowledge_app` | 5 | 0 | 5 |
-| **Tổng** | **8 database** | **8 role** | **47** | **7** | **54** |
+| Service sở hữu dữ liệu | Database | Role PostgreSQL | Baseline (bảng nghiệp vụ + hạ tầng) | Migration | Tổng `public` |
+| --- | --- | --- | --- | --- | ---: |
+| Auth | `auth_db` | `ragpos_auth_app` | 11 + 0 | 0 | 11 |
+| Product | `product_db` | `ragpos_product_app` | 2 + 0 | +5 (`002`: `product_sku_sequences`, `product_barcode_history`, `product_change_logs`, `product_initial_stock_intents` + `operation_requests`) | 7 |
+| Customer | `customer_db` | `ragpos_customer_app` | 1 + 0 | 0 | 1 |
+| Inventory | `inventory_db` | `ragpos_inventory_app` | 9 + 2 | +4 (`002`: `stock_vouchers`, `inventory_threshold_history`, `inventory_alerts`; `004`: `stock_count_sessions`) | 15 |
+| Sales | `sales_db` | `ragpos_sales_app` | 5 + 2 | 0 (không có `discount_policies`) | 7 |
+| Payment | `payment_db` | `ragpos_payment_app` | 4 + 2 | 0 | 6 |
+| Reporting | `reporting_db` | `ragpos_report_app` | 10 + 1 | 0 | 11 |
+| KnowledgeGraph | `knowledge_db` | `ragpos_knowledge_app` | 2 + 0 | +3 (`002_legal_graph`: `legal_documents`, `legal_nodes`, `legal_relations`) | 5 |
+| **Tổng** | **8 database** | **8 role** | **44 nghiệp vụ + 7 hạ tầng = 51** | **+12** (11 nghiệp vụ + 1 hạ tầng) | **63** |
 
-Inventory, Sales và Payment có bản riêng của `operation_requests` và `outbox_events`; Reporting có `inbox_events`. Mỗi database còn có `ragpos_meta.schema_migrations`, không tính vào bảng nghiệp vụ `public`.
+Đây là con số duy nhất dùng trong tài liệu, khớp `infra/postgres/checks/verify.psql` (11/7/1/7/6/15/11/5 bảng `public`) và đếm `CREATE TABLE` trong `infra/postgres/sql/*`, `sql/common/*` và `migrations/*`. "Hạ tầng" là `operation_requests`, `outbox_events`, `inbox_events` (Inventory, Sales, Payment có `operation_requests` và `outbox_events` riêng ở baseline; Product có `operation_requests` từ migration `002`; Reporting có `inbox_events`). Baseline Word là 51 bảng; migration thêm 12. Mỗi database còn có `ragpos_meta.schema_migrations`, không tính vào bảng `public`.
 
-Bản này bật hai bảng hội thoại SQL tùy chọn. Theo SRS bản 2 (mục 3.5, 5.5), văn bản pháp luật, điều khoản, quan hệ và embedding được lưu ngay trong `knowledge_db` bằng PostgreSQL + pgvector, không dùng kho đồ thị riêng. Migration `migrations/knowledge_db/002_legal_graph.sql` (DDL trong `ddl/002_legal_graph.ddl.sql`, dùng chung cho test của `rag-service`) tạo extension `vector`, `unaccent`, cấu hình tìm kiếm toàn văn `vi` (bỏ dấu) và ba bảng: `legal_documents` (văn bản, loại, lĩnh vực, trạng thái hiệu lực, `source_version`), `legal_nodes` (cây Chương/Điều/Khoản/Điểm qua `parent_id`, `path`, `tsv` sinh tự động, `embedding vector(1536)` chỉ có khi cấu hình model), `legal_relations` (GUIDES/AMENDS/REPLACES/REFERS giữa điều khoản). Neo4j đã được gỡ khỏi repository; xem [decisions.md](decisions.md).
+`knowledge_db` baseline có hai bảng hội thoại SQL (`conversations`, `conversation_messages`). Theo SRS bản 2 (mục 3.5, 5.5), văn bản pháp luật, điều khoản, quan hệ và embedding được lưu ngay trong `knowledge_db` bằng PostgreSQL + pgvector, không dùng kho đồ thị riêng. Migration `migrations/knowledge_db/002_legal_graph.sql` (DDL trong `ddl/002_legal_graph.ddl.sql`, dùng chung cho test của `rag-service`) tạo extension `vector`, `unaccent`, cấu hình tìm kiếm toàn văn `vi` (bỏ dấu) và ba bảng migration: `legal_documents` (văn bản, loại, lĩnh vực, trạng thái hiệu lực, `source_version`), `legal_nodes` (cây Chương/Điều/Khoản/Điểm qua `parent_id`, `path`, `tsv` sinh tự động, `embedding vector(1536)` chỉ có khi cấu hình model), `legal_relations` (GUIDES/AMENDS/REPLACES/REFERS giữa điều khoản). Neo4j đã được gỡ khỏi repository; xem [decisions.md](decisions.md).
 
 ## Ánh xạ mã nguồn hiện có
 
@@ -48,7 +48,7 @@ Mỗi database được khởi tạo trong giao dịch riêng và có dấu phi�
 
 File Inventory cũ `services/inventory-service/src/main/resources/db/migration/V1__initial_schema.sql` tạo `inventory_item` và `app_user`, khác Word. Nội dung file được giữ nguyên để không đổi checksum lịch sử. Flyway legacy được tắt trong cấu hình tích hợp. Không bật lại Flyway cũ trên database Word; nếu cần vận hành hệ cũ, dùng môi trường/cấu hình riêng và review đường nâng cấp.
 
-JPA dùng `ddl-auto=validate` ở các service đã có JPA; không dùng Hibernate tạo/sửa bảng tự động để cạnh tranh với baseline. Mã đầu vào chưa có entity nghiệp vụ, nên validate không chứng minh đầy đủ mọi bảng Word; kiểm tra SQL riêng đối chiếu danh mục.
+Persistence: `authentication-service` và `customer-service` dùng JPA với `ddl-auto=validate` (không để Hibernate tạo/sửa bảng); `product`, `inventory`, `order`, `payment` dùng `JdbcClient` với SQL viết tay; `report` và `rag` dùng `JdbcTemplate`. Kiểm tra SQL riêng (`checks/verify.psql`) đối chiếu danh mục bảng/cột.
 
 ## Những gì DDL bảo vệ
 

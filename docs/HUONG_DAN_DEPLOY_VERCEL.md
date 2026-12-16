@@ -1,6 +1,6 @@
 # Deploy web lên Vercel
 
-Chỉ deploy phần `web/` (Next.js). Không có backend trên Vercel: web chạy ở chế độ demo, dữ liệu nằm trong bộ nhớ trình duyệt và trở về mẫu khi tải lại. Các backend Spring Boot vẫn chạy bằng Docker theo [environment.md](environment.md).
+Chỉ deploy phần `web/` (Next.js). Backend Spring Boot không chạy trên Vercel. Nếu không trỏ web tới backend công khai, các route `/api/*` rewrite của `web/proxy.ts` tới `127.0.0.1` nên không hoạt động; chỉ màn demo `/demo` dùng dữ liệu mẫu trong trình duyệt. Backend chạy bằng Docker theo [environment.md](environment.md).
 
 ## Lần đầu
 
@@ -17,7 +17,7 @@ Chỉ deploy phần `web/` (Next.js). Không có backend trên Vercel: web chạ
 
 - Mỗi lần push lên `main` Vercel tự build lại production. Mỗi nhánh khác được một URL preview riêng (xem trong tab *Deployments*).
 - Đổi nhánh production: *Settings → Git → Production Branch*.
-- Khi có API Gateway public, thêm `NEXT_PUBLIC_API_BASE_URL` trong *Settings → Environment Variables* rồi *Redeploy*.
+- Khi có backend công khai, thêm vào *Settings → Environment Variables* các biến mà `web/proxy.ts` đọc: `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL` (cũng phục vụ `/api/returns`), `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` (URL gốc, không có `/api`), rồi *Redeploy*. `API_BASE_URL` không được proxy đọc; proxy không có route `/api/payments`. Cookie phiên HttpOnly cần cùng origin nên mọi gọi API đi qua `/api/*` của web.
 - Node runtime: Vercel dùng Node 22 theo `package.json`/mặc định; `output: "standalone"` trong `next.config.ts` không ảnh hưởng Vercel.
 
 ## Kiểm tra sau deploy

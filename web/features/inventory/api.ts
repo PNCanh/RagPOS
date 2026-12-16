@@ -217,11 +217,12 @@ export async function lookupInventoryOperation(
   );
 }
 
-// --- Added by merge: return-receipt calls used by the returns screen (lib/api.ts client).
+// --- Return receipts used by the returns screen (lib/api.ts client).
 export const inventoryApi = {
-  /** FR-INV10: a receipt is drafted, then confirmed; confirm books RETURN_IN. */
-  createReturnReceipt: (returnId: string, items: ReceiptLine[], note?: string) =>
-    api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, items, note }),
-  confirmReturnReceipt: (receiptId: string) =>
-    api.post<ReturnReceipt>(`/api/inventory/return-receipts/${receiptId}/confirm`),
+  /** One call books RETURN_IN for the sellable part; the receipt comes back CONFIRMED. Idempotency-Key is required. */
+  createReturnReceipt: (returnId: string, lines: ReceiptLine[], note: string | undefined, idempotencyKey: string) =>
+    api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, note, lines }, { idempotencyKey }),
+  /** Returns a plain List (not a page). */
+  listReturnReceipts: (returnId?: string) =>
+    api.get<ReturnReceipt[]>(`/api/inventory/return-receipts${returnId ? `?returnId=${returnId}` : ""}`),
 };

@@ -87,8 +87,8 @@ export const RESERVATION_LABELS: Record<ReservationAction, string> = {
   RECONCILE: "Đối chiếu",
 };
 
-/** FR-INV10: a return receipt drafted by the warehouse and confirmed once the goods are counted. */
-export type ReceiptStatus = "DRAFT" | "CONFIRMED";
+/** FR-INV10: inventory-service creates the receipt already CONFIRMED (RETURN_IN booked in the same call). */
+export type ReceiptStatus = "CONFIRMED";
 
 export type ReturnReceiptItem = {
   receiptItemId: string;

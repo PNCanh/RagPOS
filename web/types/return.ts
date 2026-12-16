@@ -63,6 +63,11 @@ export type ReturnRequest = {
   createdAt: string;
   updatedAt: string;
   items: ReturnItem[];
+  /** Only on the approve response when Payment refused the refund. */
+  refundErrorCode?: string;
 };
+
+/** `GET /api/returns` page (ReturnView.Page). */
+export type ReturnPage = { items: ReturnRequest[]; page: number; size: number; totalElements: number; totalPages: number };
 
 export type ReturnLine = { orderItemId: string; quantity: number };

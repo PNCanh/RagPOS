@@ -1,26 +1,29 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
 import { inventoryApi } from "@/features/inventory/api";
 import { returnApi } from "@/features/returns/api";
 import { orderApi } from "@/features/sales/api";
 import { useSession } from "@/features/session/provider";
-import { errorMessage, fieldErrors } from "@/lib/api";
+import { errorMessage, fieldErrors, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import type { PageResult, ReturnReceipt } from "@/types/inventory";
-import { ORDER_STATUS_LABELS, type Order, type OrderStatus } from "@/types/order";
+import type { ReturnReceipt } from "@/types/inventory";
+import { ORDER_STATUS_LABELS, type Order, type OrderStatus, type OrderSummary } from "@/types/order";
 import {
   REFUND_STATUS_LABELS,
   RETURN_STATUS_LABELS,
   STOCK_RETURN_STATUS_LABELS,
   type RefundStatus,
+  type ReturnPage,
   type ReturnRequest,
   type ReturnStatus,
   type StockReturnStatus,
 } from "@/types/return";
 
 const PAGE_SIZE = 20;
+/** order-service does not expose the quantity scale of an order line. */
+const ORDER_QUANTITY_SCALE = 3;
 const RETURNABLE: OrderStatus[] = ["COMPLETED", "RETURN_PROCESSING", "PARTIALLY_RETURNED"];
 
 function formatDateTime(value: string | null) {
@@ -53,6 +56,17 @@ function stockTone(status: StockReturnStatus): "green" | "amber" | "gray" {
   return status === "RECEIVED" ? "green" : status === "PARTIAL" ? "amber" : "gray";
 }
 
+/** One Idempotency-Key per user action: the same key is reused while the request body is unchanged (retry). */
+function useIdempotencyKey() {
+  const ref = useRef<{ fingerprint: string; key: string } | null>(null);
+  return (fingerprint: string) => {
+    if (!ref.current || ref.current.fingerprint !== fingerprint) {
+      ref.current = { fingerprint, key: newIdempotencyKey() };
+    }
+    return ref.current.key;
+  };
+}
+
 /** Goods are still expected back: the return is approved and not every line has been received. */
 function receivable(request: ReturnRequest) {
   return (request.status === "APPROVED" || request.status === "PROCESSING") && request.stockReturnStatus !== "RECEIVED";
@@ -66,9 +80,9 @@ export function ReturnsScreen() {
   const canReceive = hasPermission("inventory.return.receive");
   const [status, setStatus] = useState<ReturnStatus | "">("");
   const [page, setPage] = useState(0);
-  const [result, setResult] = useState<PageResult<ReturnRequest> | null>(null);
+  const [result, setResult] = useState<ReturnPage | null>(null);
   const [error, setError] = useState("");
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<OrderSummary | null>(null);
   const [deciding, setDeciding] = useState<{ request: ReturnRequest; mode: "approve" | "reject" } | null>(null);
   const [receiving, setReceiving] = useState<ReturnRequest | null>(null);
   const [viewing, setViewing] = useState<ReturnRequest | null>(null);
@@ -125,7 +139,7 @@ export function ReturnsScreen() {
                 </option>
               ))}
             </select>
-            {result && <Badge tone="gray">{result.totalItems}</Badge>}
+            {result && <Badge tone="gray">{result.totalElements}</Badge>}
           </div>
         </div>
         {error && (
@@ -223,7 +237,7 @@ export function ReturnsScreen() {
       </section>
       {selectedOrder && (
         <ReturnForm
-          order={selectedOrder}
+          summary={selectedOrder}
           onClose={() => setSelectedOrder(null)}
           onCreated={() => {
             setSelectedOrder(null);
@@ -259,7 +273,7 @@ export function ReturnsScreen() {
           onReceived={(updated, receipt) => {
             setReceiving(null);
             replace(updated);
-            const stocked = receipt.items.reduce((sum, item) => sum + item.sellableQuantity, 0);
+            const stocked = receipt.items.reduce((sum, item) => sum + Number(item.sellableQuantity), 0);
             notify(
               stocked > 0
                 ? `Đã nhận hàng về kho; ${stocked} đơn vị còn bán được đã nhập lại tồn.`
@@ -274,9 +288,9 @@ export function ReturnsScreen() {
 }
 
 /** Finds a sold order by its number (or part of it) to file a return against. */
-function OrderLookup({ onSelect }: { onSelect: (order: Order) => void }) {
+function OrderLookup({ onSelect }: { onSelect: (order: OrderSummary) => void }) {
   const [q, setQ] = useState("");
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -285,7 +299,7 @@ function OrderLookup({ onSelect }: { onSelect: (order: Order) => void }) {
     let cancelled = false;
     const timer = setTimeout(() => {
       orderApi
-        .list({ q: text, size: 10 })
+        .list({ orderNumber: text, size: 10 })
         .then((data) => {
           if (cancelled) return;
           setOrders(data.items.filter((o) => RETURNABLE.includes(o.status)));
@@ -313,7 +327,7 @@ function OrderLookup({ onSelect }: { onSelect: (order: Order) => void }) {
             setQ(value);
             if (!value.trim()) setOrders([]);
           }}
-          placeholder="Nhập mã hóa đơn (HD-...)..."
+          placeholder="Nhập đầu mã hóa đơn (HD-...)..."
         />
         {error && (
           <p role="alert" className="form-error">
@@ -327,7 +341,7 @@ function OrderLookup({ onSelect }: { onSelect: (order: Order) => void }) {
                 <span>
                   <strong>{order.orderNumber}</strong>
                   <small className="muted" style={{ display: "block" }}>
-                    {formatDateTime(order.completedAt)} · {ORDER_STATUS_LABELS[order.status]}
+                    {formatDateTime(order.createdAt)} · {ORDER_STATUS_LABELS[order.status]}
                   </small>
                 </span>
                 <strong>{formatMoney(order.totalAmount)}</strong>
@@ -342,7 +356,9 @@ function OrderLookup({ onSelect }: { onSelect: (order: Order) => void }) {
 }
 
 /** Lines of the order with what is still returnable; the server is the judge, the form only helps. */
-function ReturnForm({ order, onClose, onCreated }: { order: Order; onClose: () => void; onCreated: (request: ReturnRequest) => void }) {
+function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSummary; onClose: () => void; onCreated: (request: ReturnRequest) => void }) {
+  const [order, setOrder] = useState<Order | null>(null);
+  const keyFor = useIdempotencyKey();
   const [claimed, setClaimed] = useState<Record<string, number> | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
@@ -352,8 +368,23 @@ function ReturnForm({ order, onClose, onCreated }: { order: Order; onClose: () =
 
   useEffect(() => {
     let cancelled = false;
+    orderApi
+      .get(summary.orderId)
+      .then((data) => {
+        if (!cancelled) setOrder(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [summary.orderId]);
+
+  useEffect(() => {
+    let cancelled = false;
     returnApi
-      .list({ orderId: order.orderId, size: 100 })
+      .list({ orderId: summary.orderId, size: 100 })
       .then((data) => {
         if (cancelled) return;
         const totals: Record<string, number> = {};
@@ -372,18 +403,22 @@ function ReturnForm({ order, onClose, onCreated }: { order: Order; onClose: () =
     return () => {
       cancelled = true;
     };
-  }, [order.orderId]);
+  }, [summary.orderId]);
+
+  const items = order?.items ?? [];
+  // Guard against an older order-service that does not return orderItemId on the order lines.
+  const missingItemIds = items.some((item) => !item.orderItemId);
 
   function remaining(orderItemId: string, sold: number) {
     return Math.max(0, sold - (claimed?.[orderItemId] ?? 0));
   }
 
-  const lines = order.items
-    .map((item) => ({ orderItemId: item.orderItemId, quantity: Number(quantities[item.orderItemId] ?? 0) }))
-    .filter((line) => line.quantity > 0);
-  const expected = order.items.reduce((sum, item) => {
-    const qty = Number(quantities[item.orderItemId] ?? 0);
-    return qty > 0 && item.quantity > 0 ? sum + (item.lineTotalAmount * qty) / item.quantity : sum;
+  const lines = items
+    .map((item) => ({ orderItemId: item.orderItemId ?? "", quantity: Number(quantities[item.orderItemId ?? ""] ?? 0) }))
+    .filter((line) => line.quantity > 0 && line.orderItemId);
+  const expected = items.reduce((sum, item) => {
+    const qty = Number(quantities[item.orderItemId ?? ""] ?? 0);
+    return qty > 0 && item.quantity > 0 ? sum + (item.totalAmount * qty) / item.quantity : sum;
   }, 0);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -396,7 +431,8 @@ function ReturnForm({ order, onClose, onCreated }: { order: Order; onClose: () =
     setError("");
     setLineErrors({});
     try {
-      onCreated(await returnApi.create(order.orderId, reason.trim(), lines));
+      const text = reason.trim();
+      onCreated(await returnApi.create(summary.orderId, text, lines, keyFor(JSON.stringify({ o: summary.orderId, text, lines }))));
     } catch (err) {
       setError(errorMessage(err));
       setLineErrors(fieldErrors(err));
@@ -406,35 +442,41 @@ function ReturnForm({ order, onClose, onCreated }: { order: Order; onClose: () =
   }
 
   return (
-    <Modal title={`Trả hàng · ${order.orderNumber}`} onClose={onClose} wide>
+    <Modal title={`Trả hàng · ${summary.orderNumber}`} onClose={onClose} wide>
       <form className="stack" onSubmit={submit}>
-        {claimed === null && !error && <p className="muted">Đang kiểm tra các yêu cầu trước...</p>}
-        {order.items.map((item) => {
-          const left = remaining(item.orderItemId, item.quantity);
+        {missingItemIds && (
+          <p role="alert" className="form-error">
+            Máy chủ chưa trả mã dòng hàng (orderItemId) của đơn này nên chưa thể lập yêu cầu trả hàng từ màn hình.
+          </p>
+        )}
+        {(claimed === null || order === null) && !error && <p className="muted">Đang kiểm tra các yêu cầu trước...</p>}
+        {items.map((item) => {
+          const itemId = item.orderItemId ?? item.productId;
+          const left = remaining(itemId, item.quantity);
           return (
-            <div className="row between" key={item.orderItemId}>
+            <div className="row between" key={itemId}>
               <div>
-                <strong>{item.productName}</strong>
+                <strong>{item.name}</strong>
                 <p className="subtle">
-                  Đã bán {quantity(item.quantity, item.quantityScale)} {item.unitCode} · còn được trả {quantity(left, item.quantityScale)} ·{" "}
-                  {formatMoney(item.lineTotalAmount)}
+                  Đã bán {quantity(item.quantity, ORDER_QUANTITY_SCALE)} {item.unit} · còn được trả {quantity(left, ORDER_QUANTITY_SCALE)} ·{" "}
+                  {formatMoney(item.totalAmount)}
                 </p>
-                {lineErrors[item.orderItemId] && (
+                {lineErrors[itemId] && (
                   <p role="alert" className="form-error">
-                    {lineErrors[item.orderItemId]}
+                    {lineErrors[itemId]}
                   </p>
                 )}
               </div>
               <input
-                aria-label={`Số lượng trả ${item.productName}`}
+                aria-label={`Số lượng trả ${item.name}`}
                 type="number"
                 min="0"
                 max={left}
-                step={item.quantityScale > 0 ? 1 / 10 ** item.quantityScale : 1}
-                value={quantities[item.orderItemId] ?? ""}
+                step={1 / 10 ** ORDER_QUANTITY_SCALE}
+                value={quantities[itemId] ?? ""}
                 placeholder="0"
-                disabled={left <= 0 || claimed === null}
-                onChange={(e) => setQuantities((values) => ({ ...values, [item.orderItemId]: e.target.value }))}
+                disabled={left <= 0 || claimed === null || !item.orderItemId}
+                onChange={(e) => setQuantities((values) => ({ ...values, [itemId]: e.target.value }))}
                 style={{ width: 110 }}
               />
             </div>
@@ -576,8 +618,8 @@ function DecisionModal({
 }
 
 /**
- * FR-INV10: the warehouse counts what came back per line (sellable vs damaged), drafts a receipt and confirms it in one
- * go; only the sellable part re-enters stock. `inventory.return.receive` only.
+ * FR-INV10: the warehouse counts what came back per line (sellable vs damaged), books the receipt (RETURN_IN) in one
+ * call; only the sellable part re-enters stock. `inventory.return.receive` only.
  */
 function ReceiveModal({
   request,
@@ -598,6 +640,7 @@ function ReceiveModal({
   const [error, setError] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const keyFor = useIdempotencyKey();
 
   const lines = pending
     .map((item) => ({
@@ -618,8 +661,13 @@ function ReceiveModal({
     setError("");
     setLineErrors({});
     try {
-      const draft = await inventoryApi.createReturnReceipt(request.returnId, lines, note.trim() || undefined);
-      const receipt = await inventoryApi.confirmReturnReceipt(draft.receiptId);
+      const text = note.trim() || undefined;
+      const receipt = await inventoryApi.createReturnReceipt(
+        request.returnId,
+        lines,
+        text,
+        keyFor(JSON.stringify({ r: request.returnId, text, lines })),
+      );
       onReceived(await returnApi.get(request.returnId), receipt);
     } catch (err) {
       setError(errorMessage(err));

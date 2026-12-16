@@ -1,7 +1,11 @@
 // Shared helpers for the demo seed and the end-to-end smoke test: a tiny HTTP client with one cookie jar per
 // signed-in user, .env parsing, polling and step logging. Node 20+ (global fetch, Headers.getSetCookie), no packages.
+// Order, payment and return endpoints read only the Authorization header, auth/product/inventory accept the cookie
+// too, so every request carries both (the cookie value is the same access token).
 import { readFileSync, existsSync } from "node:fs";
 import { parseArgs } from "node:util";
+
+const ACCESS_COOKIE = "ragpos_access_token";
 
 export class ApiError extends Error {
   constructor(method, path, status, body) {
@@ -33,6 +37,8 @@ export class Session {
   async request(method, path, { body, headers = {}, expect } = {}) {
     const init = { method, headers: { Accept: "application/json", ...headers } };
     if (this.cookies.size) init.headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const token = this.cookies.get(ACCESS_COOKIE);
+    if (token && !init.headers.Authorization) init.headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) {
       init.headers["Content-Type"] = "application/json; charset=utf-8";
       init.body = JSON.stringify(body);
@@ -66,6 +72,10 @@ export class Session {
   put(path, body, options = {}) {
     return this.request("PUT", path, { ...options, body });
   }
+
+  patch(path, body, options = {}) {
+    return this.request("PATCH", path, { ...options, body });
+  }
 }
 
 /** Parses KEY=VALUE lines (comments and blanks ignored); later keys win. */
@@ -84,7 +94,8 @@ export function readEnvFile(file) {
 
 /**
  * Common command line: --base-url (gateway), --env-file (defaults to .env.local-db, then .env.example),
- * --admin-password (else BOOTSTRAP_ADMIN_PASSWORD from the environment or the env file).
+ * --admin-password (else BOOTSTRAP_ADMIN_PASSWORD from the environment or the env file). The names used by
+ * scripts/e2e.sh (E2E_GATEWAY_URL, E2E_ADMIN_PASSWORD, E2E_ADMIN_EMAIL) are accepted as fallbacks.
  */
 export function readOptions(extra = {}) {
   const { values } = parseArgs({
@@ -97,12 +108,12 @@ export function readOptions(extra = {}) {
   });
   const envFile = values["env-file"] ?? (existsSync(".env.local-db") ? ".env.local-db" : ".env.example");
   const env = { ...readEnvFile(envFile), ...process.env };
-  const baseUrl = values["base-url"] ?? env.RAGPOS_BASE_URL ?? `http://localhost:${env.GATEWAY_PORT ?? 8080}`;
-  const adminPassword = values["admin-password"] ?? env.BOOTSTRAP_ADMIN_PASSWORD ?? "";
+  const baseUrl = values["base-url"] ?? env.RAGPOS_BASE_URL ?? env.E2E_GATEWAY_URL ?? `http://localhost:${env.GATEWAY_PORT ?? 8080}`;
+  const adminPassword = values["admin-password"] ?? env.BOOTSTRAP_ADMIN_PASSWORD ?? env.E2E_ADMIN_PASSWORD ?? "";
   if (!adminPassword) {
     throw new Error(`Thiếu mật khẩu Admin: truyền --admin-password hoặc đặt BOOTSTRAP_ADMIN_PASSWORD (đã đọc ${envFile}).`);
   }
-  return { baseUrl, adminPassword, adminEmail: env.BOOTSTRAP_ADMIN_EMAIL ?? "admin@ragpos.local", env, values };
+  return { baseUrl, adminPassword, adminEmail: env.BOOTSTRAP_ADMIN_EMAIL ?? env.E2E_ADMIN_EMAIL ?? "admin@ragpos.local", env, values };
 }
 
 /** Repeats fn until it returns a truthy value or the timeout passes. */
@@ -140,7 +151,7 @@ export function ok(detail) {
   console.log(`     ✔ ${detail}`);
 }
 
-/** Pages come back as {content: []} or {items: []} or a bare array; normalise to an array. */
+/** Pages come back as {content: []} or {items: []} or a bare array (products, orders, customers); normalise to an array. */
 export function rows(page) {
   if (Array.isArray(page)) return page;
   return page?.content ?? page?.items ?? [];

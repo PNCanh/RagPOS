@@ -22,7 +22,7 @@ bash ./scripts/start-local.sh
 
 Script tạo file cấu hình riêng `.env.local-db` với mật khẩu ngẫu nhiên nếu chưa có, build và chạy PostgreSQL, chín backend và web, rồi chạy kiểm tra SQL. Lần build đầu tải Maven dependency nên mất vài phút.
 
-Mở <http://localhost:3000>. Đăng nhập Admin hệ thống bằng `admin@ragpos.local` và mật khẩu `BOOTSTRAP_ADMIN_PASSWORD` trong `.env.local-db`. Chủ hộ đăng ký tại `/register`; Admin phê duyệt hộ kinh doanh rồi Chủ hộ đăng nhập, tạo nhân viên, sản phẩm và bắt đầu bán.
+Mở <http://localhost:3000>. Đăng nhập Admin hệ thống bằng `admin@ragpos.local` và mật khẩu `BOOTSTRAP_ADMIN_PASSWORD` trong `.env.local-db` (kiểm tra compose đã truyền biến này cho authentication-service; xem nợ kỹ thuật trong [docs/decisions.md](docs/decisions.md)) Chủ hộ đăng ký tại `/register`; Admin phê duyệt hộ kinh doanh rồi Chủ hộ đăng nhập, tạo nhân viên, sản phẩm và bắt đầu bán.
 
 `APP_ENV=test` trong `.env.local-db` đổi trang chủ thành bảng trạng thái readiness của các service; `APP_ENV=local` hiển thị màn hình đăng nhập.
 
@@ -44,7 +44,7 @@ Mở <http://localhost:3000>. Đăng nhập Admin hệ thống bằng `admin@rag
 
 Local chỉ mở các cổng trên loopback. Đổi cổng host bằng `.env.local-db`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
 
-Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` chuyển tiếp tới Gateway (`API_BASE_URL`), nên cookie phiên HttpOnly hoạt động mà không cần CORS. Gateway định tuyến theo tiền tố `/api/<domain>/**` tới từng service; đường `/internal/**` giữa các service không đi qua Gateway.
+Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite từng nhóm đường dẫn (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) thẳng tới service tương ứng theo các biến `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL`, `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` (mặc định `http://127.0.0.1:<cổng>`), nên cookie phiên HttpOnly hoạt động mà không cần CORS. `/api/payments` chưa có trong proxy (web không gọi trực tiếp). API Gateway (`/api/<domain>/**`, `/api-docs/*`) dành cho client khác và Swagger; đường `/internal/**` giữa các service không đi qua Gateway.
 
 ## Cấu trúc repository
 
@@ -52,15 +52,15 @@ Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` chuyển tiếp tới Ga
 RagPOS/
 |-- web/                         Next.js: app/ (route), features/ (màn hình + gọi API), components/, lib/api.ts
 |-- services/
-|   |-- ragpos-common/           Thư viện chung: xác thực JWT, lỗi chuẩn, idempotency, outbox
+|   |-- ragpos-common/           Thư viện chung: JWT + kiểm tra phiên từ xa, secret nội bộ, lỗi chuẩn, idempotency, outbox
 |   |-- api-gateway/             Spring Cloud Gateway
-|   |-- authentication-service/  Đăng ký, đăng nhập, PIN, khôi phục, hỗ trợ nhân viên
+|   |-- authentication-service/  Đăng ký, đăng nhập, PIN, khôi phục, hỗ trợ nhân viên, quản trị tenant (JPA)
 |   |-- product-service/         Danh mục và sản phẩm
 |   |-- customer-service/        Hồ sơ khách hàng
-|   |-- inventory-service/       Tồn kho, giữ hàng, kiểm kê
-|   |-- order-service/           Đơn hàng, trả hàng (Sales)
-|   |-- payment-service/         Thanh toán tiền mặt / QR, hoàn tiền
-|   |-- report-service/          Báo cáo doanh thu
+|   |-- inventory-service/       Tồn kho, phiếu kho, giữ hàng, kiểm kê theo phiên, nhận hàng trả
+|   |-- order-service/           Đơn hàng, gắn khách, thu tiền mặt/QR, trả hàng (Sales)
+|   |-- payment-service/         Thanh toán tiền mặt / QR giả lập (VietQR mock), hoàn tiền
+|   |-- report-service/          Nhận sự kiện, đối soát, báo cáo doanh thu, xuất CSV
 |   |-- rag-service/             Tra cứu luật và trợ lý hỏi đáp
 |   `-- Dockerfile               Dockerfile chung (build context là gốc repo, ARG SERVICE_NAME)
 |-- infra/postgres/              bootstrap.psql, sql/ (baseline 8 DB), migrations/<db>/, checks/
@@ -73,7 +73,7 @@ RagPOS/
 
 ## Database
 
-Schema do `infra/postgres/bootstrap.psql` khởi tạo (44 bảng nghiệp vụ + bảng hạ tầng `operation_requests`, `outbox_events`, `inbox_events`). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; với volume đã có xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
+Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 nghiệp vụ + 7 hạ tầng `operation_requests`, `outbox_events`, `inbox_events`); migration thêm 12 bảng (product 5, inventory 4, knowledge 3), tổng **63 bảng `public`** trong 8 database, khớp `checks/verify.psql` (phân tích từng database ở [docs/database.md](docs/database.md)). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; với volume đã có xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
 
 ## Lệnh local thường dùng
 
@@ -103,31 +103,14 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 | Biến | Ý nghĩa |
 | --- | --- |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | API tương thích OpenAI cho trợ lý luật (OpenAI mặc định; Gemini dùng `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_EMBEDDINGS_PATH=/embeddings` và `LLM_CHAT_PATH=/chat/completions`). Bỏ trống thì trợ lý chỉ tìm kiếm toàn văn (bỏ dấu) và ghép câu trả lời mẫu từ điều khoản tìm được, vẫn kèm trích dẫn. Kho văn bản demo nằm trong `services/rag-service/src/main/resources/legal-seed/` và được nạp khi service khởi động; Admin hệ thống nạp lại bằng `POST /api/law/admin/reingest`. |
-| `PAYMENT_MOCK_ENABLED` | `true` bật nhà cung cấp QR giả lập và nút "Giả lập khách đã thanh toán". |
-| `INTERNAL_AUTH_SECRET` | Bí mật dùng giữa các service (header `X-Internal-Token`). |
+| `PAYMENT_MOCK_ENABLED` | `true` bật `POST /api/payments/{id}/mock/confirm\|fail` (QR giả lập); compose mặc định `false`. |
+| `INTERNAL_AUTH_SECRET` | Bí mật dùng chung giữa các service (header `X-Internal-Token`; auth nhận qua `X-Internal-Secret`). `PAYMENT_INTERNAL_TOKEN` (Bearer order → payment tiền mặt), `PAYMENT_WEBHOOK_SECRET` (HMAC webhook) và `JWT_SECRET` là các bí mật riêng. |
 
 ## Dữ liệu demo và kiểm thử end-to-end
 
-Hai kịch bản Node (không cần cài thêm package, Node 20+) chạy qua Gateway nên mọi quy tắc của các service đều được áp dụng. Mặc định đọc `.env.local-db` để lấy `GATEWAY_PORT` và `BOOTSTRAP_ADMIN_PASSWORD`; truyền `--base-url`, `--env-file` hoặc `--admin-password` khi cần.
+`scripts/seed-demo.mjs` tạo dữ liệu demo qua gateway (idempotent): hộ "Tạp hóa Hoa Mai" đã duyệt, Chủ hộ + Quản lý + Thu ngân + Nhân viên kho (mật khẩu và PIN in ra cuối lệnh), 5 danh mục, 30 sản phẩm có tồn đầu kỳ và ngưỡng cảnh báo, 4 khách hàng; không có chính sách giảm giá vì backend không có. `scripts/e2e-smoke.mjs` chạy luồng nghiệp vụ qua gateway trên một hộ mới mỗi lần (đăng ký/duyệt, nhân sự + PIN, sản phẩm, khách, phiếu nhập/xuất, đơn + giảm giá theo dòng, QR và tiền mặt, báo cáo, trả hàng, kiểm kê + điều chỉnh, hỏi đáp luật) và thoát 0 khi PASS. Cả hai cần Node 20+ và stack đang chạy (`PAYMENT_MOCK_ENABLED=true`; rag-service nếu muốn chạy bước luật, thiếu thì bước đó được bỏ qua); truyền `--base-url` và `--admin-password` hoặc đặt `BOOTSTRAP_ADMIN_PASSWORD` (hay `E2E_GATEWAY_URL` / `E2E_ADMIN_PASSWORD`).
 
-```powershell
-# Tạo hộ kinh doanh demo "Tạp hóa Hoa Mai": Chủ hộ, Quản lý, Thu ngân, Nhân viên kho (đã đổi mật khẩu, có PIN), 5 danh mục, 30 sản phẩm có tồn đầu kỳ và ngưỡng cảnh báo. Chạy lại không tạo trùng.
-node scripts/seed-demo.mjs
-
-# Kiểm thử end-to-end trên một tenant mới mỗi lần chạy: đăng ký → Admin duyệt → nhân sự + PIN → sản phẩm → nhập/xuất kho → đơn, giữ hàng → QR giả lập → báo cáo → trả hàng, hoàn tiền, nhận hàng về kho → tiền mặt, hủy đơn → lịch sử → hỏi đáp luật → khóa nhân sự. In PASS/FAIL, exit code 1 khi lỗi.
-node scripts/e2e-smoke.mjs
-```
-
-Tài khoản demo sau khi seed (Admin hệ thống vẫn là `admin@ragpos.local`):
-
-| Vai trò | Đăng nhập | Mật khẩu | PIN |
-| --- | --- | --- | --- |
-| Chủ hộ | `owner.hoa@example.com` | `Owner@12345` | |
-| Quản lý | `manager.lan@example.com` | `Manager@12345` | `123456` |
-| Thu ngân | `cashier.minh@example.com` | `Cashier@12345` | `234567` |
-| Nhân viên kho | `warehouse.tuan@example.com` | `Warehouse@12345` | `345678` |
-
-CI job `e2e` (`.github/workflows/verify.yml`) dựng toàn bộ compose từ `.env.example` rồi chạy `scripts/e2e-smoke.mjs`. Kịch bản không đi qua hồ sơ khách hàng vì chức năng đó chưa có trong mã nguồn (xem [docs/traceability.md](docs/traceability.md)).
+Kiểm thử luồng nghiệp vụ qua Gateway bằng Python (chỉ thư viện chuẩn): `bash scripts/e2e.sh` dựng stack Compose cô lập (project `ragpos_e2e`, cổng 15433/18080/180xx), chạy `scripts/e2e_flow.py` (tiền mặt, QR, trả hàng, báo cáo) rồi dọn; `E2E_KEEP=1` giữ stack. Bản đồ bước và yêu cầu: [docs/traceability.md](docs/traceability.md). Stack e2e đặt `PAYMENT_MOCK_ENABLED=true` và `BOOTSTRAP_ADMIN_PASSWORD` riêng.
 
 ## Phát triển ngoài Docker
 
@@ -147,11 +130,10 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop web
 cd web
 npm.cmd ci
 $env:APP_ENV="local"
-$env:API_BASE_URL="http://localhost:8080"
 npm.cmd run dev
 ```
 
-`API_BASE_URL` là địa chỉ Gateway mà `web/proxy.ts` chuyển tiếp `/api/*` tới. Kiểm tra bằng `npm.cmd run build` và `npm.cmd run lint`.
+Khi chạy `npm run dev`, đặt các biến `*_SERVICE_URL` (hoặc dùng cổng mặc định `127.0.0.1:8081-8087` của proxy) cho `web/proxy.ts`; `API_BASE_URL` không còn được `web/proxy.ts` đọc. Kiểm tra bằng `npm.cmd run build` và `npm.cmd run lint`.
 
 ## Build riêng
 
