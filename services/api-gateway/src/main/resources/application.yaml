@@ -11,16 +11,26 @@ spring.cloud.gateway.server.webmvc.routes:
     uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
     predicates:
       - Path=/api/auth/**
+  - id: product-service
+    uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+    predicates:
+      - Path=/api/products,/api/products/**,/api/categories,/api/categories/**
   - id: inventory-service
     uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
     predicates:
-      - Path=/api/inventory/**
-    filters:
-      - StripPrefix=2
+      - Path=/api/inventory,/api/inventory/**
   - id: order-service
     uri: ${ORDER_SERVICE_URL:http://localhost:8083}
     predicates:
       - Path=/api/orders,/api/orders/**
+  - id: report-service
+    uri: ${REPORT_SERVICE_URL:http://localhost:8085}
+    predicates:
+      - Path=/api/reports,/api/reports/**
+  - id: rag-service
+    uri: ${RAG_SERVICE_URL:http://localhost:8084}
+    predicates:
+      - Path=/api/law,/api/law/**,/api/rag,/api/rag/**
   - id: authentication-service-api-docs
     uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
     predicates:
@@ -78,3 +88,15 @@ springdoc:
         url: /api-docs/rag-service
       - name: Report Service
         url: /api-docs/report-service
+ragpos:
+  gateway:
+    auth:
+      enabled: ${GATEWAY_AUTH_ENABLED:true}
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:ragpos-auth}
+    internal:
+      secret: ${INTERNAL_AUTH_SECRET:}
+    auth-service-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}

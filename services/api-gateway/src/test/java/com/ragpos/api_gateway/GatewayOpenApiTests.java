@@ -14,7 +14,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "ragpos.gateway.jwt.secret=test-only-gateway-jwt-secret-key-at-least-32-bytes!",
+        "ragpos.gateway.internal.secret=test-internal-secret"
+})
 class GatewayOpenApiTests {
 
     @Autowired
