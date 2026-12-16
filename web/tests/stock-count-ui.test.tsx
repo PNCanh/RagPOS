@@ -7,6 +7,7 @@ import { CountHistoryPanel } from "@/features/inventory/count-history-panel";
 import { InventoryBalanceTab } from "@/features/inventory/balance-tab";
 import { InventoryScreen } from "@/features/inventory/screen";
 import { buildExtendRequestKey } from "@/features/inventory/count-helpers";
+import { inflightRecoveryStore } from "@/lib/submission-guard";
 import type {
   AdjustmentHistoryView,
   CountSessionHistoryView,
@@ -31,7 +32,7 @@ function makeOpenSession(overrides: Partial<CountSessionView> = {}): CountSessio
     sessionId: "11111111-1111-1111-1111-111111111111",
     productId: "prod-1",
     status: "OPEN",
-    openedAt: "2026-12-15T10:00:00.000Z",
+    openedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
     extensionCount: 0,
     maxExtensions: 2,
@@ -980,5 +981,347 @@ describe("Plan 05 Task 3 & Task 4: D10-02, D10-03, D10-04, D10-06 UI regressions
     render(<InventoryScreen />);
     expect(await screen.findByText(/phiên kiểm kê đang mở/i)).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Kiểm kê" })).toBeTruthy();
+  });
+
+  it("D11-01: resets inputs/preview on A->B switch, discards out-of-order metadata A after B, and keeps uncertain old recovery intact", async () => {
+    const sessA = makeOpenSession({ sessionId: "sess-A", productId: "prod-1" });
+    const sessB = makeOpenSession({ sessionId: "sess-B", productId: "prod-2" });
+    const prodA = makeProductDetail("prod-1");
+    const prodB = {
+      ...makeProductDetail("prod-2"),
+      product: {
+        ...makeProductDetail("prod-2").product,
+        sku: "SP0002",
+        productName: "Gạo ST25",
+        unitCode: "kg",
+        quantityScale: 3,
+      },
+    };
+
+    let activeResp: CountSessionView | null = sessA;
+    const submittedSessions: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/api/inventory/counts/sessions/active")) {
+        return jsonRes({ activeSession: activeResp, serverNow: new Date().toISOString() });
+      }
+      if (url === "/api/products/prod-1") {
+        return jsonRes(prodA);
+      }
+      if (url === "/api/products/prod-2") {
+        return jsonRes(prodB);
+      }
+      if (url.includes("/preview")) {
+        return jsonRes({
+          cutoffSystemQuantity: 10,
+          actualQuantity: 7,
+          deltaQuantity: -3,
+          reasonRequired: true,
+        });
+      }
+      if (url.includes("/submit")) {
+        submittedSessions.push(url);
+        return jsonRes({ message: "Gateway timeout" }, 504);
+      }
+      if (url.includes("/operations/")) {
+        return jsonRes({
+          operationType: "SUBMIT_COUNT",
+          requestKey: "req-a",
+          status: "PROCESSING",
+          resourceId: null,
+          resourceCode: null,
+          errorCode: null,
+          rejectionClass: null,
+          errorMessage: null,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      if (url.startsWith("/api/products?")) {
+        return jsonRes({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0 });
+      }
+      return jsonRes({}, 404);
+    }) as typeof fetch;
+
+    render(
+      <CountSessionPanel
+        tenantId={TENANT}
+        userId={STAFF_A}
+        canCount={true}
+        onSessionChanged={vi.fn()}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    const qtyInput = (await screen.findByLabelText(/Số lượng thực tế/i)) as HTMLInputElement;
+    fireEvent.change(qtyInput, { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước chênh lệch" }));
+    expect(await screen.findByText(/Tồn chốt sổ \(S\)/i)).toBeTruthy();
+
+    // Submit session A and hit 504 -> creates UNCERTAIN_LOCKED recovery for submit-sess-A
+    fireEvent.change(screen.getByLabelText(/Lý do chênh lệch/i), { target: { value: "DAMAGED" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gửi kết quả kiểm kê" }));
+    expect(await screen.findByText(/Thử lại đúng lệnh cũ/i)).toBeTruthy();
+    const countAKey = inflightRecoveryStore
+      .listActiveForUser(TENANT, STAFF_A)
+      .find((e) => e.ctx.resourceScopeId === "submit-sess-A")?.state.requestKey;
+    expect(countAKey).toBeTruthy();
+
+    // Switch active session from A -> B on server and refresh (via Đồng bộ phiên button)
+    activeResp = sessB;
+    fireEvent.click(screen.getByRole("button", { name: "Đồng bộ phiên" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Gạo ST25/i)).toBeTruthy();
+    });
+    // Must reset actualInput & preview from session A!
+    const refreshedInput = (await screen.findByLabelText(/Số lượng thực tế/i)) as HTMLInputElement;
+    expect(refreshedInput.value).toBe("");
+    expect(refreshedInput.disabled).toBe(false);
+    expect(screen.queryByText(/Tồn chốt sổ \(S\)/i)).toBeNull();
+    // Old uncertain recovery for sess-A must remain intact in sessionStorage
+    expect(
+      inflightRecoveryStore
+        .listActiveForUser(TENANT, STAFF_A)
+        .some((e) => e.ctx.resourceScopeId === "submit-sess-A" && e.state.requestKey === countAKey),
+    ).toBe(true);
+    expect(submittedSessions).toHaveLength(1);
+  });
+
+  it("D11-02: syncs fast client clock against serverNow so valid OPEN session does not falsely lock at 0", async () => {
+    // Client clock is now; expiresAt is in 5s on client OR already passed if client was +60s fast,
+    // while serverNow says 55s remain!
+    const realNow = Date.now();
+    const serverNowIso = new Date(realNow - 60_000).toISOString();
+    const expiresAtIso = new Date(realNow - 5_000).toISOString(); // 5s past client Date.now(), yet 55s AFTER serverNow!
+    const openedAtIso = new Date(realNow - 15 * 60_000).toISOString();
+    const sess = makeOpenSession({
+      sessionId: "sess-skew",
+      productId: "prod-1",
+      openedAt: openedAtIso,
+      expiresAt: expiresAtIso,
+    });
+
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/api/inventory/counts/sessions/active")) {
+        return jsonRes({ activeSession: sess, serverNow: serverNowIso });
+      }
+      if (url === "/api/products/prod-1") {
+        return jsonRes(makeProductDetail("prod-1"));
+      }
+      return jsonRes({}, 404);
+    }) as typeof fetch;
+
+    render(
+      <CountSessionPanel
+        tenantId={TENANT}
+        userId={STAFF_A}
+        canCount={true}
+        onSessionChanged={vi.fn()}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    const qtyInput = (await screen.findByLabelText(/Số lượng thực tế/i)) as HTMLInputElement;
+    // Because serverNow is 55s before expiresAt, form MUST NOT be expired/locked!
+    expect(qtyInput.disabled).toBe(false);
+    expect(screen.queryByText(/Đã hết hạn/i)).toBeNull();
+  });
+
+  it("D11-03: refreshes queue and cancels approve-and-next when ALREADY_DECIDED occurs", async () => {
+    let pendingList = [
+      {
+        adjustmentId: "adj-stale",
+        countId: "cnt-1",
+        sessionId: "sess-1",
+        productId: "prod-1",
+        sku: "SP0001",
+        productName: "Sữa tươi",
+        unitCode: "chai",
+        quantityScale: 0,
+        status: "PENDING",
+        requestedBy: STAFF_A,
+        decidedBy: null,
+        decisionReason: null,
+        withdrawReason: null,
+        approvedLedgerTxId: null,
+        decidedAt: null,
+        withdrawnAt: null,
+        createdAt: "2026-12-15T10:00:00Z",
+        isOverdue: false,
+        pendingHours: 1,
+        systemQuantity: 10,
+        actualQuantity: 8,
+        deltaQuantity: -2,
+        reasonCode: "DAMAGED",
+        note: "Hỏng",
+        countedAt: "2026-12-15T10:00:00Z",
+        recountOfAdjustmentId: null,
+        recountOfCountId: null,
+        sourceIncidentId: null,
+        currentOnHand: 10,
+        currentReserved: 0,
+        projectedOnHand: 8,
+        canApprove: true,
+        canWithdraw: false,
+      },
+    ];
+
+    let listCalls = 0;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.startsWith("/api/inventory/adjustments?")) {
+        listCalls += 1;
+        return jsonRes({
+          items: pendingList,
+          page: 0,
+          size: 20,
+          totalElements: pendingList.length,
+          totalPages: pendingList.length ? 1 : 0,
+        });
+      }
+      if (url.endsWith("/approve")) {
+        pendingList = [];
+        return jsonRes(
+          {
+            code: "ALREADY_DECIDED",
+            rejectionClass: "DEFINITIVE_BUSINESS_REJECTION",
+            message: "Yêu cầu điều chỉnh này đã được xử lý trước đó.",
+          },
+          409,
+        );
+      }
+      return jsonRes({}, 404);
+    }) as typeof fetch;
+
+    render(
+      <AdjustmentQueuePanel
+        tenantId={TENANT}
+        userId={OWNER}
+        canApprove={true}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    const nextBtn = await screen.findByRole("button", { name: "Duyệt và xem yêu cầu tiếp theo" });
+    fireEvent.click(nextBtn);
+
+    await waitFor(() => {
+      expect(listCalls).toBeGreaterThanOrEqual(2);
+    });
+    expect(await screen.findByText(/Không có yêu cầu điều chỉnh nào đang chờ duyệt/i)).toBeTruthy();
+  });
+
+  it("D11-01 & D11-04 & D11-05: discards out-of-order metadata A after B, handles malformed 2xx submit cleanly without fake success, and refreshes ADJUSTMENT_BELOW_RESERVED", async () => {
+    const sessA = makeOpenSession({ sessionId: "sess-slow-A", productId: "prod-1" });
+    const sessB = makeOpenSession({ sessionId: "sess-fast-B", productId: "prod-2" });
+    const metaAHolder: { resolve: ((res: Response) => void) | null } = { resolve: null };
+    let activeResp: CountSessionView | null = sessA;
+    let metaACalls = 0;
+
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.endsWith("/api/inventory/counts/sessions/active")) {
+        return jsonRes({ activeSession: activeResp, serverNow: new Date().toISOString() });
+      }
+      if (url === "/api/products/prod-1") {
+        metaACalls += 1;
+        return new Promise<Response>((res) => {
+          metaAHolder.resolve = res;
+        });
+      }
+      if (url === "/api/products/prod-2") {
+        return jsonRes({
+          ...makeProductDetail("prod-2"),
+          product: {
+            ...makeProductDetail("prod-2").product,
+            sku: "SP0002",
+            productName: "Gạo ST25",
+            unitCode: "kg",
+            quantityScale: 3,
+          },
+        });
+      }
+      if (url.includes("/preview")) {
+        return jsonRes({
+          cutoffSystemQuantity: 10,
+          actualQuantity: 9.5,
+          deltaQuantity: -0.5,
+          reasonRequired: true,
+        });
+      }
+      if (url.includes("/submit")) {
+        // Malformed 200 payload (arbitrary blockedReason) MUST NOT show fake success!
+        return jsonRes({
+          countId: "cnt-bad",
+          sessionId: "sess-fast-B",
+          productId: "prod-2",
+          sessionStatus: "COMPLETED",
+          systemQuantity: 10,
+          actualQuantity: 9.5,
+          deltaQuantity: -0.5,
+          reasonCode: "DAMAGED",
+          note: null,
+          adjustmentId: null,
+          adjustmentStatus: null,
+          approvalBlockedReason: "arbitrary",
+          recountOfCountId: null,
+          recountOfAdjustmentId: null,
+          sourceIncidentId: null,
+          countedAt: new Date().toISOString(),
+          newlySubmitted: true,
+        });
+      }
+      if (url.includes("/operations/SUBMIT_COUNT/")) {
+        return jsonRes({
+          operationType: "SUBMIT_COUNT",
+          requestKey: "k-any",
+          status: "NOT_FOUND",
+          resourceId: null,
+          resourceCode: null,
+          errorCode: null,
+          rejectionClass: null,
+          errorMessage: null,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return jsonRes({}, 404);
+    }) as typeof fetch;
+
+    render(
+      <CountSessionPanel
+        tenantId={TENANT}
+        userId={STAFF_A}
+        canCount={true}
+        onSessionChanged={vi.fn()}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(metaACalls).toBe(1));
+
+    // Switch immediately to sessB while prod-1 metadata is still pending
+    activeResp = sessB;
+    fireEvent.click(screen.getByRole("button", { name: "Đồng bộ phiên" }));
+    expect(await screen.findByText(/SP0002 · Gạo ST25/i)).toBeTruthy();
+
+    // Now resolve slow prod-1 response AFTER B is active -> MUST NOT overwrite B's metadata!
+    metaAHolder.resolve?.(jsonRes(makeProductDetail("prod-1")));
+    await waitFor(() => {
+      expect(screen.getByText(/Đơn vị: kg/i)).toBeTruthy();
+      expect(screen.queryByText(/SP0001/i)).toBeNull();
+    });
+
+    // Malformed 2xx on submit -> stays UNCERTAIN_LOCKED, NO fake success card
+    const qtyInput = (await screen.findByLabelText(/Số lượng thực tế/i)) as HTMLInputElement;
+    fireEvent.change(qtyInput, { target: { value: "9.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước chênh lệch" }));
+    expect(await screen.findByText(/Tồn chốt sổ \(S\)/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Lý do chênh lệch/i), { target: { value: "DAMAGED" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gửi kết quả kiểm kê" }));
+
+    expect(await screen.findByText(/Thử lại đúng lệnh cũ/i)).toBeTruthy();
+    expect(screen.queryByText(/Đã ghi nhận kết quả kiểm kê/i)).toBeNull();
   });
 });

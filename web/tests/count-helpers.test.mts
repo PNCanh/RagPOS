@@ -620,4 +620,107 @@ describe("D10-01, D10-02, D10-04, D10-07: strict FE-BE contract & semantic valid
     assert.equal(blockedSecond.started, false);
     assert.equal(blockedSecond.state.requestKey, "extend-sess-1-1");
   });
+
+  it("D11-04: rejects contradictory count submissions, arbitrary blocked reasons, bad product/actual match, and >35m session", () => {
+    const validSub = {
+      countId: "c-1",
+      sessionId: "s-1",
+      productId: "p-1",
+      sessionStatus: "COMPLETED",
+      systemQuantity: 10,
+      actualQuantity: 8,
+      deltaQuantity: -2,
+      reasonCode: "DAMAGED",
+      note: null,
+      adjustmentId: "a-1",
+      adjustmentStatus: "PENDING",
+      approvalBlockedReason: null,
+      recountOfCountId: null,
+      recountOfAdjustmentId: null,
+      sourceIncidentId: null,
+      countedAt: "2026-12-15T10:05:00Z",
+      newlySubmitted: true,
+    };
+
+    // Gap 1: delta != 0 with reasonCode = null MUST be rejected
+    assert.equal(isCountSubmissionResult({ ...validSub, reasonCode: null }), false);
+    // Gap 2: OTHER with blank/null note MUST be rejected
+    assert.equal(isCountSubmissionResult({ ...validSub, reasonCode: "OTHER", note: "   " }), false);
+    // Gap 3: adjustmentId = null with arbitrary approvalBlockedReason MUST be rejected
+    assert.equal(
+      isCountSubmissionResult({
+        ...validSub,
+        adjustmentId: null,
+        adjustmentStatus: null,
+        approvalBlockedReason: "arbitrary",
+      }),
+      false,
+    );
+    // Only official blocked reasons allowed when delta != 0 and adjustmentId = null
+    for (const allowedReason of ["NO_OTHER_OWNER_APPROVER", "APPROVER_VERIFICATION_UNAVAILABLE"]) {
+      assert.equal(
+        isCountSubmissionResult({
+          ...validSub,
+          adjustmentId: null,
+          adjustmentStatus: null,
+          approvalBlockedReason: allowedReason,
+        }),
+        true,
+      );
+    }
+    // Zero delta MUST have null reason, note, adjustment, blockedReason
+    const zeroBase = {
+      ...validSub,
+      actualQuantity: 10,
+      deltaQuantity: 0,
+      reasonCode: null,
+      note: null,
+      adjustmentId: null,
+      adjustmentStatus: null,
+      approvalBlockedReason: null,
+    };
+    assert.equal(isCountSubmissionResult(zeroBase), true);
+    assert.equal(isCountSubmissionResult({ ...zeroBase, reasonCode: "DAMAGED" }), false);
+    assert.equal(
+      isCountSubmissionResult({ ...zeroBase, approvalBlockedReason: "NO_OTHER_OWNER_APPROVER" }),
+      false,
+    );
+    // Decimal kg/lit tolerance without float error: 1.000 - 0.667 = 0.333 -> actual=0.667 -> delta=-0.333
+    assert.equal(
+      isCountSubmissionResult({
+        ...validSub,
+        systemQuantity: 1,
+        actualQuantity: 0.667,
+        deltaQuantity: -0.333,
+      }, { sessionId: "s-1", productId: "p-1", actualQuantity: 0.667 }),
+      true,
+    );
+    // Wrong productId or actualQuantity MUST be rejected
+    assert.equal(
+      isCountSubmissionResult(validSub, { sessionId: "s-1", productId: "p-other", actualQuantity: 8 }),
+      false,
+    );
+    assert.equal(
+      isCountSubmissionResult(validSub, { sessionId: "s-1", productId: "p-1", actualQuantity: 9 }),
+      false,
+    );
+
+    // CountSessionView > 35m or extensionCount > 2 MUST be rejected
+    assert.equal(
+      isCountSessionView({
+        sessionId: "s-1",
+        productId: "p-1",
+        status: "OPEN",
+        openedAt: "2026-12-15T10:00:00Z",
+        expiresAt: "2026-12-15T10:36:00Z",
+        extensionCount: 2,
+        maxExtensions: 2,
+        recountOfAdjustmentId: null,
+        recountOfCountId: null,
+        sourceIncidentId: null,
+        resumedExisting: false,
+      }),
+      false,
+    );
+  });
 });
