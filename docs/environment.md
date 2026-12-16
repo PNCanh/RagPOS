@@ -103,11 +103,11 @@ Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.lo
 
 ## Payment tiền mặt
 
-Mặc định profile `payments` tắt và `PAYMENT_SERVICE_URL=false`. Khi bật, đặt `PAYMENT_SERVICE_URL=http://payment-service:8086` và cùng một `PAYMENT_INTERNAL_TOKEN` ngẫu nhiên cho Order và Payment. Dùng ít nhất 32 ký tự gồm chữ cái ASCII, số, gạch ngang hoặc gạch dưới. Payment dừng khởi động nếu token thiếu hoặc sai định dạng. Không lưu giá trị thật vào Git.
+Mặc định profile `payments` tắt và `PAYMENT_SERVICE_URL=false`. Khi bật, đặt `PAYMENT_SERVICE_URL=http://payment-service:8088` và cùng một `PAYMENT_INTERNAL_TOKEN` ngẫu nhiên cho Order và Payment. Dùng ít nhất 32 ký tự gồm chữ cái ASCII, số, gạch ngang hoặc gạch dưới. Payment dừng khởi động nếu token thiếu hoặc sai định dạng. Không lưu giá trị thật vào Git.
 
 - Local dùng `PAYMENT_DB_PASSWORD` và database payment_db đã bootstrap. Xem [hướng dẫn chạy](sales-payment/PAYMENT_MVP.md).
 - DB ngoài dùng `PAYMENT_DATABASE_URL` (JDBC tới payment_db), `PAYMENT_DATABASE_USERNAME` và `PAYMENT_DATABASE_PASSWORD`. Dùng file `.env` riêng dựa trên `cloud.env.example`. Kiểm tra cấu hình bằng `docker compose --env-file .env -f compose.yaml --profile payments config --quiet`, sau đó chạy `docker compose --env-file .env -f compose.yaml --profile payments up -d --build payment-service order-service`.
-- Cổng 8086 chỉ dùng trong mạng Compose. Readiness xác nhận ứng dụng và DB, thu mới vẫn cần Inventory. Tra cứu kết quả đã ghi và đóng đơn chưa thu có thể hoạt động độc lập.
+- Cổng 8088 chỉ dùng trong mạng Compose. Readiness xác nhận ứng dụng và DB, thu mới vẫn cần Inventory. Tra cứu kết quả đã ghi và đóng đơn chưa thu có thể hoạt động độc lập.
 
 ## Biến tích hợp thanh toán chưa dùng
 

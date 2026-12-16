@@ -17,6 +17,8 @@ Toàn bộ các Backend microservices sử dụng Spring Boot 4.1.1 đều đã 
 | **Inventory Service** | `http://localhost:8080/api-docs/inventory-service` | Tồn kho, kiểm kê, điều chỉnh tồn kho, giữ hàng |
 | **Order Service** | `http://localhost:8080/api-docs/order-service` | Đơn hàng bán lẻ (POS), giỏ hàng nháp, lịch sử đơn |
 | **RAG Service (Spring Boot)** | `http://localhost:8080/api-docs/rag-service` | Tra cứu văn bản pháp luật hộ kinh doanh & hỏi đáp Graph-RAG |
+| **Product Service** | `http://localhost:8080/api-docs/product-service` | Quản lý sản phẩm và danh mục |
+| **Payment Service** | `http://localhost:8080/api-docs/payment-service` | Thanh toán hiện chỉ có endpoint nội bộ |
 | **Report Service** | `http://localhost:8080/api-docs/report-service` | Báo cáo doanh thu, sổ quỹ, tồn kho và thuế |
 
 ### Truy cập trực tiếp từng Service (Khi dev chỉ bật 1 service cục bộ)
@@ -27,6 +29,8 @@ Toàn bộ các Backend microservices sử dụng Spring Boot 4.1.1 đều đã 
 | `inventory-service` | `http://localhost:8082/swagger-ui.html` | `http://localhost:8082/v3/api-docs` | `http://localhost:8082/v3/api-docs.yaml` |
 | `order-service` | `http://localhost:8083/swagger-ui.html` | `http://localhost:8083/v3/api-docs` | `http://localhost:8083/v3/api-docs.yaml` |
 | `rag-service` (Spring Boot) | `http://localhost:8084/swagger-ui.html` | `http://localhost:8084/v3/api-docs` | `http://localhost:8084/v3/api-docs.yaml` |
+| `product-service` | `http://localhost:8086/swagger-ui.html` | `http://localhost:8086/v3/api-docs` | `http://localhost:8086/v3/api-docs.yaml` |
+| `payment-service` | `http://localhost:8088/swagger-ui.html` | `http://localhost:8088/v3/api-docs` | `http://localhost:8088/v3/api-docs.yaml` |
 | `report-service` | `http://localhost:8085/swagger-ui.html` | `http://localhost:8085/v3/api-docs` | `http://localhost:8085/v3/api-docs.yaml` |
 
 > **Lưu ý về Python FastAPI trong `services/rag-service`:** Nếu chạy module Python độc lập (`services/rag-service/src/main/api.py`), FastAPI tự cung cấp Swagger UI tại `/docs` và spec tại `/openapi.json`.
@@ -83,7 +87,7 @@ Các API xác thực và quản trị trả lỗi JSON thống nhất theo cấu
 
 ## 5. Bật / Tắt Swagger theo môi trường (`SWAGGER_ENABLED`)
 
-- Biến môi trường `SWAGGER_ENABLED` điều khiển cả `/v3/api-docs` và `/swagger-ui.html` trên toàn bộ 6 Spring Boot services:
+- Biến môi trường `SWAGGER_ENABLED` điều khiển cả `/v3/api-docs` và `/swagger-ui.html` trên toàn bộ 8 Spring Boot services:
   - `compose.local.yaml`: mặc định **`true`** phục vụ phát triển cục bộ.
   - `compose.yaml` (production/cloud): mặc định **`false`** để tắt hoàn toàn Swagger UI và chặn `/v3/api-docs/**` tại `SecurityConfig`.
 - Toàn bộ endpoint nội bộ `/internal/**` được loại bỏ khỏi OpenAPI bằng cả `springdoc.paths-to-exclude: /internal/**` và `@Hidden` (chỉ giao tiếp nội bộ giữa các service với `X-Internal-Secret`, không bao giờ public qua `api-gateway`).

@@ -6,8 +6,14 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
 server:
-  port: ${SERVER_PORT:8086}
+  port: ${SERVER_PORT:8088}
 management:
   endpoints.web.exposure.include: health
   endpoint.health.probes.enabled: true
   endpoint.health.group.readiness.include: readinessState,db
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+  paths-to-exclude: /internal/**

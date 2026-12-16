@@ -4,7 +4,7 @@ Cảnh ơi, mình nhận thêm Payment. Bạn giúp mình chốt cấu hình ch�
 
 ## Nhờ bạn xác nhận
 
-- [ ] Kiểm tra profile payments, service nội bộ payment-service, cổng 8086 và PAYMENT_SERVICE_URL phía Order. Kiểm tra xung đột trước khi chốt. Frontend đi qua Gateway tới Order, không cần mở Payment ra Internet.
+- [ ] Kiểm tra profile payments, service nội bộ payment-service, cổng 8088 và PAYMENT_SERVICE_URL phía Order. Kiểm tra xung đột trước khi chốt. Frontend đi qua Gateway tới Order, không cần mở Payment ra Internet.
 - [ ] Phối hợp cập nhật [Compose local](../../compose.local.yaml), [Compose dùng DB ngoài](../../compose.yaml) và [tài liệu biến môi trường](../environment.md). Local đã có PAYMENT_DB_PASSWORD cho bootstrap. Kiểm tra PAYMENT_DATABASE_URL, PAYMENT_DATABASE_USERNAME và PAYMENT_DATABASE_PASSWORD cho môi trường Neon theo quy ước nhóm.
 - [ ] Thống nhất kiểm tra readiness, kết nối service nội bộ và cách truyền bí mật theo môi trường cùng Vĩ. Đưa tên biến và placeholder vào file mẫu, giữ giá trị thật ngoài Git.
 - [ ] Chốt nơi ghi hướng dẫn khởi động, dữ liệu demo, kiểm tra lỗi và cách phân biệt cấu hình mock với dịch vụ thật. Không cần thay đổi RAG trong đợt này.

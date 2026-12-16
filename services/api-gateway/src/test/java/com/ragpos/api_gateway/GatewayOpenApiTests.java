@@ -31,13 +31,15 @@ class GatewayOpenApiTests {
     void swaggerConfigListsAllBackendServices() throws Exception {
         mockMvc.perform(get("/v3/api-docs/swagger-config"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.urls", hasSize(5)))
+                .andExpect(jsonPath("$.urls", hasSize(7)))
                 .andExpect(jsonPath("$.urls[*].url", containsInAnyOrder(
                         "/api-docs/authentication-service",
                         "/api-docs/inventory-service",
                         "/api-docs/order-service",
                         "/api-docs/rag-service",
-                        "/api-docs/report-service"
+                        "/api-docs/report-service",
+                        "/api-docs/product-service",
+                        "/api-docs/payment-service"
                 )));
     }
 

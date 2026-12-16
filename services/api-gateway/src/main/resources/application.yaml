@@ -49,6 +49,18 @@ spring.cloud.gateway.server.webmvc.routes:
       - Path=/api-docs/report-service
     filters:
       - SetPath=/v3/api-docs
+  - id: product-service-api-docs
+    uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+    predicates:
+      - Path=/api-docs/product-service
+    filters:
+      - SetPath=/v3/api-docs
+  - id: payment-service-api-docs
+    uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
+    predicates:
+      - Path=/api-docs/payment-service
+    filters:
+      - SetPath=/v3/api-docs
 springdoc:
   api-docs:
     enabled: ${SWAGGER_ENABLED:true}
@@ -68,3 +80,7 @@ springdoc:
         url: /api-docs/rag-service
       - name: Report Service
         url: /api-docs/report-service
+      - name: Product Service
+        url: /api-docs/product-service
+      - name: Payment Service
+        url: /api-docs/payment-service
