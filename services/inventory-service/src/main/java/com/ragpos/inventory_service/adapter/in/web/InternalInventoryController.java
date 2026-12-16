@@ -9,6 +9,7 @@ import com.ragpos.inventory_service.application.port.out.OperationLookupStore;
 import com.ragpos.inventory_service.application.port.out.OperationLookupStore.InternalOperationView;
 import com.ragpos.inventory_service.application.port.out.StockCountQueryStore;
 import com.ragpos.inventory_service.domain.model.InventoryException;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Internal Inventory API protected by InternalServiceAuthInterceptor (D3-04, D3-05, Plan 02 Task 3, Plan 04 Task 6).
  */
+@Hidden
 @RestController
 @RequestMapping("/internal/inventory")
 public class InternalInventoryController {

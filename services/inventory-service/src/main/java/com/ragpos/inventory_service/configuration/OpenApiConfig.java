@@ -22,7 +22,7 @@ public class OpenApiConfig {
     public static final String BEARER_AUTH_SCHEME = "bearerAuth";
 
     @Bean
-    public OpenAPI inventoryOpenAPI(@Value("${ragpos.openapi.server-url:/api/inventory}") String serverUrl) {
+    public OpenAPI inventoryOpenAPI(@Value("${ragpos.openapi.server-url:/}") String serverUrl) {
         return new OpenAPI()
                 .info(new Info()
                         .title("RagPOS Inventory Service API")
@@ -30,10 +30,7 @@ public class OpenApiConfig {
                         .description("""
                                 API quản lý tồn kho, nhập/xuất, kiểm kê, điều chỉnh tồn kho và giữ hàng.
                                 Hỗ trợ xác thực qua HttpOnly cookie `ragpos_access_token` hoặc header `Authorization: Bearer <JWT>`."""))
-                .servers(List.of(
-                        new Server().url(serverUrl).description("Via API Gateway"),
-                        new Server().url("/").description("Direct Service")
-                ))
+                .servers(List.of(new Server().url(serverUrl).description("Default Server")))
                 .components(new Components()
                         .addSecuritySchemes(COOKIE_AUTH_SCHEME, new SecurityScheme()
                                 .type(SecurityScheme.Type.APIKEY)
