@@ -5,6 +5,7 @@ import com.ragpos.product_service.application.command.ManageCategory;
 import com.ragpos.product_service.application.port.out.CategoryStore.CategoryRecord;
 import com.ragpos.product_service.domain.model.CategoryStatus;
 import com.ragpos.product_service.domain.model.ProductException;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Categories", description = "Quản lý danh mục sản phẩm")
 @RestController
 @RequestMapping("/api/categories")
 public class CategoryController {

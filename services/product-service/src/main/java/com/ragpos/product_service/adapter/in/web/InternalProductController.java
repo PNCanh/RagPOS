@@ -4,6 +4,7 @@ import com.ragpos.product_service.application.port.out.ProductStore.CatalogPage;
 import com.ragpos.product_service.application.port.out.ProductStore.ProductSnapshot;
 import com.ragpos.product_service.application.query.QueryProducts;
 import com.ragpos.product_service.domain.model.ProductException;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Internal read-only Product API protected by InternalServiceAuthInterceptor.
  * Must NEVER be exposed publicly via api-gateway.
  */
+@Hidden
 @RestController
 @RequestMapping("/internal/products")
 public class InternalProductController {
