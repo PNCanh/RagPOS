@@ -1,0 +1,6 @@
+# Test-only defaults (loaded when no profile is active, including contexts started inside a test).
+ragpos:
+  security:
+    jwt-secret: order-test-jwt-secret-0123456789abcdef
+    session-check: local
+    internal-secret: order-test-internal-secret
