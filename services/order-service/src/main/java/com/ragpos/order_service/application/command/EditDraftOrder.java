@@ -2,6 +2,7 @@ package com.ragpos.order_service.application.command;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -79,6 +80,11 @@ public class EditDraftOrder {
 
     public interface ProductCatalog {
         Optional<Product> findActive(UUID tenantId, UUID productId);
+        List<ProductMatch> lookup(UUID tenantId, String query, String barcode, int limit);
+    }
+
+    public record ProductMatch(UUID productId, String sku, String barcode, String productName, String unitCode,
+                               int quantityScale, BigDecimal sellingPrice, String currency) {
     }
 
     public record Product(String sku, String name, String unit, int quantityScale, BigDecimal price, String currency) {
