@@ -15,6 +15,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
 	@Override
 	public void addInterceptors(InterceptorRegistry registry) {
-		registry.addInterceptor(internalServiceAuthInterceptor).addPathPatterns("/internal/**");
+		// Reservations are guarded by the ragpos-common shared-secret filter (design 06 §6), not the credential map.
+		registry.addInterceptor(internalServiceAuthInterceptor).addPathPatterns("/internal/**")
+				.excludePathPatterns("/internal/inventory/reservations/**");
 	}
 }
