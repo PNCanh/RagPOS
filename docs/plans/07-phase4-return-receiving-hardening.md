@@ -79,11 +79,11 @@
 
 ---
 
-### Task 1: Migration `005_return_receiving_incidents.sql`, `SalesReturnClient` & Outbox Publishers (`F03`, `F10`, `F12`)
+### Task 1: Migration `006_return_receiving_incidents.sql`, `SalesReturnClient` & Outbox Publishers (`F03`, `F10`, `F12`)
 
 **Files:**
-- Create: `infra/postgres/migrations/inventory_db/005_return_receiving_incidents.sql`
-- Create: `infra/postgres/checks/verify_inventory_005.psql`
+- Create: `infra/postgres/migrations/inventory_db/006_return_receiving_incidents.sql`
+- Create: `infra/postgres/checks/verify_inventory_006.psql`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/domain/model/DamageReasonCode.java`, `ReturnDiscrepancyType.java`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/application/port/out/SalesReturnClient.java`
 - Create: `services/inventory-service/src/main/java/com/ragpos/inventory_service/adapter/out/client/HttpSalesReturnClient.java`, `ReturnReceiptOutboxPublisher.java`, `ReturnDiscrepancyOutboxPublisher.java`
@@ -94,7 +94,7 @@
   - `SalesReturnClient.findReturnDetail(UUID tenantId, UUID returnId)` -> `Optional<SalesReturnDetail>`.
   - `ReturnReceiptOutboxPublisher` (`eventType = "RETURN_RECEIPT_CONFIRMED"`) và `ReturnDiscrepancyOutboxPublisher` (`eventType = "RETURN_DISCREPANCY_REPORTED"`) triển khai `OutboxEventPublisher` từ Plan 02 Task 8.
 
-- [ ] **Step 1: Viết `005_return_receiving_incidents.sql` và `verify_inventory_005.psql`**
+- [ ] **Step 1: Viết `006_return_receiving_incidents.sql` và `verify_inventory_006.psql`**
   - **Thứ tự DDL tương thích dữ liệu lịch sử (`V2-09` — bảo toàn `condition_note` và không suy diễn nguyên nhân hỏng cũ):**
     1. Mở rộng `return_receipts` (nullable an toàn với dữ liệu cũ): `receipt_code VARCHAR(40)` (`UNIQUE(tenant_id, receipt_code)`), `operation_id UUID` (`FK(tenant_id, operation_id) -> operation_requests`).
     2. Mở rộng `return_receipt_items`: thêm 2 cột nullable `damage_reason_code VARCHAR(40)` và `damage_reason_detail TEXT`, **giữ nguyên hoàn toàn** cột `condition_note` và mọi bản ghi lịch sử có `damaged_quantity > 0` mà không bịa nguyên nhân hư hỏng.
@@ -104,11 +104,11 @@
     4. Tạo `return_discrepancy_incidents(incident_id UUID PK DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL, receipt_id UUID NOT NULL, receipt_item_id UUID, return_id UUID NOT NULL, order_id UUID NOT NULL, product_id UUID NOT NULL, discrepancy_type VARCHAR(30) NOT NULL CHECK IN ('WRONG_QUANTITY','WRONG_CLASSIFICATION','OTHER'), description TEXT NOT NULL, linked_count_id UUID, reported_by UUID NOT NULL, reported_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(tenant_id, incident_id), FOREIGN KEY (tenant_id, receipt_id) REFERENCES return_receipts(tenant_id, receipt_id), FOREIGN KEY (tenant_id, product_id, linked_count_id) REFERENCES stock_counts(tenant_id, product_id, count_id))`.
     5. Bổ sung FK từ `stock_count_sessions(tenant_id, source_incident_id)` và `stock_counts(tenant_id, source_incident_id)` sang `return_discrepancy_incidents(tenant_id, incident_id)` (an toàn vì cột mới đều `NULL`).
     6. Trigger `BEFORE UPDATE OR DELETE ON return_receipts` (khi `OLD.status = 'CONFIRMED'`) và `return_receipt_items` từ chối sửa/xóa (`G4`, `T14`).
-  - `verify_inventory_005.psql` (`V2-04`, `V2-09`, `V3-07`): chạy **ngay sau khi áp dụng `005_return_receiving_incidents.sql` trên schema `004` (16 bảng)**, kiểm tra chính xác **17 bảng `public`** theo tên (16 bảng sau migration `004` + `return_discrepancy_incidents`), constraint `return_receipt_items_damage_reason_chk` (`NOT VALID`), FK 2 chiều `source_incident_id`/`linked_count_id`, trigger bất biến và bản ghi `005_return_receiving_incidents` trong `ragpos_meta.schema_migrations`.
+  - `verify_inventory_006.psql` (`V2-04`, `V2-09`, `V3-07`): chạy **ngay sau khi áp dụng `006_return_receiving_incidents.sql` trên schema `005` (16 bảng)**, kiểm tra chính xác **17 bảng `public`** theo tên (16 bảng sau migration `005` + `return_discrepancy_incidents`), constraint `return_receipt_items_damage_reason_chk` (`NOT VALID`), FK 2 chiều `source_incident_id`/`linked_count_id`, trigger bất biến và bản ghi `006_return_receiving_incidents` trong `ragpos_meta.schema_migrations`.
 
 - [ ] **Step 2: Implement enums, `SalesReturnClient`, `HttpSalesReturnClient`, `ReturnReceiptOutboxPublisher`, `ReturnDiscrepancyOutboxPublisher`**
 
-- [ ] **Step 3: Commit** (`feat(inventory): add migration 005, SalesReturnClient, and return outbox publishers`)
+- [ ] **Step 3: Commit** (`feat(inventory): add migration 006, SalesReturnClient, and return outbox publishers`)
 
 ---
 
@@ -198,7 +198,7 @@ Expected: FAIL.
 
 Run: `bash ./mvnw -B verify` (từ `services/inventory-service`)
 Expected: `BUILD SUCCESS`.
-Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_005.psql`.
+Khi có PostgreSQL local: chạy thêm với `INVENTORY_TEST_JDBC_URL` và `verify_inventory_006.psql`.
 
 - [ ] **Step 5: Commit** (`feat(inventory): implement T14 incident linkage, 100%-damaged receipt history, and Postgres tests`)
 
