@@ -16,6 +16,7 @@ import com.ragpos.product_service.application.query.QueryProducts;
 import com.ragpos.product_service.domain.model.ProductException;
 import com.ragpos.product_service.domain.model.ProductOperationType;
 import com.ragpos.product_service.domain.model.ProductStatus;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
+@Tag(name = "Products", description = "Quản lý sản phẩm, SKU và khởi tạo tồn kho ban đầu")
 @RestController
 @RequestMapping("/api/products")
 public class ProductController {

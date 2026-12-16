@@ -12,6 +12,8 @@ import com.ragpos.authentication_service.application.port.in.SystemAdminUseCase.
 import com.ragpos.authentication_service.application.port.in.SystemAdminUseCase.UpdateTenantCommand;
 import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.TenantStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +34,10 @@ import java.util.UUID;
 /**
  * Exposes SYSTEM_ADMIN tenant governance, security policy, and audit log endpoints.
  */
+@Tag(
+        name = "System Administration",
+        description = "Quản trị hộ kinh doanh, chính sách bảo mật toàn hệ thống và nhật ký kiểm toán"
+)
 @RestController
 @RequestMapping("/api/auth/admin")
 public class SystemAdminController {
@@ -47,6 +53,7 @@ public class SystemAdminController {
         this.authCookieService = authCookieService;
     }
 
+    @Operation(summary = "Liệt kê và tìm kiếm toàn bộ hộ kinh doanh (SYSTEM_ADMIN)")
     @GetMapping("/tenants")
     public ResponseEntity<List<TenantSummaryResponse>> listTenants(
             @RequestParam(required = false) TenantStatus status,
@@ -61,6 +68,7 @@ public class SystemAdminController {
         return ResponseEntity.ok(tenants);
     }
 
+    @Operation(summary = "Cập nhật thông tin hoặc thời hạn gói dịch vụ hộ kinh doanh (SYSTEM_ADMIN)")
     @PatchMapping("/tenants/{tenantId}")
     public ResponseEntity<TenantSummaryResponse> updateTenant(
             @PathVariable UUID tenantId,
@@ -84,6 +92,7 @@ public class SystemAdminController {
         return ResponseEntity.ok(updated);
     }
 
+    @Operation(summary = "Phê duyệt kích hoạt hộ kinh doanh đang chờ duyệt (SYSTEM_ADMIN)")
     @PostMapping("/tenants/{tenantId}/approve")
     public ResponseEntity<TenantSummaryResponse> approveTenant(
             @PathVariable UUID tenantId,
@@ -98,6 +107,7 @@ public class SystemAdminController {
         )));
     }
 
+    @Operation(summary = "Khóa hộ kinh doanh và thu hồi toàn bộ phiên người dùng thuộc hộ (SYSTEM_ADMIN)")
     @PostMapping("/tenants/{tenantId}/lock")
     public ResponseEntity<TenantSummaryResponse> lockTenant(
             @PathVariable UUID tenantId,
@@ -107,6 +117,7 @@ public class SystemAdminController {
         return ResponseEntity.ok(TenantSummaryResponse.from(systemAdminUseCase.lockTenant(rawAccessToken, tenantId)));
     }
 
+    @Operation(summary = "Mở khóa hộ kinh doanh và tùy chọn gia hạn thời gian dịch vụ (SYSTEM_ADMIN)")
     @PostMapping("/tenants/{tenantId}/unlock")
     public ResponseEntity<TenantSummaryResponse> unlockTenant(
             @PathVariable UUID tenantId,
@@ -121,6 +132,7 @@ public class SystemAdminController {
         )));
     }
 
+    @Operation(summary = "Lấy cấu hình 10 chính sách bảo mật toàn hệ thống (SYSTEM_ADMIN)")
     @GetMapping("/security-policies")
     public ResponseEntity<SecurityPoliciesResponse> getSecurityPolicies(HttpServletRequest request) {
         String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
@@ -129,6 +141,7 @@ public class SystemAdminController {
         ));
     }
 
+    @Operation(summary = "Cập nhật các chính sách bảo mật toàn hệ thống (SYSTEM_ADMIN)")
     @PutMapping("/security-policies")
     public ResponseEntity<SecurityPoliciesResponse> updateSecurityPolicies(
             @Valid @RequestBody UpdateSecurityPoliciesRequest body,
@@ -140,6 +153,7 @@ public class SystemAdminController {
         ));
     }
 
+    @Operation(summary = "Tra cứu phân trang nhật ký kiểm toán bảo mật auth_audit_logs (SYSTEM_ADMIN)")
     @GetMapping("/audit-logs")
     public ResponseEntity<AuditLogPageResponse> queryAuditLogs(
             @RequestParam(required = false) UUID tenantId,
