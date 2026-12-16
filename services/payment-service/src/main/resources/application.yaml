@@ -25,12 +25,17 @@ ragpos:
     jwt-issuer: ${JWT_ISSUER:ragpos-auth}
     internal-secret: ${INTERNAL_AUTH_SECRET:}
     auth-base-url: ${AUTH_SERVICE_URL:http://authentication-service:8081}
-    include-paths: /api/payments/**,/internal/qr-payments/**
+    include-paths: /api/payments/**,/internal/qr-payments/**,/internal/refunds/**
     public-paths: /actuator/**,/error,/api/payments/webhooks/**,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html
   clients:
     order-url: ${ORDER_SERVICE_URL:}
     # Empty keeps the old behaviour: no guarantee client, cash answers UNAVAILABLE.
     inventory-url: ${INVENTORY_SERVICE_URL:}
+  outbox:
+    # Relay of RefundSucceeded to report-service. Rows are always written; delivery needs enabled + target-url.
+    enabled: ${RAGPOS_OUTBOX_ENABLED:false}
+    target-url: ${REPORT_EVENTS_URL:}
+    source-service: payment-service
   payment:
     # Mock VietQR "customer paid/failed" endpoints exist only when true.
     mock-enabled: ${PAYMENT_MOCK_ENABLED:false}
