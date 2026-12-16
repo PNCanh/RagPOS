@@ -76,7 +76,12 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_PORT: 8080
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       INVENTORY_SERVICE_URL: http://inventory-service:8082
+      ORDER_SERVICE_URL: http://order-service:8083
+      RAG_SERVICE_URL: http://rag-service:8084
+      REPORT_SERVICE_URL: http://report-service:8085
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
     healthcheck:
@@ -96,6 +101,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ragpos_auth_app
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env.local-db}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local-db}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${AUTH_PORT:-8081}:8081"
     depends_on:
@@ -118,6 +124,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ragpos_inventory_app
       SPRING_DATASOURCE_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local-db}
       SPRING_FLYWAY_ENABLED: "false"
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${INVENTORY_PORT:-8082}:8082"
     depends_on:
@@ -142,6 +149,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${ORDER_PORT:-8083}:8083"
     depends_on:
@@ -188,6 +196,7 @@ services:
       SPRING_NEO4J_AUTHENTICATION_USERNAME: neo4j
       SPRING_NEO4J_AUTHENTICATION_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env.local-db}
       SPRING_NEO4J_DATABASE: neo4j
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${RAG_PORT:-8084}:8084"
     depends_on:
@@ -211,6 +220,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reporting_db
       SPRING_DATASOURCE_USERNAME: ragpos_report_app
       SPRING_DATASOURCE_PASSWORD: ${REPORT_DB_PASSWORD:?Set REPORT_DB_PASSWORD in .env.local-db}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${REPORT_PORT:-8085}:8085"
     depends_on:
