@@ -25,3 +25,6 @@ springdoc:
   swagger-ui:
     enabled: ${SWAGGER_ENABLED:true}
   paths-to-exclude: /internal/**
+ragpos:
+  internal:
+    secret: ${INTERNAL_AUTH_SECRET:}
