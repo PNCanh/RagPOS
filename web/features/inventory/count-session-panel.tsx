@@ -113,6 +113,8 @@ export function CountSessionPanel({
   const [sessionLoadError, setSessionLoadError] = useState("");
   const [sessionEndedNotice, setSessionEndedNotice] = useState("");
   const [serverExpiredLocked, setServerExpiredLocked] = useState(false);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [expirySyncFailed, setExpirySyncFailed] = useState(false);
   const [completedResult, setCompletedResult] = useState<CountSubmissionResult | null>(null);
 
   // Product picker state when no active session
@@ -128,6 +130,11 @@ export function CountSessionPanel({
   const [actualInput, setActualInput] = useState("");
   const [inputError, setInputError] = useState("");
   const [preview, setPreview] = useState<CountPreviewResult | null>(null);
+  const [previewBound, setPreviewBound] = useState<{
+    sessionId: string;
+    productId: string;
+    actualQuantity: number;
+  } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [reasonCode, setReasonCode] = useState<DiscrepancyReasonCode | "">("");
@@ -141,10 +148,15 @@ export function CountSessionPanel({
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
 
-  // Monotonic sequence & abort controller to guard stale out-of-order preview responses
+  // Monotonic sequence & abort controller to guard stale out-of-order preview/metadata responses (D11-01)
   const previewSeqRef = useRef(0);
   const previewAbortRef = useRef<AbortController | null>(null);
+  const metaSeqRef = useRef(0);
+  const currentSessionRef = useRef<{ sessionId: string; productId: string } | null>(null);
+  const clockOffsetRef = useRef(0);
+  const syncCooldownUntilRef = useRef(0);
   const expirySyncKeyRef = useRef<string | null>(null);
+  const lastActiveTickRef = useRef(0);
   const onSessionChangedRef = useRef(onSessionChanged);
   const pickedProductRef = useRef(pickedProduct ?? initialProduct);
   const recountTargetRef = useRef(recountTarget);
@@ -173,12 +185,37 @@ export function CountSessionPanel({
     session?.sessionId ??
     extractRecoveredSessionId(activeRecoveries, "SUBMIT_COUNT", "submit-");
 
-  const resolveSessionProduct = useCallback(async (pid: string) => {
+  const resetCountInputs = useCallback(() => {
+    previewSeqRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    setActualInput("");
+    setInputError("");
+    setPreview(null);
+    setPreviewBound(null);
+    setPreviewLoading(false);
+    setPreviewError("");
+    setReasonCode("");
+    setNote("");
+    setReasonError("");
+    setActionError("");
+    setServerExpiredLocked(false);
+    setExpirySyncFailed(false);
+    setCancelOpen(false);
+    setCancelReason("");
+    setCancelError("");
+    expirySyncKeyRef.current = null;
+  }, []);
+
+  const resolveSessionProduct = useCallback(async (pid: string, expectedSessionId: string) => {
+    const seq = ++metaSeqRef.current;
     const picked = pickedProductRef.current;
     if (picked?.productId === pid && picked.unitCode && typeof picked.quantityScale === "number") {
-      setSessionProduct(picked);
-      setProductMetaStatus("ready");
-      setProductMetaError("");
+      if (seq === metaSeqRef.current && currentSessionRef.current?.sessionId === expectedSessionId) {
+        setSessionProduct(picked);
+        setProductMetaStatus("ready");
+        setProductMetaError("");
+      }
       return;
     }
     const rec = recountTargetRef.current;
@@ -189,21 +226,27 @@ export function CountSessionPanel({
       rec.unitCode &&
       typeof rec.quantityScale === "number"
     ) {
-      setSessionProduct({
-        productId: rec.productId,
-        sku: rec.sku,
-        productName: rec.productName,
-        unitCode: rec.unitCode,
-        quantityScale: rec.quantityScale,
-      });
-      setProductMetaStatus("ready");
-      setProductMetaError("");
+      if (seq === metaSeqRef.current && currentSessionRef.current?.sessionId === expectedSessionId) {
+        setSessionProduct({
+          productId: rec.productId,
+          sku: rec.sku,
+          productName: rec.productName,
+          unitCode: rec.unitCode,
+          quantityScale: rec.quantityScale,
+        });
+        setProductMetaStatus("ready");
+        setProductMetaError("");
+      }
       return;
     }
+    setSessionProduct(null);
     setProductMetaStatus("loading");
     setProductMetaError("");
     try {
       const detail = await getProductDetail(pid);
+      if (seq !== metaSeqRef.current || currentSessionRef.current?.sessionId !== expectedSessionId) {
+        return;
+      }
       setSessionProduct({
         productId: detail.product.productId,
         sku: detail.product.sku,
@@ -214,6 +257,9 @@ export function CountSessionPanel({
       setProductMetaStatus("ready");
       setProductMetaError("");
     } catch {
+      if (seq !== metaSeqRef.current || currentSessionRef.current?.sessionId !== expectedSessionId) {
+        return;
+      }
       setSessionProduct(null);
       setProductMetaStatus("error");
       setProductMetaError(
@@ -222,75 +268,116 @@ export function CountSessionPanel({
     }
   }, []);
 
-  const loadActiveSession = useCallback(async (fromExpiryBoundary = false) => {
-    if (!canCount) {
-      setSession(null);
-      onSessionChangedRef.current(null);
-      setLoadingSession(false);
-      return;
-    }
-    if (!fromExpiryBoundary) {
-      setLoadingSession(true);
-    }
-    try {
-      const res = await getActiveCountSession();
+  const applyServerActiveSession = useCallback(
+    async (
+      nextSession: CountSessionView | null,
+      serverNowIso?: string | null,
+      options?: { fromExpiryBoundary?: boolean; justEndedLocally?: boolean },
+    ) => {
+      if (serverNowIso) {
+        const parsedServer = Date.parse(serverNowIso);
+        if (Number.isFinite(parsedServer)) {
+          const offset = parsedServer - Date.now();
+          clockOffsetRef.current = offset;
+          setClockOffsetMs(offset);
+          setNowMs(Date.now());
+        }
+      }
+      const prevSessionId = currentSessionRef.current?.sessionId ?? null;
+      const nextSessionId = nextSession?.sessionId ?? null;
+      const sessionChanged = prevSessionId !== nextSessionId;
+
+      currentSessionRef.current = nextSession
+        ? { sessionId: nextSession.sessionId, productId: nextSession.productId }
+        : null;
+
+      if (sessionChanged) {
+        metaSeqRef.current += 1;
+        resetCountInputs();
+      } else if (nextSession && nextSession.status === "OPEN" && !options?.fromExpiryBoundary) {
+        // Explicit sync/load (not expiry boundary): unlock local expiry lock only when server remaining > 0
+        setExpirySyncFailed(false);
+        const effNow = Date.now() + clockOffsetRef.current;
+        if (getRemainingSeconds(nextSession.expiresAt, effNow) > 0) {
+          setServerExpiredLocked(false);
+          expirySyncKeyRef.current = null;
+        }
+      }
+
       setSessionLoadError("");
-      setSession(res.activeSession);
-      onSessionChangedRef.current(res.activeSession);
-      if (res.activeSession) {
+      setSession(nextSession);
+      onSessionChangedRef.current(nextSession);
+
+      if (nextSession) {
         setSessionEndedNotice("");
-        await resolveSessionProduct(res.activeSession.productId);
+        if (sessionChanged || !sessionProduct || sessionProduct.productId !== nextSession.productId) {
+          void resolveSessionProduct(nextSession.productId, nextSession.sessionId);
+        }
       } else {
+        metaSeqRef.current += 1;
         setSessionProduct(null);
         setProductMetaStatus("idle");
-        if (fromExpiryBoundary) {
+        setProductMetaError("");
+        if (options?.fromExpiryBoundary && !options?.justEndedLocally) {
           setSessionEndedNotice(
             "Phiên kiểm kê đã hết hạn hoặc đã đóng trên máy chủ. Bạn có thể mở phiên kiểm kê mới.",
           );
         }
       }
-    } catch (err) {
-      setSessionLoadError(
-        err instanceof ApiError
-          ? mapStockCountErrorMessage(err.code, err.message)
-          : "Không tải được phiên kiểm kê hiện tại.",
-      );
-    } finally {
-      setLoadingSession(false);
-    }
-  }, [canCount, resolveSessionProduct]);
+    },
+    [resetCountInputs, resolveSessionProduct, sessionProduct],
+  );
+
+  const loadActiveSession = useCallback(
+    async (fromExpiryBoundary = false) => {
+      if (!canCount) {
+        currentSessionRef.current = null;
+        setSession(null);
+        onSessionChangedRef.current(null);
+        setLoadingSession(false);
+        return;
+      }
+      if (!fromExpiryBoundary) {
+        setLoadingSession(true);
+      }
+      try {
+        const res = await getActiveCountSession();
+        setExpirySyncFailed(false);
+        syncCooldownUntilRef.current = Date.now() + 1500;
+        await applyServerActiveSession(res.activeSession, res.serverNow ?? null, {
+          fromExpiryBoundary,
+        });
+      } catch (err) {
+        if (fromExpiryBoundary) {
+          setExpirySyncFailed(true);
+          syncCooldownUntilRef.current = Date.now() + 5000;
+        } else {
+          setSessionLoadError(
+            err instanceof ApiError
+              ? mapStockCountErrorMessage(err.code, err.message)
+              : "Không tải được phiên kiểm kê hiện tại.",
+          );
+        }
+      } finally {
+        setLoadingSession(false);
+      }
+    },
+    [applyServerActiveSession, canCount],
+  );
 
   useEffect(() => {
-    if (!canCount) return;
-    let active = true;
-    getActiveCountSession()
-      .then(async (res) => {
-        if (!active) return;
-        setSessionLoadError("");
-        setSession(res.activeSession);
-        onSessionChangedRef.current(res.activeSession);
-        if (res.activeSession) {
-          await resolveSessionProduct(res.activeSession.productId);
-        } else {
-          setSessionProduct(null);
-          setProductMetaStatus("idle");
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        setSessionLoadError(
-          err instanceof ApiError
-            ? mapStockCountErrorMessage(err.code, err.message)
-            : "Không tải được phiên kiểm kê hiện tại.",
-        );
-      })
-      .finally(() => {
-        if (active) setLoadingSession(false);
-      });
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadActiveSession(false);
+      }
+    });
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [canCount, resolveSessionProduct]);
+    // Intentionally load only on mount or permission change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canCount]);
 
   // Search products when no active session
   useEffect(() => {
@@ -314,24 +401,34 @@ export function CountSessionPanel({
     };
   }, [canCount, session, recountTarget, completedResult, productQuery]);
 
-  // Wall-clock 1s ticker & visibility sync while session is OPEN (D10-05)
+  // Wall-clock 1s ticker & focus/visibility sync while session is OPEN (D11-02)
   useEffect(() => {
     if (!session || session.status !== "OPEN") return;
+    if (lastActiveTickRef.current === 0) {
+      lastActiveTickRef.current = Date.now();
+    }
     const tickAndSync = () => {
       const now = Date.now();
+      const sleptMs = lastActiveTickRef.current > 0 ? now - lastActiveTickRef.current : 0;
+      lastActiveTickRef.current = now;
       setNowMs(now);
-      if (getRemainingSeconds(session.expiresAt, now) === 0) {
-        const boundaryKey = `${session.sessionId}|${session.expiresAt}`;
-        if (expirySyncKeyRef.current !== boundaryKey) {
+      const effectiveNow = now + clockOffsetRef.current;
+      const boundaryKey = `${session.sessionId}|${session.expiresAt}`;
+      if (getRemainingSeconds(session.expiresAt, effectiveNow) === 0) {
+        if (expirySyncKeyRef.current !== boundaryKey && now >= syncCooldownUntilRef.current) {
           expirySyncKeyRef.current = boundaryKey;
+          syncCooldownUntilRef.current = now + 2000;
           void loadActiveSession(true);
         }
+      } else if (sleptMs > 10_000 && now >= syncCooldownUntilRef.current) {
+        syncCooldownUntilRef.current = now + 2000;
+        void loadActiveSession(true);
       }
     };
     const id = setInterval(tickAndSync, 1000);
     const onFocusOrVisible = () => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
-        setNowMs(Date.now());
+        tickAndSync();
       }
     };
     window.addEventListener("focus", onFocusOrVisible);
@@ -343,20 +440,6 @@ export function CountSessionPanel({
     };
   }, [session, loadActiveSession]);
 
-  const resetCountInputs = useCallback(() => {
-    previewSeqRef.current += 1;
-    previewAbortRef.current?.abort();
-    setActualInput("");
-    setInputError("");
-    setPreview(null);
-    setPreviewLoading(false);
-    setPreviewError("");
-    setReasonCode("");
-    setNote("");
-    setReasonError("");
-    setActionError("");
-  }, []);
-
   const openSub = useOperationSubmission<CountSessionView>({
     tenantId,
     userId,
@@ -366,9 +449,7 @@ export function CountSessionPanel({
     lookupFn: lookupInventoryOperation,
     onSuccess: async (opened) => {
       setCompletedResult(null);
-      resetCountInputs();
-      setSession(opened);
-      onSessionChanged(opened);
+      await applyServerActiveSession(opened, null);
       onClearRecountTarget?.();
       if (opened.resumedExisting) {
         onNotify("Đã khôi phục phiên kiểm kê đang mở cho sản phẩm này.");
@@ -393,14 +474,26 @@ export function CountSessionPanel({
     isAuthorized: canCount,
     lookupFn: lookupInventoryOperation,
     onSuccess: async (extended) => {
+      currentSessionRef.current = {
+        sessionId: extended.sessionId,
+        productId: extended.productId,
+      };
       setSession(extended);
       onSessionChanged(extended);
       setActionError("");
+      setServerExpiredLocked(false);
+      expirySyncKeyRef.current = null;
       onNotify(`Đã gia hạn phiên kiểm kê (${extended.extensionCount}/${extended.maxExtensions}).`);
     },
     onLookupSucceeded: async () => {
       onNotify("Lệnh gia hạn trước đó đã được xác nhận thành công.");
       await loadActiveSession();
+    },
+    onRejected: async (err) => {
+      if (isSessionExpiredErrorCode(err.code)) {
+        setServerExpiredLocked(true);
+        await loadActiveSession(true);
+      }
     },
   });
 
@@ -412,22 +505,21 @@ export function CountSessionPanel({
     isAuthorized: canCount,
     lookupFn: lookupInventoryOperation,
     onSuccess: async () => {
-      setCancelOpen(false);
-      setCancelReason("");
-      setCancelError("");
-      resetCountInputs();
-      setSession(null);
-      onSessionChanged(null);
+      await applyServerActiveSession(null, null, { justEndedLocally: true });
       onNotify("Đã hủy phiên kiểm kê.");
       await loadActiveSession();
     },
     onLookupSucceeded: async () => {
-      setCancelOpen(false);
-      resetCountInputs();
-      setSession(null);
-      onSessionChanged(null);
+      await applyServerActiveSession(null, null, { justEndedLocally: true });
       onNotify("Lệnh hủy phiên kiểm kê trước đó đã hoàn tất.");
       await loadActiveSession();
+    },
+    onRejected: async (err) => {
+      if (isSessionExpiredErrorCode(err.code)) {
+        setCancelOpen(false);
+        setServerExpiredLocked(true);
+        await loadActiveSession(true);
+      }
     },
   });
 
@@ -440,9 +532,7 @@ export function CountSessionPanel({
     lookupFn: lookupInventoryOperation,
     onSuccess: async (result) => {
       setCompletedResult(result);
-      setSession(null);
-      onSessionChanged(null);
-      resetCountInputs();
+      await applyServerActiveSession(null, null, { justEndedLocally: true });
       onNotify(
         result.deltaQuantity === 0
           ? "Kiểm kê khớp tồn sổ sách — hoàn thành phiên."
@@ -453,11 +543,15 @@ export function CountSessionPanel({
       await loadActiveSession();
     },
     onLookupSucceeded: async () => {
-      setSession(null);
-      onSessionChanged(null);
-      resetCountInputs();
+      await applyServerActiveSession(null, null, { justEndedLocally: true });
       onNotify("Kết quả kiểm kê trước đó đã được ghi nhận trên máy chủ.");
       await loadActiveSession();
+    },
+    onRejected: async (err) => {
+      if (isSessionExpiredErrorCode(err.code)) {
+        setServerExpiredLocked(true);
+        await loadActiveSession(true);
+      }
     },
   });
 
@@ -469,14 +563,15 @@ export function CountSessionPanel({
     );
   }
 
-  const remainingSeconds = session ? getRemainingSeconds(session.expiresAt, nowMs) : 0;
+  const effectiveNowMs = nowMs + clockOffsetMs;
+  const remainingSeconds = session ? getRemainingSeconds(session.expiresAt, effectiveNowMs) : 0;
   const clientExpired = Boolean(session && session.status === "OPEN" && remainingSeconds === 0);
   const anyExpiredError =
     serverExpiredLocked ||
     isSessionExpiredErrorCode(submitSub.state.errorCode) ||
     isSessionExpiredErrorCode(extendSub.state.errorCode) ||
     isSessionExpiredErrorCode(cancelSub.state.errorCode);
-  const sessionFormDisabled = clientExpired || anyExpiredError;
+  const sessionFormDisabled = clientExpired || anyExpiredError || expirySyncFailed;
   const metaReady = productMetaStatus === "ready" && sessionProduct !== null;
   const anyOperationLocked =
     openSub.isLocked || extendSub.isLocked || cancelSub.isLocked || submitSub.isLocked;
@@ -496,6 +591,7 @@ export function CountSessionPanel({
     previewAbortRef.current = null;
     setPreviewLoading(false);
     setPreview(null);
+    setPreviewBound(null);
     if (submitSub.canEdit) {
       submitSub.markEdited();
     }
@@ -549,24 +645,38 @@ export function CountSessionPanel({
     setPreviewError("");
     setActionError("");
 
+    const targetSessionId = session.sessionId;
+    const targetProductId = session.productId;
     const seq = ++previewSeqRef.current;
     previewAbortRef.current?.abort();
     const controller = new AbortController();
     previewAbortRef.current = controller;
     setPreviewLoading(true);
     try {
-      const result = await previewCountSession(session.sessionId, parsed.value, controller.signal);
-      if (seq !== previewSeqRef.current) {
+      const result = await previewCountSession(targetSessionId, parsed.value, controller.signal);
+      if (
+        seq !== previewSeqRef.current ||
+        currentSessionRef.current?.sessionId !== targetSessionId ||
+        currentSessionRef.current?.productId !== targetProductId
+      ) {
         return;
       }
       setPreview(result);
+      setPreviewBound({
+        sessionId: targetSessionId,
+        productId: targetProductId,
+        actualQuantity: parsed.value,
+      });
       if (!result.reasonRequired) {
         setReasonCode("");
         setNote("");
         setReasonError("");
       }
     } catch (err) {
-      if (seq !== previewSeqRef.current) {
+      if (
+        seq !== previewSeqRef.current ||
+        currentSessionRef.current?.sessionId !== targetSessionId
+      ) {
         return;
       }
       if (err instanceof ApiError && err.code === "REQUEST_TIMEOUT") {
@@ -581,6 +691,7 @@ export function CountSessionPanel({
         setPreviewError("Không thể xem trước chênh lệch.");
       }
       setPreview(null);
+      setPreviewBound(null);
     } finally {
       if (seq === previewSeqRef.current) {
         setPreviewLoading(false);
@@ -607,7 +718,7 @@ export function CountSessionPanel({
     await extendSub.submit(
       payload,
       `Gia hạn phiên kiểm kê (${sessionProduct?.sku ?? session.productId})`,
-      (key) => extendCountSession(session.sessionId, key),
+      (key) => extendCountSession(session.sessionId, key, payload.step),
       stepKey,
     );
   }
@@ -645,8 +756,17 @@ export function CountSessionPanel({
       setInputError(parsed.error);
       return;
     }
-    if (!preview) {
-      setPreviewError("Vui lòng bấm 'Xem trước chênh lệch' trước khi gửi kết quả kiểm kê.");
+    const previewValidForCurrentSession =
+      preview !== null &&
+      previewBound !== null &&
+      previewBound.sessionId === session.sessionId &&
+      previewBound.productId === session.productId &&
+      Math.round(previewBound.actualQuantity * 1000) === Math.round(parsed.value * 1000) &&
+      Math.round(preview.actualQuantity * 1000) === Math.round(parsed.value * 1000);
+    if (!previewValidForCurrentSession || !preview) {
+      setPreview(null);
+      setPreviewBound(null);
+      setPreviewError("Vui lòng bấm 'Xem trước chênh lệch' cho phiên và số lượng hiện tại trước khi gửi.");
       return;
     }
     const reasonValidation = validateCountReason(
@@ -664,6 +784,7 @@ export function CountSessionPanel({
     setReasonError("");
     setActionError("");
 
+    const expectedProductId = session.productId;
     const payload = {
       sessionId: session.sessionId,
       actualQuantity: parsed.value,
@@ -683,6 +804,7 @@ export function CountSessionPanel({
             note: payload.note,
           },
           key,
+          { expectedProductId },
         ),
     );
   }
@@ -785,8 +907,8 @@ export function CountSessionPanel({
           onCheckStatus={() => void extendSub.checkStatus()}
           onRetryUnchanged={() =>
             void extendSub.retryUncertain((key, p) => {
-              const rec = p as { sessionId: string };
-              return extendCountSession(rec.sessionId, key);
+              const rec = p as { sessionId: string; step?: number };
+              return extendCountSession(rec.sessionId, key, rec.step);
             })
           }
           onRetryRefresh={() => void loadActiveSession()}
@@ -835,6 +957,7 @@ export function CountSessionPanel({
                   note: rec.note,
                 },
                 key,
+                session?.sessionId === rec.sessionId ? { expectedProductId: session.productId } : undefined,
               );
             })
           }
@@ -1087,6 +1210,13 @@ export function CountSessionPanel({
                   ? "Phiên đã hết hạn / đã đóng"
                   : `Còn ${formatRemainingDuration(remainingSeconds)}`}
               </Badge>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void loadActiveSession(false)}
+              >
+                Đồng bộ phiên
+              </Button>
               {canExtendSession(session) && (
                 <Button
                   type="button"
@@ -1121,7 +1251,7 @@ export function CountSessionPanel({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => void resolveSessionProduct(session.productId)}
+                onClick={() => void resolveSessionProduct(session.productId, session.sessionId)}
               >
                 Thử tải lại thông tin sản phẩm
               </Button>
@@ -1135,13 +1265,15 @@ export function CountSessionPanel({
               style={{ background: "#fef2f2", border: "1px solid #fecaca", padding: 12, borderRadius: 8 }}
             >
               <span>
-                Phiên kiểm kê đã hết hạn hoặc đã kết thúc trên hệ thống. Không thể tiếp tục đếm hoặc
-                gửi số liệu cho phiên này.
+                {expirySyncFailed
+                  ? "Không thể đồng bộ thời hạn phiên với máy chủ. Tạm khóa thao tác gửi cho tới khi xác minh lại."
+                  : "Phiên kiểm kê đã hết hạn hoặc đã kết thúc trên hệ thống. Không thể tiếp tục đếm hoặc gửi số liệu cho phiên này."}
               </span>
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => {
+                  setExpirySyncFailed(false);
                   setServerExpiredLocked(false);
                   void loadActiveSession(true);
                 }}

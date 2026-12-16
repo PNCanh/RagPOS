@@ -247,6 +247,20 @@ export function CountHistoryPanel({
       onHistoryChanged?.();
       await loadSessions();
     },
+    onRejected: async (err) => {
+      if (
+        err.code === "SESSION_EXPIRED" ||
+        err.code === "COUNT_SESSION_EXPIRED" ||
+        err.code === "SESSION_ALREADY_CLOSED" ||
+        err.code === "COUNT_SESSION_ALREADY_CLOSED"
+      ) {
+        setCancelTarget(null);
+        setCancelReason("");
+        setCancelInputError("");
+        onHistoryChanged?.();
+        await loadSessions();
+      }
+    },
   });
 
   const withdrawSub = useOperationSubmission<AdjustmentDecisionResult>({
@@ -270,6 +284,15 @@ export function CountHistoryPanel({
       onNotify("Lệnh rút yêu cầu trước đó đã hoàn tất trên máy chủ.");
       onHistoryChanged?.();
       await loadAdjustments();
+    },
+    onRejected: async (err) => {
+      if (err.code === "ALREADY_DECIDED" || err.code === "ADJUSTMENT_ALREADY_DECIDED") {
+        setWithdrawTarget(null);
+        setWithdrawReason("");
+        setWithdrawInputError("");
+        onHistoryChanged?.();
+        await loadAdjustments();
+      }
     },
   });
 

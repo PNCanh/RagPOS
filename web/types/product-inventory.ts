@@ -370,7 +370,12 @@ export interface CountSessionView {
 
 export interface ActiveSessionResponse {
   activeSession: CountSessionView | null;
+  serverNow?: string | null;
 }
+
+export type ApprovalBlockedReason =
+  | "NO_OTHER_OWNER_APPROVER"
+  | "APPROVER_VERIFICATION_UNAVAILABLE";
 
 export interface CountPreviewResult {
   cutoffSystemQuantity: number;
@@ -391,7 +396,7 @@ export interface CountSubmissionResult {
   note: string | null;
   adjustmentId: string | null;
   adjustmentStatus: AdjustmentStatus | null;
-  approvalBlockedReason: string | null;
+  approvalBlockedReason: ApprovalBlockedReason | null;
   recountOfCountId: string | null;
   recountOfAdjustmentId: string | null;
   sourceIncidentId: string | null;
