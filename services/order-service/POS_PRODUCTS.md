@@ -1,6 +1,6 @@
 # Tra cứu sản phẩm và kiểm kê tại POS
 
-Hai API nằm dưới `/api/orders`, cùng dùng `Authorization: Bearer <access-token>` và quyền `sales.order.create`. Order lấy tenantId từ phiên Auth. Không gửi thông tin xác thực nội bộ từ trình duyệt.
+Hai API nằm dưới `/api/orders`, hỗ trợ xác thực qua HttpOnly cookie `ragpos_access_token` hoặc `Authorization: Bearer <access-token>` và yêu cầu quyền `sales.order.create`. Order lấy tenantId từ phiên Auth. Không gửi thông tin xác thực nội bộ từ trình duyệt.
 
 ## Cấu hình riêng của Order
 
@@ -13,7 +13,7 @@ Hai API nằm dưới `/api/orders`, cùng dùng `Authorization: Bearer <access-
 
 Cấp hai credential riêng qua cấu hình môi trường, giữ nguyên tên caller `order-service` trong bản đồ quyền bên nhận. Order chuyển credential tương ứng qua `X-Internal-Service-Credential`. Không dùng lại token Payment. Khi chạy JAR trên cùng máy, tránh để Product và Payment cùng chiếm cổng 8086. Trong container dùng địa chỉ dịch vụ có thể truy cập từ Order.
 
-Thiếu một cặp URL và credential thì chức năng tương ứng trả 503. Order vẫn phục vụ danh sách và chi tiết đơn đã lưu. Việc truyền các biến trên vào container Order cần cấu hình ở môi trường triển khai.
+Thiếu một cặp URL và credential thì chức năng tương ứng trả 503. Order vẫn phục vụ danh sách và chi tiết đơn đã lưu. Các biến `PRODUCT_SERVICE_URL`, `ORDER_PRODUCT_CREDENTIAL`, `INVENTORY_SERVICE_URL` và `ORDER_INVENTORY_CREDENTIAL` đã được khai báo trong `compose.local.yaml` và `compose.yaml` (mặc định fail-closed khi chưa đặt credential).
 
 ## GET /api/orders/products
 

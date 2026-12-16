@@ -38,10 +38,11 @@ class PosProductController {
 
     @GetMapping
     List<ProductMatch> lookup(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                              @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                               @RequestParam(defaultValue = "") String q,
                               @RequestParam(defaultValue = "") String barcode,
                               @RequestParam(defaultValue = "50") int limit) {
-        UUID tenant = tenantForSale(authorization);
+        UUID tenant = tenantForSale(authorization, cookie);
         if (limit < 1 || limit > 100 || q.indexOf(0) >= 0 || barcode.indexOf(0) >= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid product query or limit");
         }
@@ -54,8 +55,9 @@ class PosProductController {
 
     @PostMapping("/count-status")
     List<CountStatus> countStatus(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                                  @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                                   @RequestBody CountRequest request) {
-        UUID tenant = tenantForSale(authorization);
+        UUID tenant = tenantForSale(authorization, cookie);
         List<UUID> ids = request.productIds();
         if (ids == null || ids.isEmpty() || ids.size() > 500 || ids.stream().anyMatch(Objects::isNull)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide 1 to 500 product IDs");
@@ -67,8 +69,8 @@ class PosProductController {
         }
     }
 
-    private UUID tenantForSale(String authorization) {
-        var actor = auth.authenticate(authorization);
+    private UUID tenantForSale(String authorization, String cookie) {
+        var actor = auth.authenticate(authorization, cookie);
         if (!actor.allows("sales.order.create")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order creation permission");
         }

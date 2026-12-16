@@ -36,25 +36,28 @@ class OrderLifecycleController {
     @PostMapping("/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void confirm(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                 @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                  @PathVariable UUID orderId) {
-        var actor = authorize(authorization, "sales.order.create");
+        var actor = authorize(authorization, cookie, "sales.order.create");
         lifecycle.confirm(actor.tenantId(), actor.userId(), orderId);
     }
 
     @PostMapping("/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancel(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                 @PathVariable UUID orderId, @RequestBody CancelOrder request) {
-        var actor = authorize(authorization, "sales.order.cancel");
+        var actor = authorize(authorization, cookie, "sales.order.cancel");
         lifecycle.cancel(actor.tenantId(), actor.userId(), orderId, request.reason());
     }
 
     @PostMapping("/payments/cash")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void collectCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                     @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                      @RequestHeader(name = "Idempotency-Key", required = false) String requestKey,
                      @PathVariable UUID orderId, @RequestBody(required = false) CashCheckout request) {
-        var actor = authorize(authorization, "sales.order.create");
+        var actor = authorize(authorization, cookie, "sales.order.create");
         cashCheckout.execute(actor.tenantId(), actor.userId(), orderId, requestKey,
                 request == null ? null : request.cashReceived());
     }
@@ -62,13 +65,14 @@ class OrderLifecycleController {
     @PostMapping("/payments/cash/recover")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void recoverCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                     @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                      @PathVariable UUID orderId) {
-        var actor = authorize(authorization, "sales.order.create");
+        var actor = authorize(authorization, cookie, "sales.order.create");
         cashCheckout.recover(actor.tenantId(), actor.userId(), orderId);
     }
 
-    private AuthProfileClient.Profile authorize(String authorization, String permission) {
-        var actor = auth.authenticate(authorization);
+    private AuthProfileClient.Profile authorize(String authorization, String cookie, String permission) {
+        var actor = auth.authenticate(authorization, cookie);
         if (!actor.allows(permission)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order permission");
         }

@@ -35,6 +35,7 @@ class PosProductControllerTests {
     private final AtomicReference<String> sent = new AtomicReference<>();
     private final AtomicReference<String> reply = new AtomicReference<>(active);
     private final AtomicReference<Integer> code = new AtomicReference<>(200);
+    private final AtomicReference<String> location = new AtomicReference<>();
     private HttpServer server;
     private ProductCatalogHttpClient catalog;
     private MockMvc mvc;
@@ -47,6 +48,9 @@ class PosProductControllerTests {
                 sent.set(exchange.getRequestHeaders().getFirst("X-Internal-Service-Credential") + " "
                         + exchange.getRequestURI() + " "
                         + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                if (location.get() != null) {
+                    exchange.getResponseHeaders().set("Location", location.get());
+                }
                 byte[] body = reply.get().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(code.get(), body.length);
@@ -57,9 +61,9 @@ class PosProductControllerTests {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         catalog = new ProductCatalogHttpClient(url, "catalog-test");
         var auth = mock(AuthProfileClient.class);
-        when(auth.authenticate("Bearer cashier")).thenReturn(new AuthProfileClient.Profile(
+        when(auth.authenticate("Bearer cashier", null)).thenReturn(new AuthProfileClient.Profile(
                 UUID.randomUUID(), tenant, Set.of("sales.order.create"), false, false));
-        when(auth.authenticate("Bearer reader")).thenReturn(new AuthProfileClient.Profile(
+        when(auth.authenticate("Bearer reader", null)).thenReturn(new AuthProfileClient.Profile(
                 UUID.randomUUID(), tenant, Set.of("sales.order.read.own"), false, false));
         mvc = MockMvcBuilders.standaloneSetup(new PosProductController(auth, catalog,
                 new InventoryCountHttpClient(url, "inventory-test"))).build();
@@ -84,6 +88,9 @@ class PosProductControllerTests {
         code.set(404);
         assertTrue(catalog.findActive(tenant, product).isEmpty());
         code.set(503);
+        assertThrows(CatalogUnavailable.class, () -> catalog.findActive(tenant, product));
+        code.set(302);
+        location.set("http://127.0.0.1:" + server.getAddress().getPort() + "/redirected");
         assertThrows(CatalogUnavailable.class, () -> catalog.findActive(tenant, product));
         assertThrows(CatalogUnavailable.class,
                 () -> new ProductCatalogHttpClient("", "").findActive(tenant, product));
