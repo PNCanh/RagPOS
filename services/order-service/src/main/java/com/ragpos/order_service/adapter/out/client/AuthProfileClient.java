@@ -19,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class AuthProfileClient {
 
+    public static final String ACCESS_TOKEN_COOKIE = "ragpos_access_token";
+    private static final String BEARER_PREFIX = "Bearer ";
+
     private final RestClient auth;
 
     public AuthProfileClient(@Value("${AUTHENTICATION_SERVICE_URL:http://localhost:8081}") String baseUrl) {
@@ -32,17 +35,27 @@ public class AuthProfileClient {
     }
 
     public Profile authenticate(String authorization) {
-        if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)
-                || authorization.substring(7).isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A bearer access token is required");
+        return authenticate(authorization, null);
+    }
+
+    public Profile authenticate(String authorization, String cookie) {
+        String accessCookie = extractAccessTokenCookie(cookie);
+        String bearerHeader = extractValidBearerHeader(authorization);
+        if (accessCookie == null && bearerHeader == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A bearer access token or session cookie is required");
         }
 
         Profile profile;
         try {
-            profile = auth.get().uri("/api/auth/me")
-                    .header(HttpHeaders.AUTHORIZATION, authorization)
-                    .retrieve()
-                    .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
+            var request = auth.get().uri("/api/auth/me");
+            if (accessCookie != null) {
+                request = request.header(HttpHeaders.COOKIE, ACCESS_TOKEN_COOKIE + "=" + accessCookie);
+            }
+            if (bearerHeader != null) {
+                request = request.header(HttpHeaders.AUTHORIZATION, bearerHeader);
+            }
+            profile = request.retrieve()
+                    .onStatus(status -> status.is3xxRedirection(), (req, response) -> {
                         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Authentication service unavailable");
                     })
                     .body(Profile.class);
@@ -65,6 +78,46 @@ public class AuthProfileClient {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "An active tenant session is required");
         }
         return profile;
+    }
+
+    private static String extractValidBearerHeader(String authorization) {
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
+            return null;
+        }
+        String token = authorization.substring(BEARER_PREFIX.length()).trim();
+        if (token.isEmpty() || hasControlChars(token)) {
+            return null;
+        }
+        return BEARER_PREFIX + token;
+    }
+
+    private static String extractAccessTokenCookie(String cookieHeader) {
+        if (cookieHeader == null || cookieHeader.isBlank()) {
+            return null;
+        }
+        for (String part : cookieHeader.split(";")) {
+            int separator = part.indexOf('=');
+            if (separator <= 0) {
+                continue;
+            }
+            if (ACCESS_TOKEN_COOKIE.equals(part.substring(0, separator).trim())) {
+                String value = part.substring(separator + 1).trim();
+                if (!value.isEmpty() && !hasControlChars(value)) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch <= 0x1F || ch == 0x7F) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

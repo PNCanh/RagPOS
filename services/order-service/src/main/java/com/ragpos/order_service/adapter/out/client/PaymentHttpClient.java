@@ -31,7 +31,10 @@ public class PaymentHttpClient implements Payment {
         if (!token.matches("[A-Za-z0-9_-]{32,}")) {
             throw new IllegalArgumentException("Payment internal token is missing or invalid");
         }
-        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        var http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(5));
         client = RestClient.builder().baseUrl(url).requestFactory(factory)

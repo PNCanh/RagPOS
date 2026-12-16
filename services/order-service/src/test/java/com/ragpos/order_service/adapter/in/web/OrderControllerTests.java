@@ -52,12 +52,26 @@ class OrderControllerTests {
 
     @Test
     void rejectsAnonymousRequestsAndMissingPermissionsBeforeAccessingOrders() throws Exception {
-        when(auth.authenticate(null)).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        when(auth.authenticate(null, null)).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         mvc.perform(get("/api/orders/{orderId}", order)).andExpect(status().isUnauthorized());
         authenticate("sales.order.read.own");
         mvc.perform(post("/api/orders").header("Authorization", "Bearer sample"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(create, find);
+    }
+
+    @Test
+    void forwardsSessionCookieToAuthProfileClient() throws Exception {
+        when(auth.authenticate(null, "ragpos_access_token=cookie-sample"))
+                .thenReturn(new AuthProfileClient.Profile(user, tenant, Set.of("sales.order.create"), false, false));
+        when(create.execute(tenant, user, "cookie-create"))
+                .thenReturn(new CreateDraftOrder.Result(order, "POS-2", user, Instant.EPOCH));
+
+        mvc.perform(post("/api/orders")
+                        .header("Cookie", "ragpos_access_token=cookie-sample")
+                        .header("Idempotency-Key", "cookie-create"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/orders/" + order));
     }
 
     @Test
@@ -96,7 +110,7 @@ class OrderControllerTests {
     }
 
     private void authenticate(String... permissions) {
-        when(auth.authenticate("Bearer sample"))
+        when(auth.authenticate("Bearer sample", null))
                 .thenReturn(new AuthProfileClient.Profile(user, tenant, Set.of(permissions), false, false));
     }
 
