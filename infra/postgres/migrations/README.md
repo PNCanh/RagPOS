@@ -4,4 +4,4 @@ Không sửa schema đã khởi tạo rồi mong Docker tự chạy lại. Tạo
 
     docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-ragpos.sh
 
-Auth 003 bổ sung bốn quyền và tám ánh xạ OWNER/MANAGER. Chạy `checks/verify_auth_003.psql` trên `auth_db` sau 002 và 003. Với database ngoài Compose, chủ database áp dụng từng migration theo phiên bản.
+Auth 003 bổ sung bốn quyền và tám ánh xạ OWNER/MANAGER. Chạy `checks/verify_auth_003.psql` trên `auth_db` sau 002 và 003. Với database ngoài Compose, chủ database áp dụng từng migration theo phiên bản. Lệnh tạo extension (`vector`, `unaccent`) của `knowledge_db/002_legal_graph.sql` đặt ở đầu file, chạy trước `SET LOCAL ROLE`, nên Postgres phải có sẵn pgvector (compose.local.yaml dùng image `pgvector/pgvector`).

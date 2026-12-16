@@ -4,21 +4,19 @@ Hai cấu hình chạy độc lập:
 
 | Cách chạy | Compose | File môi trường |
 | --- | --- | --- |
-| Local có PostgreSQL/Neo4j trong Docker | `compose.local.yaml` | `.env.local-db` |
-| Kết nối PostgreSQL/Neo4j bên ngoài | `compose.yaml` | `.env` |
+| Local có PostgreSQL (pgvector) trong Docker | `compose.local.yaml` | `.env.local-db` |
+| Kết nối PostgreSQL bên ngoài (Neon) | `compose.yaml` | `.env` |
 
 Script `scripts/start-local.ps1` hoặc `scripts/start-local.sh` tạo mật khẩu local khi `.env.local-db` chưa có. Giữ cấu hình cloud trong `.env` riêng. Cả hai file chứa bí mật và được Git bỏ qua. `.env.example` là mẫu local; `cloud.env.example` là mẫu cloud, đều không chứa bí mật thật.
-
-Dùng đầy đủ cờ để chọn cấu hình mong muốn:
 
 ```powershell
 docker compose --env-file .env.local-db -f compose.local.yaml config --quiet
 docker compose --env-file .env -f compose.yaml config --quiet
 ```
 
-Chỉ chạy lệnh thứ hai sau khi đã cấu hình cloud. `config --quiet` kiểm tra mà không in toàn bộ giá trị mật khẩu.
+`config --quiet` kiểm tra mà không in giá trị mật khẩu.
 
-## Local: mật khẩu và dữ liệu
+## Local: mật khẩu và bí mật
 
 | Biến | Công dụng |
 | --- | --- |
@@ -31,12 +29,22 @@ Chỉ chạy lệnh thứ hai sau khi đã cấu hình cloud. `config --quiet` k
 | `PAYMENT_DB_PASSWORD` | Role `ragpos_payment_app`, database `payment_db` |
 | `REPORT_DB_PASSWORD` | Role `ragpos_report_app`, database `reporting_db` |
 | `KNOWLEDGE_DB_PASSWORD` | Role `ragpos_knowledge_app`, database `knowledge_db` |
-| `NEO4J_PASSWORD` | Mật khẩu Neo4j local, username `neo4j` |
-| `JWT_SECRET` | Bí mật JWT dành cho phần Auth sẽ triển khai; không đồng nghĩa đã có API đăng nhập |
+| `JWT_SECRET` | Bí mật HS256 ký access token; mọi service dùng chung để xác minh (tối thiểu 32 byte) |
+| `INTERNAL_AUTH_SECRET` | Bí mật cho gọi giữa service qua header `X-Internal-Token` |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Mật khẩu tài khoản Admin hệ thống `admin@ragpos.local` được seed lần đầu |
 
-Các mật khẩu role PostgreSQL nhập thủ công phải có ít nhất 20 ký tự; script tự sinh 64 ký tự hex. Dùng mật khẩu Neo4j riêng dài ít nhất 8 ký tự.
+Mật khẩu role PostgreSQL nhập thủ công phải có ít nhất 20 ký tự; script tự sinh 64 ký tự hex. Thay file sau khi volume đã có dữ liệu không tự đổi mật khẩu trong PostgreSQL; cần đổi trong hệ quản trị rồi cập nhật cấu hình cùng lúc.
 
-Khởi tạo PostgreSQL local dùng các giá trị này để đặt mật khẩu role. Thay file sau khi volume đã có dữ liệu không tự đổi mật khẩu trong PostgreSQL hoặc Neo4j; cần đổi trong hệ quản trị tương ứng và cập nhật cấu hình cùng lúc.
+## Tùy chọn nghiệp vụ
+
+| Biến | Công dụng |
+| --- | --- |
+| `LLM_API_KEY` | Khóa API tương thích OpenAI cho trợ lý luật. Bỏ trống: chỉ tìm kiếm toàn văn và trả lời mẫu ghép từ điều khoản tìm được |
+| `LLM_BASE_URL` | Mặc định `https://api.openai.com`; đổi sang endpoint OpenAI-compatible khác (ví dụ Gemini) |
+| `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | Tên model chat và embedding |
+| `LLM_EMBEDDINGS_PATH`, `LLM_CHAT_PATH` | Đường dẫn endpoint dưới `LLM_BASE_URL`; mặc định `/v1/embeddings` và `/v1/chat/completions` (Gemini: `/embeddings`, `/chat/completions`) |
+| `PAYMENT_MOCK_ENABLED` | `true` bật nhà cung cấp QR giả lập và endpoint giả lập khách đã thanh toán; đặt `false` khi tích hợp cổng thật |
+| `JWT_ISSUER` | Issuer của access token, mặc định `ragpos-auth`; Compose đặt sẵn |
 
 ## Cổng host local
 
@@ -49,11 +57,12 @@ Khởi tạo PostgreSQL local dùng các giá trị này để đặt mật kh�
 | `ORDER_PORT` | 8083 |
 | `RAG_PORT` | 8084 |
 | `REPORT_PORT` | 8085 |
+| `PRODUCT_PORT` | 8086 |
+| `CUSTOMER_PORT` | 8087 |
+| `PAYMENT_PORT` | 8088 |
 | `POSTGRES_PORT` | 5433 |
-| `NEO4J_HTTP_PORT` | 7474 |
-| `NEO4J_BOLT_PORT` | 7687 |
 
-Đây là cổng trên máy cá nhân. Service trong Docker vẫn gọi nhau bằng tên service và cổng container. Nếu đổi Gateway host, đổi `NEXT_PUBLIC_API_BASE_URL` theo địa chỉ browser mới. Không cần đổi URL nội bộ web → Gateway.
+Đây là cổng trên máy cá nhân. Service trong Docker gọi nhau bằng tên service và cổng container; web gọi API cùng origin qua `/api/*` nên không cần biến địa chỉ Gateway cho browser.
 
 ## Cloud: datasource theo service
 
@@ -62,12 +71,13 @@ Các JDBC URL cần chỉ rõ database của service; giữ password ở biến 
 | Backend | URL bắt buộc | Username, mặc định | Password bắt buộc |
 | --- | --- | --- | --- |
 | Auth | `AUTH_DATABASE_URL` | `AUTH_DATABASE_USERNAME`, `ragpos_auth_app` | `AUTH_DATABASE_PASSWORD` |
+| Product | `PRODUCT_DATABASE_URL` | `PRODUCT_DATABASE_USERNAME`, `ragpos_product_app` | `PRODUCT_DATABASE_PASSWORD` |
+| Customer | `CUSTOMER_DATABASE_URL` | `CUSTOMER_DATABASE_USERNAME`, `ragpos_customer_app` | `CUSTOMER_DATABASE_PASSWORD` |
 | Inventory | `INVENTORY_DATABASE_URL` | `INVENTORY_DATABASE_USERNAME`, `ragpos_inventory_app` | `INVENTORY_DATABASE_PASSWORD` |
 | Order/Sales | `SALES_DATABASE_URL` | `SALES_DATABASE_USERNAME`, `ragpos_sales_app` | `SALES_DATABASE_PASSWORD` |
+| Payment | `PAYMENT_DATABASE_URL` | `PAYMENT_DATABASE_USERNAME`, `ragpos_payment_app` | `PAYMENT_DATABASE_PASSWORD` |
 | Report | `REPORT_DATABASE_URL` | `REPORT_DATABASE_USERNAME`, `ragpos_report_app` | `REPORT_DATABASE_PASSWORD` |
-| RAG SQL | `KNOWLEDGE_DATABASE_URL` | `KNOWLEDGE_DATABASE_USERNAME`, `ragpos_knowledge_app` | `KNOWLEDGE_DATABASE_PASSWORD` |
-
-Ví dụ hình thức URL, thay host và database bằng thông tin đã được chuẩn bị:
+| RAG | `KNOWLEDGE_DATABASE_URL` | `KNOWLEDGE_DATABASE_USERNAME`, `ragpos_knowledge_app` | `KNOWLEDGE_DATABASE_PASSWORD` |
 
 ```dotenv
 AUTH_DATABASE_URL=jdbc:postgresql://YOUR_UNPOOLED_HOST/auth_db?sslmode=require
@@ -75,16 +85,16 @@ AUTH_DATABASE_USERNAME=ragpos_auth_app
 AUTH_DATABASE_PASSWORD=DIEN_MAT_KHAU_RIENG
 ```
 
-Một biến cũ `DATABASE_HOST` không tự tạo tám database hoặc tách tài khoản. Không trỏ tất cả URL về `neondb` dùng chung để bỏ qua lỗi. Xem [database.md](database.md) trước khi khởi tạo cloud hoặc chuyển dữ liệu từ mô hình cũ.
+Database cloud phải có extension `vector` và `unaccent` (Neon hỗ trợ sẵn). Không trỏ tất cả URL về một database dùng chung. Xem [database.md](database.md) trước khi khởi tạo cloud.
 
-## Neo4j cloud
+## Frontend
 
 | Biến | Công dụng |
 | --- | --- |
-| `NEO4J_URI` | URI Bolt của nhà cung cấp, ví dụ `neo4j+s://...` |
-| `NEO4J_USERNAME` | Username Neo4j |
-| `NEO4J_PASSWORD` | Password Neo4j |
-| `NEO4J_DATABASE` | Database Neo4j, mặc định `neo4j` |
+| `APP_ENV=local` | Màn hình đăng nhập (mặc định khi dùng script start-local) |
+| `APP_ENV=test` | Trang chủ hiển thị readiness của chín backend |
+| `API_BASE_URL` | Địa chỉ Gateway mà `web/proxy.ts` chuyển tiếp `/api/*` tới; Compose đặt `http://api-gateway:8080` |
+| `API_GATEWAY_URL` và các `*_SERVICE_URL` | URL nội bộ cho trang trạng thái readiness |
 
 Job `neo4j-init` dùng những giá trị này để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
 

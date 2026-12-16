@@ -1,0 +1,20 @@
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState
+ragpos:
+  security:
+    session-check: local
+    jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    jwt-issuer: ragpos-auth
+    internal-secret: test-internal-secret
+  law:
+    # Small deterministic fixtures instead of the real legal seed.
+    seed-location: classpath:legal-seed-test/*.json
+    seed-on-startup: true
+    candidates-per-retriever: 20
+    min-similarity: 0.2
+  llm:
+    api-key: ""

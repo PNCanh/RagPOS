@@ -69,7 +69,7 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Install ragpos-common
-        if: contains(fromJSON('["customer-service","inventory-service","order-service","payment-service","report-service"]'), matrix.service)
+        if: contains(fromJSON('["customer-service","inventory-service","order-service","payment-service","report-service","rag-service"]'), matrix.service)
         working-directory: services/ragpos-common
         run: bash ./mvnw -B install
       - name: Prepare customer or inventory database
@@ -97,7 +97,7 @@ jobs:
           PAYMENT_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
         run: bash ./mvnw -B verify
       - name: Require PostgreSQL integration tests
-        if: contains(fromJSON('["order-service","payment-service","report-service","customer-service","inventory-service"]'), matrix.service)
+        if: contains(fromJSON('["order-service","payment-service","report-service","customer-service","inventory-service","rag-service"]'), matrix.service)
         run: |
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET

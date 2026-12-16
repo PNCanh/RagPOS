@@ -1,3 +1,4 @@
+import { api } from "@/lib/api";
 import { apiFetch } from "@/lib/api-client";
 import {
   isAlertView,
@@ -22,6 +23,7 @@ import type {
   PollAlertsResponse,
   VoucherResult,
 } from "@/types/product-inventory";
+import type { ReceiptLine, ReturnReceipt } from "@/types/inventory";
 
 export async function listBalances({
   q,
@@ -214,3 +216,12 @@ export async function lookupInventoryOperation(
     },
   );
 }
+
+// --- Added by merge: return-receipt calls used by the returns screen (lib/api.ts client).
+export const inventoryApi = {
+  /** FR-INV10: a receipt is drafted, then confirmed; confirm books RETURN_IN. */
+  createReturnReceipt: (returnId: string, items: ReceiptLine[], note?: string) =>
+    api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, items, note }),
+  confirmReturnReceipt: (receiptId: string) =>
+    api.post<ReturnReceipt>(`/api/inventory/return-receipts/${receiptId}/confirm`),
+};

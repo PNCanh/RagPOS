@@ -6,6 +6,8 @@ server:
 management:
   endpoints.web.exposure.include: health,info
   endpoint.health.probes.enabled: true
+# Routes keep the full path: every service serves its own /api/<domain>/** prefix.
+# /internal/** is deliberately not routed; service-to-service calls stay on the Docker network.
 spring.cloud.gateway.server.webmvc.routes:
   - id: authentication-service
     uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
@@ -35,6 +37,10 @@ spring.cloud.gateway.server.webmvc.routes:
     uri: ${REPORT_SERVICE_URL:http://localhost:8085}
     predicates:
       - Path=/api/reports,/api/reports/**
+  - id: rag-service
+    uri: ${RAG_SERVICE_URL:http://localhost:8084}
+    predicates:
+      - Path=/api/law,/api/law/**
   - id: authentication-service-api-docs
     uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
     predicates:

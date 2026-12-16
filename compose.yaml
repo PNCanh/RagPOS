@@ -217,23 +217,29 @@ services:
 
   rag-service:
     build:
-      context: services/rag-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: rag-service
     environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SESSION_CHECK: remote
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       SERVER_PORT: 8084
       SPRING_DATASOURCE_URL: ${KNOWLEDGE_DATABASE_URL:?Set KNOWLEDGE_DATABASE_URL for knowledge_db}
       SPRING_DATASOURCE_USERNAME: ${KNOWLEDGE_DATABASE_USERNAME:-ragpos_knowledge_app}
       SPRING_DATASOURCE_PASSWORD: ${KNOWLEDGE_DATABASE_PASSWORD:?Set KNOWLEDGE_DATABASE_PASSWORD}
-      SPRING_NEO4J_URI: ${NEO4J_URI:?Set NEO4J_URI}
-      SPRING_NEO4J_AUTHENTICATION_USERNAME: ${NEO4J_USERNAME:?Set NEO4J_USERNAME}
-      SPRING_NEO4J_AUTHENTICATION_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD}
-      SPRING_NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com}
+      LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-gpt-4o-mini}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_EMBEDDINGS_PATH: ${LLM_EMBEDDINGS_PATH:-/v1/embeddings}
+      LLM_CHAT_PATH: ${LLM_CHAT_PATH:-/v1/chat/completions}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     ports:
       - "127.0.0.1:${RAG_PORT:-8084}:8084"
-    depends_on:
-      neo4j-init:
-        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8084/actuator/health/readiness || exit 1"]
       interval: 5s
