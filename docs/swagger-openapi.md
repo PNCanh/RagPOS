@@ -14,7 +14,8 @@ Toàn bộ các Backend microservices sử dụng Spring Boot 4.1.1 đều đã 
 | Service | OpenAPI JSON (qua Gateway) | Mục đích |
 |---|---|---|
 | **Authentication Service** | `http://localhost:8080/api-docs/authentication-service` | Đăng ký, đăng nhập mật khẩu/Quick PIN, OTP khôi phục mật khẩu, nhân sự, phân quyền `ALLOW`/`DENY`, quản trị `SYSTEM_ADMIN` |
-| **Inventory Service** | `http://localhost:8080/api-docs/inventory-service` | Tồn kho, kiểm kê, điều chỉnh tồn kho, giữ hàng |
+| **Product Service** | `http://localhost:8080/api-docs/product-service` | Danh mục sản phẩm, SKU, đơn vị tính, khởi tạo tồn kho ban đầu |
+| **Inventory Service** | `http://localhost:8080/api-docs/inventory-service` | Tồn kho, kiểm kê, điều chỉnh tồn kho, phiếu nhập/xuất, cảnh báo, giữ hàng |
 | **Order Service** | `http://localhost:8080/api-docs/order-service` | Đơn hàng bán lẻ (POS), giỏ hàng nháp, lịch sử đơn |
 | **RAG Service (Spring Boot)** | `http://localhost:8080/api-docs/rag-service` | Tra cứu văn bản pháp luật hộ kinh doanh & hỏi đáp Graph-RAG |
 | **Report Service** | `http://localhost:8080/api-docs/report-service` | Báo cáo doanh thu, sổ quỹ, tồn kho và thuế |
@@ -24,12 +25,15 @@ Toàn bộ các Backend microservices sử dụng Spring Boot 4.1.1 đều đã 
 | Service | Swagger UI | OpenAPI JSON | OpenAPI YAML |
 |---|---|---|---|
 | `authentication-service` | `http://localhost:8081/swagger-ui.html` | `http://localhost:8081/v3/api-docs` | `http://localhost:8081/v3/api-docs.yaml` |
+| `product-service` | `http://localhost:8086/swagger-ui.html` | `http://localhost:8086/v3/api-docs` | `http://localhost:8086/v3/api-docs.yaml` |
 | `inventory-service` | `http://localhost:8082/swagger-ui.html` | `http://localhost:8082/v3/api-docs` | `http://localhost:8082/v3/api-docs.yaml` |
 | `order-service` | `http://localhost:8083/swagger-ui.html` | `http://localhost:8083/v3/api-docs` | `http://localhost:8083/v3/api-docs.yaml` |
 | `rag-service` (Spring Boot) | `http://localhost:8084/swagger-ui.html` | `http://localhost:8084/v3/api-docs` | `http://localhost:8084/v3/api-docs.yaml` |
 | `report-service` | `http://localhost:8085/swagger-ui.html` | `http://localhost:8085/v3/api-docs` | `http://localhost:8085/v3/api-docs.yaml` |
 
 > **Lưu ý về Python FastAPI trong `services/rag-service`:** Nếu chạy module Python độc lập (`services/rag-service/src/main/api.py`), FastAPI tự cung cấp Swagger UI tại `/docs` và spec tại `/openapi.json`.
+>
+> **Lưu ý về `payment-service`:** Hiện mới chỉ có các endpoint nội bộ (`/internal/payments/**`) nên cố ý chưa đưa lên Swagger UI công khai của Frontend cho đến khi có REST API công khai.
 
 ---
 
