@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.out.persistence;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +28,8 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<FindOrder.Result> find(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
         return jdbc.sql("""
-                SELECT order_id, order_number, created_by, created_at, status, total_amount, currency
+                SELECT order_id, order_number, created_by, created_at, status, gross_amount, discount_amount,
+                       total_amount, currency, updated_at, cancelled_at, cancellation_reason
                 FROM orders
                 WHERE tenant_id = :tenantId AND order_id = :orderId
                   AND (:canReadAll OR created_by = :actorUserId)
@@ -39,15 +41,52 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
                 .query((row, rowNumber) -> new FindOrder.Result(row.getObject("order_id", UUID.class),
                         row.getString("order_number"), row.getObject("created_by", UUID.class),
                         row.getObject("created_at", OffsetDateTime.class).toInstant(),
-                        row.getString("status"), row.getBigDecimal("total_amount"), row.getString("currency"),
-                        findItems(tenantId, orderId)))
+                        row.getString("status"), row.getBigDecimal("gross_amount"), row.getBigDecimal("discount_amount"),
+                        row.getBigDecimal("total_amount"), row.getString("currency"),
+                        findItems(tenantId, orderId), row.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                        Optional.ofNullable(row.getObject("cancelled_at", OffsetDateTime.class))
+                                .map(OffsetDateTime::toInstant).orElse(null),
+                        row.getString("cancellation_reason")))
                 .optional();
+    }
+
+    @Override
+    public List<FindOrder.Summary> list(
+            UUID tenantId, UUID actorUserId, boolean canReadAll, FindOrder.Filters filters) {
+        return jdbc.sql("""
+                SELECT order_id, order_number, created_by, created_at, status, total_amount, currency,
+                       updated_at, gross_amount, discount_amount
+                FROM orders
+                WHERE tenant_id = :tenantId AND (:canReadAll OR created_by = :actorUserId)
+                  AND (CAST(:orderNumber AS text) IS NULL OR starts_with(lower(order_number), lower(:orderNumber)))
+                  AND (CAST(:status AS text) IS NULL OR status = :status)
+                  AND (CAST(:createdFrom AS timestamptz) IS NULL OR created_at >= :createdFrom)
+                  AND (CAST(:createdTo AS timestamptz) IS NULL OR created_at < :createdTo)
+                ORDER BY created_at DESC, order_id DESC
+                LIMIT :limit OFFSET :offset
+                """)
+                .param("tenantId", tenantId)
+                .param("actorUserId", actorUserId)
+                .param("canReadAll", canReadAll)
+                .param("orderNumber", filters.orderNumber())
+                .param("status", filters.status() == null ? null : filters.status().name())
+                .param("createdFrom", filters.createdFrom() == null ? null : filters.createdFrom().atOffset(ZoneOffset.UTC))
+                .param("createdTo", filters.createdTo() == null ? null : filters.createdTo().atOffset(ZoneOffset.UTC))
+                .param("limit", filters.size() + 1)
+                .param("offset", (long) filters.page() * filters.size())
+                .query((row, index) -> new FindOrder.Summary(row.getObject("order_id", UUID.class),
+                        row.getString("order_number"), row.getObject("created_by", UUID.class),
+                        row.getObject("created_at", OffsetDateTime.class).toInstant(), row.getString("status"),
+                        row.getBigDecimal("total_amount"), row.getString("currency"),
+                        row.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                        row.getBigDecimal("gross_amount"), row.getBigDecimal("discount_amount")))
+                .list();
     }
 
     private List<FindOrder.Item> findItems(UUID tenantId, UUID orderId) {
         return jdbc.sql("""
                 SELECT product_id, sku_snapshot, product_name_snapshot, unit_snapshot, quantity, unit_price,
-                       line_total_amount FROM order_items
+                       gross_line_amount, line_discount_amount, line_total_amount FROM order_items
                 WHERE tenant_id = :tenantId AND order_id = :orderId
                 ORDER BY created_at, order_item_id
                 """)
@@ -56,8 +95,36 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
                 .query((row, index) -> new FindOrder.Item(row.getObject("product_id", UUID.class),
                         row.getString("sku_snapshot"), row.getString("product_name_snapshot"),
                         row.getString("unit_snapshot"), row.getBigDecimal("quantity"),
-                        row.getBigDecimal("unit_price"), row.getBigDecimal("line_total_amount")))
+                        row.getBigDecimal("unit_price"), row.getBigDecimal("gross_line_amount"),
+                        row.getBigDecimal("line_discount_amount"), row.getBigDecimal("line_total_amount")))
                 .list();
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<FindOrder.Receipt> receipt(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
+        return jdbc.sql("""
+                SELECT order_id, order_number, completed_at, payment_id, gross_amount, discount_amount,
+                       total_amount, currency, (SELECT (r.result_data ->> 'cash_received')::numeric
+                           FROM operation_requests r
+                           WHERE r.tenant_id = o.tenant_id AND r.operation_type = 'CASH_CHECKOUT'
+                             AND r.request_key = CAST(o.order_id AS text) AND r.status = 'SUCCEEDED') AS cash_received
+                FROM orders o
+                WHERE o.tenant_id = :tenantId AND o.order_id = :orderId
+                  AND (:canReadAll OR o.created_by = :actorUserId)
+                  AND o.status IN ('COMPLETED', 'RETURN_PROCESSING', 'PARTIALLY_RETURNED', 'RETURNED')
+                """).param("tenantId", tenantId).param("orderId", orderId)
+                .param("actorUserId", actorUserId).param("canReadAll", canReadAll)
+                .query((row, index) -> {
+                    var total = row.getBigDecimal("total_amount");
+                    var received = row.getBigDecimal("cash_received");
+                    return new FindOrder.Receipt(row.getObject("order_id", UUID.class), row.getString("order_number"),
+                            row.getObject("completed_at", OffsetDateTime.class).toInstant(),
+                            row.getObject("payment_id", UUID.class), row.getBigDecimal("gross_amount"),
+                            row.getBigDecimal("discount_amount"), total, row.getString("currency"),
+                            findItems(tenantId, orderId), received, received == null ? null : received.subtract(total));
+                })
+                .optional();
     }
 
     @Override

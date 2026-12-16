@@ -83,6 +83,8 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_PORT: 8083
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-false}
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       SPRING_DATASOURCE_URL: ${SALES_DATABASE_URL:?Set SALES_DATABASE_URL for sales_db}
       SPRING_DATASOURCE_USERNAME: ${SALES_DATABASE_USERNAME:-ragpos_sales_app}
@@ -92,6 +94,24 @@ services:
       - "127.0.0.1:${ORDER_PORT:-8083}:8083"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8083/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 30s
+
+  payment-service:
+    profiles: ["payments"]
+    build:
+      context: services/payment-service
+      dockerfile: Dockerfile
+    environment:
+      SERVER_PORT: 8086
+      SPRING_DATASOURCE_URL: ${PAYMENT_DATABASE_URL:-}
+      SPRING_DATASOURCE_USERNAME: ${PAYMENT_DATABASE_USERNAME:-ragpos_payment_app}
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DATABASE_PASSWORD:-}
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 36

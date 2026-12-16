@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.in.web;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -50,6 +52,26 @@ class OrderController {
         }
     }
 
+    @GetMapping
+    FindOrder.OrderPage list(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(required = false) String orderNumber,
+            @RequestParam(required = false) FindOrder.OrderStatus status,
+            @RequestParam(required = false) Instant createdFrom,
+            @RequestParam(required = false) Instant createdTo,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        var actor = auth.authenticate(authorization);
+        boolean readAll = canReadAll(actor);
+        FindOrder.Filters filters;
+        try {
+            filters = new FindOrder.Filters(orderNumber, status, createdFrom, createdTo, page, size);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+        }
+        return findOrder.list(actor.tenantId(), actor.userId(), readAll, filters);
+    }
+
     @GetMapping("/{orderId}")
     FindOrder.Result find(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
@@ -66,6 +88,15 @@ class OrderController {
         var actor = auth.authenticate(authorization);
         return findOrder.history(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    }
+
+    @GetMapping("/{orderId}/receipt")
+    FindOrder.Receipt receipt(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable UUID orderId) {
+        var actor = auth.authenticate(authorization);
+        return findOrder.receipt(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Receipt not found"));
     }
 
     private boolean canReadAll(AuthProfileClient.Profile actor) {

@@ -1,0 +1,177 @@
+-- Verification script for inventory_db after migration 002_inventory_vouchers_and_alerts.sql.
+-- Run immediately after applying 002_inventory_vouchers_and_alerts.sql:
+--   psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -f /db/checks/verify_inventory_002.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'inventory_alerts',
+        'inventory_balances',
+        'inventory_threshold_history',
+        'operation_requests',
+        'outbox_events',
+        'reservation_history',
+        'return_receipt_items',
+        'return_receipts',
+        'stock_adjustment_requests',
+        'stock_counts',
+        'stock_reservation_items',
+        'stock_reservations',
+        'stock_transactions',
+        'stock_vouchers'
+    ];
+    actual_tables TEXT[];
+    col_name TEXT;
+BEGIN
+    -- 1. Verify migration versions recorded
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'inventory_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_inventory_vouchers_and_alerts') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 002_inventory_vouchers_and_alerts';
+    END IF;
+
+    -- 2. Verify exact 14 public tables by name
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'inventory_db: expected 14 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    -- 3. Verify sequence exists
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.sequences
+        WHERE sequence_schema = 'public' AND sequence_name = 'stock_voucher_code_seq'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: missing sequence stock_voucher_code_seq';
+    END IF;
+
+    -- 4. Verify extension columns on stock_transactions
+    FOREACH col_name IN ARRAY ARRAY[
+        'voucher_id', 'is_initial_stock', 'reason_code', 'reason_detail', 'compensated_transaction_id'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'stock_transactions' AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db.stock_transactions: missing column %', col_name;
+        END IF;
+    END LOOP;
+
+    -- 5. Verify partial UNIQUE indexes on stock_transactions
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_transactions_initial_stock_uq'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+          AND pg_get_expr(ix.indpred, ix.indrelid) ILIKE '%is_initial_stock%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing partial unique index stock_transactions_initial_stock_uq';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_transactions_compensation_uq'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+          AND pg_get_expr(ix.indpred, ix.indrelid) ILIKE '%compensated_transaction_id%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing partial unique index stock_transactions_compensation_uq (XN-DESIGN-02)';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_namespace n ON n.oid = i.relnamespace
+        WHERE n.nspname = 'public'
+          AND i.relname = 'stock_transactions_voucher_product_uq'
+          AND ix.indisunique = true
+          AND ix.indpred IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing partial unique index stock_transactions_voucher_product_uq';
+    END IF;
+
+    -- 6. Verify composite FKs on new tables and stock_transactions
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_vouchers'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, operation_id) REFERENCES operation_requests(tenant_id, operation_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_vouchers: missing composite FK to operation_requests(tenant_id, operation_id)';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.inventory_threshold_history'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, product_id) REFERENCES inventory_balances(tenant_id, product_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.inventory_threshold_history: missing composite FK to inventory_balances(tenant_id, product_id)';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.inventory_alerts'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, voucher_id) REFERENCES stock_vouchers(tenant_id, voucher_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.inventory_alerts: missing composite FK to stock_vouchers(tenant_id, voucher_id)';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_transactions'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, voucher_id) REFERENCES stock_vouchers(tenant_id, voucher_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing composite FK to stock_vouchers(tenant_id, voucher_id)';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_transactions'::regclass AND contype = 'f'
+          AND pg_get_constraintdef(oid) LIKE '%FOREIGN KEY (tenant_id, compensated_transaction_id) REFERENCES stock_transactions(tenant_id, transaction_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing composite FK to self (tenant_id, compensated_transaction_id)';
+    END IF;
+
+    -- 7. Verify append-only trigger on stock_transactions
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'public.stock_transactions'::regclass
+          AND tgname = 'stock_transactions_immutable_trg'
+          AND NOT tgisinternal
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_transactions: missing trigger stock_transactions_immutable_trg';
+    END IF;
+
+    -- 8. Verify critical CHECK and UNIQUE constraints on new tables
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.inventory_alerts'::regclass AND contype = 'u'
+          AND pg_get_constraintdef(oid) LIKE '%UNIQUE (tenant_id, alert_type, source_operation_id)%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.inventory_alerts: missing UNIQUE (tenant_id, alert_type, source_operation_id)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_vouchers'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%INITIAL_STOCK%'
+          AND pg_get_constraintdef(oid) LIKE '%STOCK_IN%'
+          AND pg_get_constraintdef(oid) LIKE '%STOCK_OUT%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db.stock_vouchers: missing voucher_type CHECK constraint';
+    END IF;
+END;
+$verify$;

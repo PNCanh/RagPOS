@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.ragpos.order_service.application.command.EditDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder.Conflict;
+import com.ragpos.order_service.application.command.EditDraftOrder.InvalidItem;
 import com.ragpos.order_service.application.command.EditDraftOrder.NotFound;
 import com.ragpos.order_service.application.command.EditDraftOrder.Product;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,7 +24,7 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     @Override
     @Transactional
     public void add(UUID tenantId, UUID actorId, UUID orderId, UUID productId, Product product, BigDecimal quantity) {
-        String currency = lockDraft(tenantId, actorId, orderId);
+        String currency = lockDraft(tenantId, actorId, orderId, false);
         if (!currency.equals(product.currency())) {
             throw new Conflict("Product and order currencies differ");
         }
@@ -47,7 +48,7 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     @Override
     @Transactional
     public void changeQuantity(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal quantity) {
-        lockDraft(tenantId, actorId, orderId);
+        lockDraft(tenantId, actorId, orderId, false);
         Item item = itemSql("""
                 SELECT quantity, unit_price, quantity_scale_snapshot, line_discount_amount FROM order_items
                 WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
@@ -72,7 +73,7 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     @Override
     @Transactional
     public void remove(UUID tenantId, UUID actorId, UUID orderId, UUID productId) {
-        lockDraft(tenantId, actorId, orderId);
+        lockDraft(tenantId, actorId, orderId, false);
         int deleted = itemSql("""
                 DELETE FROM order_items WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
                 """, tenantId, orderId, productId).update();
@@ -82,22 +83,61 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
         saveChange(tenantId, actorId, orderId, productId, "REMOVE_ITEM");
     }
 
-    private String lockDraft(UUID tenantId, UUID actorId, UUID orderId) {
-        return jdbc.sql("""
+    @Override
+    @Transactional
+    public void setDiscount(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal amount) {
+        lockDraft(tenantId, actorId, orderId, true);
+        LineAmounts line = itemSql("""
+                SELECT gross_line_amount, line_discount_amount FROM order_items
+                WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
+                """, tenantId, orderId, productId)
+                .query((row, index) -> new LineAmounts(row.getBigDecimal("gross_line_amount"),
+                        row.getBigDecimal("line_discount_amount")))
+                .optional().orElseThrow(() -> new NotFound("Order item not found"));
+        if (amount.compareTo(line.gross()) > 0) {
+            throw new InvalidItem("Discount amount cannot exceed the gross line amount");
+        }
+        if (amount.compareTo(line.discount()) == 0) {
+            return;
+        }
+        itemSql("""
+                UPDATE order_items SET line_discount_amount = :discount, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
+                """, tenantId, orderId, productId).param("discount", amount).update();
+        saveChange(tenantId, actorId, orderId, productId, "SET_ITEM_DISCOUNT", line.discount(), amount);
+    }
+
+    private String lockDraft(UUID tenantId, UUID actorId, UUID orderId, boolean canManageDiscount) {
+        String currency = jdbc.sql("""
                 SELECT status, currency FROM orders
-                WHERE tenant_id = :tenant AND order_id = :order AND created_by = :actor
+                WHERE tenant_id = :tenant AND order_id = :order AND (:canManageDiscount OR created_by = :actor)
                 FOR UPDATE
                 """)
                 .param("tenant", tenantId).param("order", orderId).param("actor", actorId)
+                .param("canManageDiscount", canManageDiscount)
                 .query((row, index) -> {
                     if (!"DRAFT".equals(row.getString("status"))) {
                         throw new Conflict("Only a draft order can be edited");
                     }
                     return row.getString("currency");
                 }).optional().orElseThrow(() -> new NotFound("Order not found"));
+        boolean reserving = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests
+                    WHERE tenant_id = :tenant AND operation_type = 'RESERVE_ORDER'
+                      AND request_key = :key AND status = 'PROCESSING')
+                """).param("tenant", tenantId).param("key", orderId.toString()).query(Boolean.class).single();
+        if (reserving) {
+            throw new Conflict("Order reservation needs reconciliation");
+        }
+        return currency;
     }
 
     private void saveChange(UUID tenantId, UUID actorId, UUID orderId, UUID productId, String action) {
+        saveChange(tenantId, actorId, orderId, productId, action, null, null);
+    }
+
+    private void saveChange(UUID tenantId, UUID actorId, UUID orderId, UUID productId, String action,
+                            BigDecimal previousDiscount, BigDecimal discount) {
         BigDecimal updatedGross = jdbc.sql("""
                 SELECT COALESCE(SUM(gross_line_amount), 0) FROM order_items
                 WHERE tenant_id = :tenant AND order_id = :order
@@ -117,9 +157,12 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
                 INSERT INTO order_history (history_id, tenant_id, order_id, action, old_status, new_status,
                     actor_user_id, details, occurred_at)
                 VALUES (:history, :tenant, :order, :action, 'DRAFT', 'DRAFT', :actor,
-                    jsonb_build_object('product_id', CAST(:product AS uuid)), CURRENT_TIMESTAMP)
+                    jsonb_strip_nulls(jsonb_build_object('product_id', CAST(:product AS uuid),
+                        'previous_discount_amount', CAST(:previousDiscount AS numeric),
+                        'discount_amount', CAST(:discount AS numeric))), CURRENT_TIMESTAMP)
                 """, tenantId, orderId, productId)
-                .param("history", UUID.randomUUID()).param("action", action).param("actor", actorId).update();
+                .param("history", UUID.randomUUID()).param("action", action).param("actor", actorId)
+                .param("previousDiscount", previousDiscount).param("discount", discount).update();
     }
 
     private JdbcClient.StatementSpec itemSql(String sql, UUID tenantId, UUID orderId, UUID productId) {
@@ -127,5 +170,8 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     }
 
     private record Item(BigDecimal quantity, BigDecimal price, int quantityScale, BigDecimal discount) {
+    }
+
+    private record LineAmounts(BigDecimal gross, BigDecimal discount) {
     }
 }

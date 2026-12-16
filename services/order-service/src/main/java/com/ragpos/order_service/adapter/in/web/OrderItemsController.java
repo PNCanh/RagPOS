@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -59,6 +60,17 @@ class OrderItemsController {
         edit.remove(actor.tenantId(), actor.userId(), orderId, productId);
     }
 
+    @PutMapping("/{productId}/discount")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setDiscount(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                     @PathVariable UUID orderId, @PathVariable UUID productId, @RequestBody SetDiscount request) {
+        var actor = auth.authenticate(authorization);
+        if (!actor.allows("sales.discount.manage")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing discount management permission");
+        }
+        edit.setDiscount(actor.tenantId(), actor.userId(), orderId, productId, request.amount());
+    }
+
     private AuthProfileClient.Profile authenticateEditor(String authorization) {
         var actor = auth.authenticate(authorization);
         if (!actor.allows("sales.order.create")) {
@@ -91,5 +103,8 @@ class OrderItemsController {
     }
 
     record ChangeQuantity(BigDecimal quantity) {
+    }
+
+    record SetDiscount(BigDecimal amount) {
     }
 }

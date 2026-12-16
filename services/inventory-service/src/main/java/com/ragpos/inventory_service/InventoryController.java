@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InventoryController {
 
     @Operation(summary = "Kiểm tra trạng thái Inventory Service")
-    @GetMapping("/status")
+    @GetMapping({"/status", "/api/inventory/status"})
     public Map<String, Object> status() {
         return Map.of("service", "inventory-service", "status", "UP", "timestamp", Instant.now().toString());
     }

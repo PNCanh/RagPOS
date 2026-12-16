@@ -1,6 +1,8 @@
 package com.ragpos.order_service.adapter.in.web;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,7 +16,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
+import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.query.FindOrder;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -68,8 +72,55 @@ class OrderControllerTests {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void enforcesDifferentPermissionsForConfirmAndCancel() throws Exception {
+        var lifecycle = mock(ManageOrderLifecycle.class);
+        var lifecycleMvc = MockMvcBuilders.standaloneSetup(
+                new OrderLifecycleController(auth, lifecycle, mock(CompleteCashOrder.class))).build();
+        authenticate("sales.order.create");
+        lifecycleMvc.perform(post("/api/orders/{orderId}/confirm", order)
+                        .header("Authorization", "Bearer sample"))
+                .andExpect(status().isNoContent());
+        verify(lifecycle).confirm(tenant, user, order);
+        lifecycleMvc.perform(post("/api/orders/{orderId}/cancel", order)
+                        .header("Authorization", "Bearer sample").contentType("application/json")
+                        .content("{\"reason\":\"Customer request\"}"))
+                .andExpect(status().isForbidden());
+
+        authenticate("sales.order.cancel");
+        lifecycleMvc.perform(post("/api/orders/{orderId}/cancel", order)
+                        .header("Authorization", "Bearer sample").contentType("application/json")
+                        .content("{\"reason\":\"Customer request\"}"))
+                .andExpect(status().isNoContent());
+        verify(lifecycle).cancel(tenant, user, order, "Customer request");
+    }
+
     private void authenticate(String... permissions) {
         when(auth.authenticate("Bearer sample"))
                 .thenReturn(new AuthProfileClient.Profile(user, tenant, Set.of(permissions), false, false));
+    }
+
+    @Test
+    void handlesCashCheckoutAndAppliesReadPermissionToReceipt() throws Exception {
+        var cash = mock(CompleteCashOrder.class);
+        var lifecycleMvc = MockMvcBuilders.standaloneSetup(
+                new OrderLifecycleController(auth, mock(ManageOrderLifecycle.class), cash)).build();
+        authenticate("sales.order.read.own");
+        lifecycleMvc.perform(post("/api/orders/{orderId}/payments/cash", order)
+                        .header("Authorization", "Bearer sample").header("Idempotency-Key", "cash"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(cash);
+
+        authenticate("sales.order.create");
+        doThrow(new CompleteCashOrder.InvalidKey()).when(cash).execute(tenant, user, order, null, null);
+        lifecycleMvc.perform(post("/api/orders/{orderId}/payments/cash", order)
+                        .header("Authorization", "Bearer sample"))
+                .andExpect(status().isBadRequest());
+        lifecycleMvc.perform(post("/api/orders/{orderId}/payments/cash", order)
+                        .header("Authorization", "Bearer sample").header("Idempotency-Key", "cash"))
+                .andExpect(status().isNoContent());
+        verify(cash).execute(tenant, user, order, "cash", null);
+        mvc.perform(get("/api/orders/{orderId}/receipt", order).header("Authorization", "Bearer sample"))
+                .andExpect(status().isForbidden());
     }
 }

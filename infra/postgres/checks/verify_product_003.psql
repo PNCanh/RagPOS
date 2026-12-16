@@ -1,0 +1,59 @@
+-- Verification script for product_db after migration 003_product_attempt_actor_id.sql (D4-01).
+-- Run after applying 003_product_attempt_actor_id.sql:
+--   psql -U postgres -d product_db -v ON_ERROR_STOP=1 -f /db/checks/verify_product_003.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'categories',
+        'operation_requests',
+        'product_barcode_history',
+        'product_change_logs',
+        'product_initial_stock_intents',
+        'product_sku_sequences',
+        'products'
+    ];
+    actual_tables TEXT[];
+    null_actor_count BIGINT;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'product_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_product_spec_extensions') THEN
+        RAISE EXCEPTION 'product_db: missing migration 002_product_spec_extensions';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '003_product_attempt_actor_id') THEN
+        RAISE EXCEPTION 'product_db: missing migration 003_product_attempt_actor_id';
+    END IF;
+
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'product_db: expected 7 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'product_initial_stock_intents') <> 19 THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: expected 19 columns after migration 003';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'product_initial_stock_intents'
+          AND column_name = 'attempt_actor_id' AND data_type = 'uuid' AND is_nullable = 'NO'
+    ) THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents.attempt_actor_id: missing or type/nullability mismatch';
+    END IF;
+
+    SELECT count(*) INTO null_actor_count
+    FROM product_initial_stock_intents
+    WHERE attempt_actor_id IS NULL;
+    IF null_actor_count > 0 THEN
+        RAISE EXCEPTION 'product_db.product_initial_stock_intents: found % row(s) with NULL attempt_actor_id', null_actor_count;
+    END IF;
+END;
+$verify$;

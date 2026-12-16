@@ -1,0 +1,202 @@
+package com.ragpos.order_service.adapter.out.persistence;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.ragpos.order_service.application.command.ManageOrderLifecycle;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.ReservationAttempt;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.StockItem;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+class OrderLifecyclePersistence implements ManageOrderLifecycle.Store {
+
+    private final JdbcClient jdbc;
+
+    OrderLifecyclePersistence(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional
+    public Optional<ReservationAttempt> beginConfirmation(UUID tenantId, UUID actorId, UUID orderId,
+                                                          boolean inventoryAvailable) {
+        Order order = lockOrder(tenantId, orderId);
+        requireCreator(order, actorId);
+        if ("AWAITING_PAYMENT".equals(order.status()) && order.reservationId() != null) {
+            return Optional.empty();
+        }
+        if (!"DRAFT".equals(order.status())) {
+            throw new Conflict("Only a draft order can be confirmed");
+        }
+        List<StockItem> items = orderSql("""
+                SELECT product_id, quantity FROM order_items
+                WHERE tenant_id = :tenant AND order_id = :order ORDER BY product_id
+                """, tenantId, orderId).query((row, index) -> new StockItem(
+                        row.getObject("product_id", UUID.class), row.getBigDecimal("quantity"))).list();
+        if (items.isEmpty()) {
+            throw new Conflict("An order must have at least one item");
+        }
+        boolean totalsMatch = orderSql("""
+                SELECT COALESCE(SUM(i.gross_line_amount), 0) = o.gross_amount
+                   AND COALESCE(SUM(i.line_discount_amount), 0) = o.discount_amount
+                FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.order_id
+                WHERE o.tenant_id = :tenant AND o.order_id = :order
+                GROUP BY o.gross_amount, o.discount_amount
+                """, tenantId, orderId).query(Boolean.class).single();
+        if (!totalsMatch) {
+            throw new Conflict("Order totals do not match the saved items");
+        }
+        if (!inventoryAvailable) {
+            throw new Unavailable("Inventory integration is unavailable");
+        }
+
+        Optional<Attempt> previous = attempt(tenantId, orderId);
+        if (previous.isPresent() && "PROCESSING".equals(previous.get().status())) {
+            return Optional.of(new ReservationAttempt(previous.get().id(), items));
+        }
+        UUID operationId = UUID.randomUUID();
+        int claimed = jdbc.sql("""
+                INSERT INTO operation_requests (operation_id, tenant_id, operation_type, request_key,
+                    request_hash, actor_user_id, status)
+                VALUES (:id, :tenant, 'RESERVE_ORDER', :key, encode(sha256(convert_to(:key, 'UTF8')), 'hex'),
+                    :actor, 'PROCESSING')
+                ON CONFLICT (tenant_id, operation_type, request_key) DO UPDATE
+                SET operation_id = EXCLUDED.operation_id, status = 'PROCESSING', updated_at = CURRENT_TIMESTAMP
+                WHERE operation_requests.status = 'FAILED'
+                """).param("id", operationId).param("tenant", tenantId)
+                .param("key", orderId.toString()).param("actor", actorId).update();
+        if (claimed == 0) {
+            throw new Conflict("Order reservation needs reconciliation");
+        }
+        return Optional.of(new ReservationAttempt(operationId, items));
+    }
+
+    @Override
+    @Transactional
+    public void finishConfirmation(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, UUID reservationId) {
+        Order order = lockOrder(tenantId, orderId);
+        requireCreator(order, actorId);
+        if (reservationId != null && reservationId.equals(order.reservationId())
+                && "AWAITING_PAYMENT".equals(order.status())) {
+            return;
+        }
+        int updated = jdbc.sql("""
+                UPDATE operation_requests SET status = :status, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND operation_type = 'RESERVE_ORDER' AND request_key = :key
+                  AND operation_id = :id AND status = 'PROCESSING'
+                """).param("status", reservationId == null ? "FAILED" : "SUCCEEDED")
+                .param("tenant", tenantId).param("key", orderId.toString()).param("id", operationId).update();
+        if (updated == 0 || !"DRAFT".equals(order.status())) {
+            throw new Conflict("Reservation attempt is no longer active");
+        }
+        if (reservationId == null) {
+            return;
+        }
+        orderSql("""
+                UPDATE orders SET status = 'AWAITING_PAYMENT', reservation_id = :reservation,
+                    confirmed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND order_id = :order
+                """, tenantId, orderId).param("reservation", reservationId).update();
+        history(tenantId, actorId, orderId, "CONFIRM_ORDER", "DRAFT", "AWAITING_PAYMENT");
+    }
+
+    @Override
+    @Transactional
+    public Optional<UUID> prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason) {
+        Order order = lockOrder(tenantId, orderId);
+        if ("CANCELLED".equals(order.status())) {
+            return Optional.empty();
+        }
+        if ("DRAFT".equals(order.status())) {
+            if (order.hasPayment() || order.reservationId() != null
+                    || attempt(tenantId, orderId).filter(value -> "PROCESSING".equals(value.status())).isPresent()) {
+                throw new Conflict("Order reservation needs reconciliation");
+            }
+            writeCancellation(tenantId, actorId, orderId, reason, order.status());
+            return Optional.empty();
+        }
+        requireCancellableReservation(order);
+        return Optional.of(order.reservationId());
+    }
+
+    @Override
+    @Transactional
+    public void finishCancellation(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, String reason) {
+        Order order = lockOrder(tenantId, orderId);
+        if ("CANCELLED".equals(order.status())) {
+            return;
+        }
+        requireCancellableReservation(order);
+        if (!Objects.equals(reservationId, order.reservationId())) {
+            throw new Conflict("Order reservation changed");
+        }
+        writeCancellation(tenantId, actorId, orderId, reason, order.status());
+    }
+
+    private Optional<Attempt> attempt(UUID tenantId, UUID orderId) {
+        return jdbc.sql("""
+                SELECT operation_id, status FROM operation_requests
+                WHERE tenant_id = :tenant AND operation_type = 'RESERVE_ORDER' AND request_key = :key
+                """).param("tenant", tenantId).param("key", orderId.toString())
+                .query((row, index) -> new Attempt(row.getObject("operation_id", UUID.class), row.getString("status")))
+                .optional();
+    }
+
+    private Order lockOrder(UUID tenantId, UUID orderId) {
+        return orderSql("""
+                SELECT status, created_by, reservation_id, (payment_id IS NOT NULL OR paid_at IS NOT NULL) AS has_payment
+                FROM orders WHERE tenant_id = :tenant AND order_id = :order FOR UPDATE
+                """, tenantId, orderId)
+                .query((row, index) -> new Order(row.getString("status"), row.getObject("created_by", UUID.class),
+                        row.getObject("reservation_id", UUID.class), row.getBoolean("has_payment")))
+                .optional().orElseThrow(NotFound::new);
+    }
+
+    private static void requireCreator(Order order, UUID actorId) {
+        if (!actorId.equals(order.creator())) {
+            throw new NotFound();
+        }
+    }
+
+    private static void requireCancellableReservation(Order order) {
+        if (!"AWAITING_PAYMENT".equals(order.status()) || order.hasPayment() || order.reservationId() == null) {
+            throw new Conflict("Order is not eligible for cancellation before payment");
+        }
+    }
+
+    private void writeCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason, String oldStatus) {
+        orderSql("""
+                UPDATE orders SET status = 'CANCELLED', cancellation_reason = :reason,
+                    cancelled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND order_id = :order
+                """, tenantId, orderId).param("reason", reason).update();
+        history(tenantId, actorId, orderId, "CANCEL_ORDER", oldStatus, "CANCELLED");
+    }
+
+    private void history(UUID tenantId, UUID actorId, UUID orderId, String action, String oldStatus, String newStatus) {
+        orderSql("""
+                INSERT INTO order_history (history_id, tenant_id, order_id, action, old_status, new_status,
+                    actor_user_id, occurred_at)
+                VALUES (:id, :tenant, :order, :action, :oldStatus, :newStatus, :actor, CURRENT_TIMESTAMP)
+                """, tenantId, orderId).param("id", UUID.randomUUID()).param("action", action)
+                .param("oldStatus", oldStatus).param("newStatus", newStatus).param("actor", actorId).update();
+    }
+
+    private JdbcClient.StatementSpec orderSql(String sql, UUID tenantId, UUID orderId) {
+        return jdbc.sql(sql).param("tenant", tenantId).param("order", orderId);
+    }
+
+    private record Order(String status, UUID creator, UUID reservationId, boolean hasPayment) {
+    }
+
+    private record Attempt(UUID id, String status) {
+    }
+}
