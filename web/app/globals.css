@@ -92,6 +92,7 @@ small {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 .muted {
   color: var(--muted);
@@ -590,6 +591,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  width: 100%;
+  min-width: 0;
   max-width: 1800px;
   margin: auto;
 }
@@ -633,6 +636,8 @@ textarea {
   border-radius: 8px;
   overflow: hidden;
   background: white;
+  min-width: 0;
+  max-width: 100%;
 }
 .panel-heading {
   padding: 20px 24px;
@@ -706,6 +711,7 @@ textarea {
 }
 .table-scroll {
   overflow-x: auto;
+  max-width: 100%;
 }
 table {
   width: 100%;

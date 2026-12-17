@@ -22,6 +22,7 @@ export function StockCountTab({
   onClearInitialProduct,
   onInspectLedger,
   onSessionChanged,
+  onHistoryChanged,
   onNotify,
 }: {
   tenantId: string;
@@ -33,6 +34,7 @@ export function StockCountTab({
   onClearInitialProduct?: () => void;
   onInspectLedger?: (productId: string) => void;
   onSessionChanged: (activeSession: CountSessionView | null) => void;
+  onHistoryChanged?: () => void;
   onNotify: (msg: string) => void;
 }) {
   const canCount = permissions.includes("inventory.count");
@@ -149,6 +151,7 @@ export function StockCountTab({
             setSubTab("session");
           }}
           onInspectLedger={onInspectLedger}
+          onHistoryChanged={onHistoryChanged}
           onNotify={onNotify}
         />
       )}

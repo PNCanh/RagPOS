@@ -205,8 +205,8 @@ export function OwnerAlertsBar({
         aria-label="Cảnh báo Chủ hộ"
         style={{ borderColor: "#f59e0b", background: "#fffbeb" }}
       >
-        <div className="panel-body row between wrap" style={{ padding: "14px 20px" }}>
-          <div className="row wrap" style={{ gap: 10 }}>
+        <div className="panel-body row between wrap" style={{ padding: "14px 20px", gap: 12 }}>
+          <div className="row wrap" style={{ gap: 10, minWidth: 0 }}>
             <Badge tone="amber">{unackCount} cảnh báo chưa xác nhận</Badge>
             {latest && (
               <span>
@@ -217,7 +217,7 @@ export function OwnerAlertsBar({
               </span>
             )}
           </div>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             {latest && (
               <Button
                 variant="secondary"

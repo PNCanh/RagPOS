@@ -320,7 +320,7 @@ export function AdjustmentQueuePanel({
 
   return (
     <div className="stack">
-      {(approveSub.isLocked || approveSub.state.errorMessage) && (
+      {(approveSub.isLocked || approveSub.state.errorMessage || approveSub.refreshError) && (
         <RecoveryBanner
           state={approveSub.state}
           formError={approveErrorText}
@@ -338,7 +338,7 @@ export function AdjustmentQueuePanel({
         />
       )}
 
-      {!rejectTarget && (rejectSub.isLocked || rejectSub.state.errorMessage) && (
+      {!rejectTarget && (rejectSub.isLocked || rejectSub.state.errorMessage || rejectSub.refreshError) && (
         <RecoveryBanner
           state={rejectSub.state}
           formError={rejectErrorText}

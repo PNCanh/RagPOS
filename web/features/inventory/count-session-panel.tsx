@@ -875,7 +875,7 @@ export function CountSessionPanel({
         </div>
       )}
 
-      {(openSub.isLocked || openSub.state.errorMessage) && (
+      {(openSub.isLocked || openSub.state.errorMessage || openSub.refreshError) && (
         <RecoveryBanner
           state={openSub.state}
           formError={openErrorText}
@@ -897,7 +897,7 @@ export function CountSessionPanel({
         />
       )}
 
-      {(extendSub.isLocked || extendSub.state.errorMessage) && (
+      {(extendSub.isLocked || extendSub.state.errorMessage || extendSub.refreshError) && (
         <RecoveryBanner
           state={extendSub.state}
           formError={extendErrorText}
@@ -915,7 +915,7 @@ export function CountSessionPanel({
         />
       )}
 
-      {(cancelSub.isLocked || cancelSub.state.errorMessage) && (
+      {(cancelSub.isLocked || cancelSub.state.errorMessage || cancelSub.refreshError) && (
         <RecoveryBanner
           state={cancelSub.state}
           formError={cancelErrorText}
@@ -933,7 +933,7 @@ export function CountSessionPanel({
         />
       )}
 
-      {(submitSub.isLocked || submitSub.state.errorMessage) && (
+      {(submitSub.isLocked || submitSub.state.errorMessage || submitSub.refreshError) && (
         <RecoveryBanner
           state={submitSub.state}
           formError={submitErrorText}
@@ -1133,7 +1133,7 @@ export function CountSessionPanel({
               ) : catalogProducts.length === 0 ? (
                 <EmptyState text="Không tìm thấy sản phẩm đang bán phù hợp." />
               ) : (
-                <div className="table-wrap">
+                <div className="table-scroll">
                   <table>
                     <thead>
                       <tr>
