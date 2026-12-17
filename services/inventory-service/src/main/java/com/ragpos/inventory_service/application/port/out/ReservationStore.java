@@ -6,6 +6,7 @@ import com.ragpos.inventory_service.domain.model.PriceVerificationStatus;
 import com.ragpos.inventory_service.domain.model.ReleaseReasonCode;
 import com.ragpos.inventory_service.domain.model.ReservationStatus;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,7 @@ public interface ReservationStore {
 
 	PendingPostCheckRecord holdStockPendingPostCheck(ReserveHoldCommand cmd);
 
-	ReservationResult finalizeVerified(
+	FinalizeVerifyOutcome finalizeVerified(
 			UUID tenantId,
 			UUID reservationId,
 			UUID operationId,
@@ -59,6 +60,14 @@ public interface ReservationStore {
 
 	List<DueReservationRecord> findDueForReconciliation(Instant now, int limit);
 
+	default List<DueReservationRecord> claimDueForReconciliation(
+			Instant now,
+			String ownerId,
+			Duration leaseDuration,
+			int limit) {
+		return findDueForReconciliation(now, limit);
+	}
+
 	void expireFromReconciliation(
 			UUID tenantId,
 			UUID reservationId,
@@ -66,6 +75,19 @@ public interface ReservationStore {
 			String triggerType,
 			UUID requestedBy,
 			String detail);
+
+	default boolean expireFromReconciliation(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String triggerType,
+			UUID requestedBy,
+			String detail) {
+		expireFromReconciliation(tenantId, reservationId, now, triggerType, requestedBy, detail);
+		return true;
+	}
 
 	void recordReconciliationUnknown(
 			UUID tenantId,
@@ -77,6 +99,22 @@ public interface ReservationStore {
 			String detail,
 			boolean createOverdueAlert);
 
+	default boolean recordReconciliationUnknown(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			String triggerType,
+			UUID requestedBy,
+			Instant now,
+			Instant nextAttemptAt,
+			String detail,
+			boolean createOverdueAlert) {
+		recordReconciliationUnknown(
+				tenantId, reservationId, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
+		return true;
+	}
+
 	void recordReconciliationPaidConfirmed(
 			UUID tenantId,
 			UUID reservationId,
@@ -85,12 +123,37 @@ public interface ReservationStore {
 			Instant now,
 			String detail);
 
+	default boolean recordReconciliationPaidConfirmed(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			String triggerType,
+			UUID requestedBy,
+			Instant now,
+			String detail) {
+		recordReconciliationPaidConfirmed(tenantId, reservationId, triggerType, requestedBy, now, detail);
+		return true;
+	}
+
 	RecheckStartOutcome beginOrReplayRecheck(
 			UUID tenantId,
 			UUID reservationId,
 			UUID actorUserId,
 			String requestKey,
 			String requestHash);
+
+	default void recordRecheckHttpOutcome(
+			UUID tenantId,
+			UUID reservationId,
+			UUID actorUserId,
+			String requestKey,
+			VerificationOutcome outcome,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String detail) {
+	}
 
 	RecheckResult finalizeRecheckOutcome(
 			UUID tenantId,
@@ -100,6 +163,19 @@ public interface ReservationStore {
 			VerificationOutcome outcome,
 			Instant now,
 			String detail);
+
+	default RecheckResult finalizeRecheckOutcome(
+			UUID tenantId,
+			UUID reservationId,
+			UUID actorUserId,
+			String requestKey,
+			VerificationOutcome outcome,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String detail) {
+		return finalizeRecheckOutcome(tenantId, reservationId, actorUserId, requestKey, outcome, now, detail);
+	}
 
 	UUID recordLatePaymentAfterRelease(LatePaymentCommand cmd, Instant now);
 
@@ -155,6 +231,15 @@ public interface ReservationStore {
 			PriceVerificationStatus priceVerificationStatus,
 			Instant expiresAt,
 			List<ReservationItemView> items) {
+	}
+
+	sealed interface FinalizeVerifyOutcome
+			permits FinalizeVerifyOutcome.Verified, FinalizeVerifyOutcome.ExpiredDuringVerification {
+		record Verified(ReservationResult result) implements FinalizeVerifyOutcome {
+		}
+
+		record ExpiredDuringVerification(UUID reservationId, Instant expiresAt) implements FinalizeVerifyOutcome {
+		}
 	}
 
 	sealed interface ReserveOperationCheck
@@ -257,14 +342,42 @@ public interface ReservationStore {
 			Instant nextReconciliationAt,
 			int reconciliationAttempts,
 			Instant reconciliationAlertedAt,
-			Instant createdAt) {
+			Instant createdAt,
+			UUID lockToken,
+			long fenceVersion,
+			String lastReconciliationOutcome) {
+		public DueReservationRecord(
+				UUID tenantId,
+				UUID reservationId,
+				UUID orderId,
+				Instant expiresAt,
+				Instant lastReconciliationAt,
+				Instant nextReconciliationAt,
+				int reconciliationAttempts,
+				Instant reconciliationAlertedAt,
+				Instant createdAt) {
+			this(tenantId, reservationId, orderId, expiresAt, lastReconciliationAt, nextReconciliationAt,
+					reconciliationAttempts, reconciliationAlertedAt, createdAt, null, 0L, null);
+		}
 	}
 
-	sealed interface RecheckStartOutcome permits RecheckStartOutcome.AlreadyDecided, RecheckStartOutcome.Proceed {
+	sealed interface RecheckStartOutcome
+			permits RecheckStartOutcome.AlreadyDecided, RecheckStartOutcome.Proceed, RecheckStartOutcome.ResumeFinalize {
 		record AlreadyDecided(RecheckResult result) implements RecheckStartOutcome {
 		}
 
-		record Proceed(UUID orderId) implements RecheckStartOutcome {
+		record Proceed(UUID orderId, UUID lockToken, long fenceVersion) implements RecheckStartOutcome {
+			public Proceed(UUID orderId) {
+				this(orderId, null, 0L);
+			}
+		}
+
+		record ResumeFinalize(
+				UUID orderId,
+				VerificationOutcome outcome,
+				UUID lockToken,
+				long fenceVersion,
+				String detail) implements RecheckStartOutcome {
 		}
 	}
 
@@ -361,7 +474,26 @@ public interface ReservationStore {
 			Instant reconciliationAlertedAt,
 			String lastOutcome,
 			String lastDetail,
-			Instant lastCheckedAt) {
+			Instant lastCheckedAt,
+			boolean canManualRecheck) {
+		public ReconciliationItemView(
+				UUID reservationId,
+				UUID orderId,
+				ReservationStatus status,
+				PriceVerificationStatus priceVerificationStatus,
+				boolean requiresReconciliation,
+				Instant expiresAt,
+				Instant lastReconciliationAt,
+				Instant nextReconciliationAt,
+				int reconciliationAttempts,
+				Instant reconciliationAlertedAt,
+				String lastOutcome,
+				String lastDetail,
+				Instant lastCheckedAt) {
+			this(reservationId, orderId, status, priceVerificationStatus, requiresReconciliation, expiresAt,
+					lastReconciliationAt, nextReconciliationAt, reconciliationAttempts, reconciliationAlertedAt,
+					lastOutcome, lastDetail, lastCheckedAt, false);
+		}
 	}
 
 	record ReconciliationQueuePage(

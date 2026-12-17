@@ -37,11 +37,13 @@ public class ReconcileReservations {
 	public static final Duration OVERDUE_RECHECK_BACKOFF = Duration.ofMinutes(5);
 	public static final Duration POST_CHECK_RECOVER_AFTER = Duration.ofSeconds(15);
 	public static final Duration POST_CHECK_STALE_RELEASE_AFTER = Duration.ofSeconds(30);
+	public static final Duration RECONCILIATION_LEASE_DURATION = Duration.ofSeconds(30);
 
 	private final ReservationStore store;
 	private final ReserveOrderStock reserveOrderStock;
 	private final OrderPaymentReconciliationClient reconciliationClient;
 	private final Clock clock;
+	private final String workerOwnerId = "worker-" + UUID.randomUUID();
 
 	@Autowired
 	public ReconcileReservations(
@@ -84,38 +86,49 @@ public class ReconcileReservations {
 			}
 		}
 
-		// 2. Process expired ACTIVE (already VERIFIED) reservations via Order/Payment reconciliation
-		List<DueReservationRecord> dueList = store.findDueForReconciliation(effectiveNow, 100);
+		// 2. Claim & process expired ACTIVE (already VERIFIED) reservations via Order/Payment reconciliation (D12-03)
+		List<DueReservationRecord> dueList = store.claimDueForReconciliation(
+				effectiveNow, workerOwnerId, RECONCILIATION_LEASE_DURATION, 100);
 		for (DueReservationRecord due : dueList) {
-			VerificationOutcome outcome = reconciliationClient.verifyAndCloseUnpaid(
-					due.tenantId(), due.orderId(), due.reservationId());
+			VerificationOutcome outcome;
+			try {
+				outcome = reconciliationClient.verifyAndCloseUnpaid(
+						due.tenantId(), due.orderId(), due.reservationId());
+			} catch (RuntimeException ex) {
+				log.warn("Reconciliation client error for reservation {}: {}", due.reservationId(), ex.getClass().getSimpleName());
+				outcome = VerificationOutcome.UNKNOWN;
+			}
+			Instant decisionNow = now == null ? clock.instant() : effectiveNow;
 			switch (outcome) {
 				case CLOSED_UNPAID -> {
-					store.expireFromReconciliation(
-							due.tenantId(), due.reservationId(), effectiveNow,
+					if (store.expireFromReconciliation(
+							due.tenantId(), due.reservationId(), due.lockToken(), due.fenceVersion(), decisionNow,
 							"EXPIRY_CHECK", null,
-							"Order/Payment xác nhận đơn chưa thanh toán và đã khóa thu tiền.");
-					processed++;
+							"Order/Payment xác nhận đơn chưa thanh toán và đã khóa thu tiền.")) {
+						processed++;
+					}
 				}
 				case PAID -> {
-					store.recordReconciliationPaidConfirmed(
-							due.tenantId(), due.reservationId(),
-							"EXPIRY_CHECK", null, effectiveNow,
-							"Đơn hàng đã thanh toán khi giữ chỗ hết hạn; giữ ACTIVE chờ xuất bán.");
-					processed++;
+					if (store.recordReconciliationPaidConfirmed(
+							due.tenantId(), due.reservationId(), due.lockToken(), due.fenceVersion(),
+							"EXPIRY_CHECK", null, decisionNow,
+							"Đơn hàng đã thanh toán khi giữ chỗ hết hạn; giữ ACTIVE chờ xuất bán.")) {
+						processed++;
+					}
 				}
 				case UNKNOWN -> {
-					boolean overdueOver5Min = effectiveNow.isAfter(due.expiresAt().plus(OVERDUE_ALERT_THRESHOLD));
+					boolean overdueOver5Min = decisionNow.isAfter(due.expiresAt().plus(OVERDUE_ALERT_THRESHOLD));
 					Instant nextAttempt = overdueOver5Min
-							? effectiveNow.plus(OVERDUE_RECHECK_BACKOFF)
-							: effectiveNow.plus(SHORT_RECHECK_BACKOFF);
+							? decisionNow.plus(OVERDUE_RECHECK_BACKOFF)
+							: decisionNow.plus(SHORT_RECHECK_BACKOFF);
 					boolean createOverdueAlert = overdueOver5Min && due.reconciliationAlertedAt() == null;
-					store.recordReconciliationUnknown(
-							due.tenantId(), due.reservationId(),
-							"EXPIRY_CHECK", null, effectiveNow, nextAttempt,
+					if (store.recordReconciliationUnknown(
+							due.tenantId(), due.reservationId(), due.lockToken(), due.fenceVersion(),
+							"EXPIRY_CHECK", null, decisionNow, nextAttempt,
 							"Không thể xác nhận trạng thái thanh toán từ Order/Payment (UNKNOWN).",
-							createOverdueAlert);
-					processed++;
+							createOverdueAlert)) {
+						processed++;
+					}
 				}
 			}
 		}
@@ -138,15 +151,31 @@ public class ReconcileReservations {
 		if (start instanceof RecheckStartOutcome.AlreadyDecided decided) {
 			return decided.result();
 		}
-		UUID orderId = ((RecheckStartOutcome.Proceed) start).orderId();
-		VerificationOutcome outcome = reconciliationClient.verifyAndCloseUnpaid(tenantId, orderId, reservationId);
-		Instant now = clock.instant();
-		String detail = switch (outcome) {
+		if (start instanceof RecheckStartOutcome.ResumeFinalize resume) {
+			String detail = resume.detail() != null ? resume.detail() : detailForManualRecheck(resume.outcome());
+			return store.finalizeRecheckOutcome(
+					tenantId, reservationId, actorId, normalizedKey, resume.outcome(),
+					resume.lockToken(), resume.fenceVersion(), clock.instant(), detail);
+		}
+		RecheckStartOutcome.Proceed proceed = (RecheckStartOutcome.Proceed) start;
+		VerificationOutcome outcome = reconciliationClient.verifyAndCloseUnpaid(
+				tenantId, proceed.orderId(), reservationId);
+		Instant httpNow = clock.instant();
+		String detail = detailForManualRecheck(outcome);
+		store.recordRecheckHttpOutcome(
+				tenantId, reservationId, actorId, normalizedKey, outcome,
+				proceed.lockToken(), proceed.fenceVersion(), httpNow, detail);
+		return store.finalizeRecheckOutcome(
+				tenantId, reservationId, actorId, normalizedKey, outcome,
+				proceed.lockToken(), proceed.fenceVersion(), clock.instant(), detail);
+	}
+
+	private static String detailForManualRecheck(VerificationOutcome outcome) {
+		return switch (outcome) {
 			case CLOSED_UNPAID -> "Kiểm tra thủ công xác nhận đơn chưa thanh toán và đã khóa thu tiền; giải phóng giữ chỗ.";
 			case PAID -> "Kiểm tra thủ công phát hiện đơn đã thanh toán; giữ nguyên ACTIVE để hoàn tất xuất bán.";
 			case UNKNOWN -> "Kiểm tra thủ công chưa xác nhận được trạng thái thanh toán (UNKNOWN).";
 		};
-		return store.finalizeRecheckOutcome(tenantId, reservationId, actorId, normalizedKey, outcome, now, detail);
 	}
 
 	public UUID recordLatePaymentAfterRelease(LatePaymentCommand cmd) {

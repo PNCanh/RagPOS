@@ -1,5 +1,6 @@
 package com.ragpos.inventory_service.adapter.out.persistence;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.ragpos.inventory_service.application.port.out.ActiveCountLockChecker;
 import com.ragpos.inventory_service.application.port.out.OrderPaymentReconciliationClient.VerificationOutcome;
 import com.ragpos.inventory_service.application.port.out.OutboxStore;
@@ -13,9 +14,11 @@ import com.ragpos.inventory_service.domain.model.ReleaseReasonCode;
 import com.ragpos.inventory_service.domain.model.ReservationStatus;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,11 +37,14 @@ public class JdbcReservationStore implements ReservationStore {
 	private static final String DEFAULT_SOURCE_SERVICE = "order-service";
 	private static final String OWNER_SOURCE_SERVICE = "inventory-service";
 
+	private static final Duration RECHECK_LEASE_DURATION = Duration.ofSeconds(30);
+
 	private final JdbcClient jdbc;
 	private final OperationRequestSupport operations;
 	private final ActiveCountLockChecker activeCountLocks;
 	private final OutboxStore outboxStore;
 	private final ObjectMapper objectMapper;
+	private final Clock clock;
 
 	public JdbcReservationStore(
 			JdbcClient jdbc,
@@ -46,11 +52,23 @@ public class JdbcReservationStore implements ReservationStore {
 			ActiveCountLockChecker activeCountLocks,
 			OutboxStore outboxStore,
 			ObjectMapper objectMapper) {
+		this(jdbc, operations, activeCountLocks, outboxStore, objectMapper, Clock.systemUTC());
+	}
+
+	@Autowired
+	public JdbcReservationStore(
+			JdbcClient jdbc,
+			OperationRequestSupport operations,
+			ActiveCountLockChecker activeCountLocks,
+			OutboxStore outboxStore,
+			ObjectMapper objectMapper,
+			Clock clock) {
 		this.jdbc = jdbc;
 		this.operations = operations;
 		this.activeCountLocks = activeCountLocks;
 		this.outboxStore = outboxStore;
 		this.objectMapper = objectMapper;
+		this.clock = clock == null ? Clock.systemUTC() : clock;
 	}
 
 	@Override
@@ -170,13 +188,17 @@ public class JdbcReservationStore implements ReservationStore {
 		if (!lineErrors.isEmpty()) {
 			String primaryCode = lineErrors.stream()
 					.anyMatch(e -> "PRICE_CHANGED_BEFORE_RESERVE".equals(e.code()))
-					? "RESERVATION_REJECTED"
+					? "PRICE_CHANGED_BEFORE_RESERVE"
 					: "RESERVATION_REJECTED";
 			throw InventoryException.conflictLines(
 					primaryCode,
 					"Không thể giữ hàng cho đơn hàng do tồn kho khả dụng, kiểm kê hoặc giá sản phẩm thay đổi.",
 					lineErrors);
 		}
+
+		// D12-05: Compute effective reservation timestamp & 10-minute TTL AFTER acquiring all balance locks.
+		Instant lockNow = clock.instant();
+		Instant expiresAt = lockNow.plus(Duration.ofMinutes(10));
 
 		List<ExpectedPriceItem> expectedPrices = cmd.lines().stream()
 				.map(l -> new ExpectedPriceItem(
@@ -202,10 +224,10 @@ public class JdbcReservationStore implements ReservationStore {
 					""")
 					.param("tenantId", cmd.tenantId())
 					.param("orderId", cmd.orderId())
-					.param("expiresAt", Timestamp.from(cmd.expiresAt()))
+					.param("expiresAt", Timestamp.from(expiresAt))
 					.param("reserveOpId", cmd.operationId())
 					.param("snapshot", snapshotJson)
-					.param("now", Timestamp.from(cmd.now()))
+					.param("now", Timestamp.from(lockNow))
 					.query(UUID.class)
 					.single();
 		} catch (DataIntegrityViolationException ex) {
@@ -227,7 +249,7 @@ public class JdbcReservationStore implements ReservationStore {
 					.param("orderItemId", line.orderItemId())
 					.param("productId", line.productId())
 					.param("quantity", line.quantity())
-					.param("now", Timestamp.from(cmd.now()))
+					.param("now", Timestamp.from(lockNow))
 					.update();
 
 			LockedBal bal = lockedBalances.get(line.productId());
@@ -240,7 +262,7 @@ public class JdbcReservationStore implements ReservationStore {
 					WHERE tenant_id = :tenantId AND product_id = :productId
 					""")
 					.param("rAfter", rAfter)
-					.param("now", Timestamp.from(cmd.now()))
+					.param("now", Timestamp.from(lockNow))
 					.param("tenantId", cmd.tenantId())
 					.param("productId", line.productId())
 					.update();
@@ -249,7 +271,7 @@ public class JdbcReservationStore implements ReservationStore {
 			insertReservationHistory(
 					cmd.tenantId(), reservationId, line.productId(), "RESERVE",
 					line.quantity(), rBefore, rAfter, null, cmd.callerService(),
-					"Giữ hàng đơn " + cmd.orderId(), cmd.now());
+					"Giữ hàng đơn " + cmd.orderId(), lockNow);
 		}
 
 		// Store reservationId into PROCESSING operation_requests row for lookup visibility
@@ -262,39 +284,40 @@ public class JdbcReservationStore implements ReservationStore {
 						"resourceId", reservationId,
 						"reservationId", reservationId,
 						"orderId", cmd.orderId())))
-				.param("now", Timestamp.from(cmd.now()))
+				.param("now", Timestamp.from(lockNow))
 				.param("tenantId", cmd.tenantId())
 				.param("opId", claim.operationId())
 				.update();
 
 		return new PendingPostCheckRecord(
 				cmd.tenantId(), reservationId, cmd.orderId(), cmd.operationId(),
-				cmd.expiresAt(), cmd.now(), expectedPrices);
+				expiresAt, lockNow, expectedPrices);
 	}
 
 	@Override
 	@Transactional
-	public ReservationResult finalizeVerified(
+	public FinalizeVerifyOutcome finalizeVerified(
 			UUID tenantId,
 			UUID reservationId,
 			UUID operationId,
 			Instant now) {
 		ReservationRow row = lockReservation(tenantId, reservationId)
 				.orElseThrow(() -> InventoryException.notFound("RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ."));
+		// D12-05: Evaluate clock AFTER acquiring row lock so blocked transactions cannot miss deadline.
+		Instant lockNow = clock.instant();
 		if (row.status() == ReservationStatus.ACTIVE && row.priceVerificationStatus() == PriceVerificationStatus.VERIFIED) {
 			List<ReservationItemView> items = loadItemsOrdered(tenantId, reservationId);
-			return new ReservationResult(row.reservationId(), row.orderId(), row.status(), row.priceVerificationStatus(), row.expiresAt(), items);
+			return new FinalizeVerifyOutcome.Verified(
+					new ReservationResult(row.reservationId(), row.orderId(), row.status(), row.priceVerificationStatus(), row.expiresAt(), items));
 		}
 		if (row.status() != ReservationStatus.ACTIVE || row.priceVerificationStatus() != PriceVerificationStatus.PENDING_POST_CHECK) {
 			throw InventoryException.conflict(
 					"RESERVATION_POST_CHECK_ALREADY_RESOLVED",
 					"Giữ chỗ đã được xử lý trạng thái (" + row.status() + " / " + row.priceVerificationStatus() + ").");
 		}
-		if (!now.isBefore(row.expiresAt())) {
-			expirePendingLocked(tenantId, row, operationId, now);
-			throw InventoryException.conflict(
-					"RESERVATION_EXPIRED_DURING_VERIFICATION",
-					"Giữ chỗ đã quá hạn 10 phút trước khi chốt xác minh giá.");
+		if (!lockNow.isBefore(row.expiresAt())) {
+			expirePendingLocked(tenantId, row, operationId, lockNow);
+			return new FinalizeVerifyOutcome.ExpiredDuringVerification(reservationId, row.expiresAt());
 		}
 
 		jdbc.sql("""
@@ -302,7 +325,7 @@ public class JdbcReservationStore implements ReservationStore {
 				SET price_verification_status = 'VERIFIED', updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
-				.param("now", Timestamp.from(now))
+				.param("now", Timestamp.from(lockNow))
 				.param("tenantId", tenantId)
 				.param("reservationId", reservationId)
 				.update();
@@ -313,8 +336,8 @@ public class JdbcReservationStore implements ReservationStore {
 				PriceVerificationStatus.VERIFIED, row.expiresAt(), items);
 
 		markReserveOperationStatus(tenantId, operationId, "SUCCEEDED",
-				objectMapper.writeValueAsString(result), null, now);
-		return result;
+				objectMapper.writeValueAsString(result), null, lockNow);
+		return new FinalizeVerifyOutcome.Verified(result);
 	}
 
 	@Override
@@ -343,6 +366,12 @@ public class JdbcReservationStore implements ReservationStore {
 				    released_at = :now,
 				    release_reason_code = 'PRICE_CHANGED_CONCURRENTLY',
 				    release_reason = :reason,
+				    requires_reconciliation = false,
+				    next_reconciliation_at = NULL,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
 				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
@@ -391,6 +420,12 @@ public class JdbcReservationStore implements ReservationStore {
 				    released_at = :now,
 				    release_reason_code = 'SYSTEM_ERROR',
 				    release_reason = :reason,
+				    requires_reconciliation = false,
+				    next_reconciliation_at = NULL,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
 				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
@@ -477,6 +512,12 @@ public class JdbcReservationStore implements ReservationStore {
 					    released_at = :now,
 					    release_reason_code = :reasonCode,
 					    release_reason = :reasonDetail,
+					    requires_reconciliation = false,
+					    next_reconciliation_at = NULL,
+					    reconciliation_lock_token = NULL,
+					    reconciliation_lock_owner = NULL,
+					    reconciliation_lock_expires_at = NULL,
+					    reconciliation_fence_version = reconciliation_fence_version + 1,
 					    updated_at = :now
 					WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 					""")
@@ -486,6 +527,16 @@ public class JdbcReservationStore implements ReservationStore {
 					.param("tenantId", cmd.tenantId())
 					.param("reservationId", cmd.reservationId())
 					.update();
+			if (row.reserveOperationId() != null) {
+				String pendingReleaseFailJson = objectMapper.writeValueAsString(Map.of(
+						"resourceId", row.reservationId(),
+						"reservationId", row.reservationId(),
+						"orderId", row.orderId(),
+						"errorCode", "RESERVATION_RELEASED_BEFORE_VERIFICATION",
+						"rejectionClass", RejectionClass.DEFINITIVE_BUSINESS_REJECTION.name()));
+				markReserveOperationStatus(cmd.tenantId(), row.reserveOperationId(), "FAILED",
+						pendingReleaseFailJson, cmd.reasonDetail(), cmd.now());
+			}
 			targetStatus = ReservationStatus.RELEASED;
 			releasedAt = cmd.now();
 		}
@@ -657,6 +708,11 @@ public class JdbcReservationStore implements ReservationStore {
 				    issue_operation_id = :issueOpId,
 				    payment_id = :paymentId,
 				    requires_reconciliation = false,
+				    next_reconciliation_at = NULL,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
 				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
@@ -685,27 +741,69 @@ public class JdbcReservationStore implements ReservationStore {
 		return jdbc.sql("""
 				SELECT tenant_id, reservation_id, order_id, expires_at,
 				       last_reconciliation_at, next_reconciliation_at,
-				       reconciliation_attempts, reconciliation_alerted_at, created_at
+				       reconciliation_attempts, reconciliation_alerted_at, created_at,
+				       reconciliation_lock_token, reconciliation_fence_version, last_reconciliation_outcome
 				FROM stock_reservations
 				WHERE status = 'ACTIVE'
 				  AND price_verification_status = 'VERIFIED'
 				  AND expires_at <= :now
 				  AND (next_reconciliation_at IS NULL OR next_reconciliation_at <= :now)
-				ORDER BY expires_at ASC
+				  AND (reconciliation_lock_expires_at IS NULL OR reconciliation_lock_expires_at <= :now)
+				ORDER BY expires_at ASC, reservation_id ASC
 				LIMIT :limit
 				""")
 				.param("now", Timestamp.from(now))
 				.param("limit", safeLimit)
-				.query((rs, rowNum) -> new DueReservationRecord(
-						rs.getObject("tenant_id", UUID.class),
-						rs.getObject("reservation_id", UUID.class),
-						rs.getObject("order_id", UUID.class),
-						rs.getTimestamp("expires_at").toInstant(),
-						toInstant(rs.getTimestamp("last_reconciliation_at")),
-						toInstant(rs.getTimestamp("next_reconciliation_at")),
-						rs.getInt("reconciliation_attempts"),
-						toInstant(rs.getTimestamp("reconciliation_alerted_at")),
-						rs.getTimestamp("created_at").toInstant()))
+				.query(JdbcReservationStore::mapDueReservationRecord)
+				.list();
+	}
+
+	@Override
+	@Transactional
+	public List<DueReservationRecord> claimDueForReconciliation(
+			Instant now,
+			String ownerId,
+			Duration leaseDuration,
+			int limit) {
+		int safeLimit = Math.max(1, Math.min(limit, 200));
+		Instant effectiveNow = now == null ? clock.instant() : now;
+		Duration safeLease = (leaseDuration == null || leaseDuration.isNegative() || leaseDuration.isZero())
+				? RECHECK_LEASE_DURATION
+				: leaseDuration;
+		String safeOwner = (ownerId == null || ownerId.isBlank()) ? OWNER_SOURCE_SERVICE : ownerId.trim();
+		Instant leaseExpiresAt = effectiveNow.plus(safeLease);
+		return jdbc.sql("""
+				WITH due AS (
+				    SELECT tenant_id, reservation_id
+				    FROM stock_reservations
+				    WHERE status = 'ACTIVE'
+				      AND price_verification_status = 'VERIFIED'
+				      AND expires_at <= :now
+				      AND (next_reconciliation_at IS NULL OR next_reconciliation_at <= :now)
+				      AND (reconciliation_lock_expires_at IS NULL OR reconciliation_lock_expires_at <= :now)
+				    ORDER BY expires_at ASC, reservation_id ASC
+				    LIMIT :limit
+				    FOR UPDATE SKIP LOCKED
+				)
+				UPDATE stock_reservations r
+				SET reconciliation_lock_token = gen_random_uuid(),
+				    reconciliation_lock_owner = :ownerId,
+				    reconciliation_lock_expires_at = :leaseExpiresAt,
+				    reconciliation_fence_version = r.reconciliation_fence_version + 1,
+				    updated_at = :now
+				FROM due
+				WHERE r.tenant_id = due.tenant_id
+				  AND r.reservation_id = due.reservation_id
+				RETURNING r.tenant_id, r.reservation_id, r.order_id, r.expires_at,
+				          r.last_reconciliation_at, r.next_reconciliation_at,
+				          r.reconciliation_attempts, r.reconciliation_alerted_at, r.created_at,
+				          r.reconciliation_lock_token, r.reconciliation_fence_version, r.last_reconciliation_outcome
+				""")
+				.param("now", Timestamp.from(effectiveNow))
+				.param("ownerId", safeOwner)
+				.param("leaseExpiresAt", Timestamp.from(leaseExpiresAt))
+				.param("limit", safeLimit)
+				.query(JdbcReservationStore::mapDueReservationRecord)
 				.list();
 	}
 
@@ -718,11 +816,33 @@ public class JdbcReservationStore implements ReservationStore {
 			String triggerType,
 			UUID requestedBy,
 			String detail) {
+		expireFromReconciliation(tenantId, reservationId, null, 0L, now, triggerType, requestedBy, detail);
+	}
+
+	@Override
+	@Transactional
+	public boolean expireFromReconciliation(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String triggerType,
+			UUID requestedBy,
+			String detail) {
 		ReservationRow row = lockReservation(tenantId, reservationId).orElse(null);
 		if (row == null || row.status() != ReservationStatus.ACTIVE) {
-			return;
+			return false;
+		}
+		if (!matchesReconciliationFence(row, lockToken, expectedFenceVersion)) {
+			return false;
+		}
+		if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
+			releaseReconciliationLeaseLocked(tenantId, reservationId, now);
+			return false;
 		}
 		expireActiveAndEnqueueOutbox(tenantId, row, now, triggerType, requestedBy, detail);
+		return true;
 	}
 
 	@Override
@@ -736,11 +856,36 @@ public class JdbcReservationStore implements ReservationStore {
 			Instant nextAttemptAt,
 			String detail,
 			boolean createOverdueAlert) {
+		recordReconciliationUnknown(
+				tenantId, reservationId, null, 0L, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
+	}
+
+	@Override
+	@Transactional
+	public boolean recordReconciliationUnknown(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			String triggerType,
+			UUID requestedBy,
+			Instant now,
+			Instant nextAttemptAt,
+			String detail,
+			boolean createOverdueAlert) {
 		ReservationRow row = lockReservation(tenantId, reservationId).orElse(null);
 		if (row == null || row.status() != ReservationStatus.ACTIVE) {
-			return;
+			return false;
+		}
+		if (!matchesReconciliationFence(row, lockToken, expectedFenceVersion)) {
+			return false;
+		}
+		if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
+			releaseReconciliationLeaseLocked(tenantId, reservationId, now);
+			return false;
 		}
 		recordUnknownLocked(tenantId, row, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
+		return true;
 	}
 
 	@Override
@@ -752,11 +897,29 @@ public class JdbcReservationStore implements ReservationStore {
 			UUID requestedBy,
 			Instant now,
 			String detail) {
+		recordReconciliationPaidConfirmed(tenantId, reservationId, null, 0L, triggerType, requestedBy, now, detail);
+	}
+
+	@Override
+	@Transactional
+	public boolean recordReconciliationPaidConfirmed(
+			UUID tenantId,
+			UUID reservationId,
+			UUID lockToken,
+			long expectedFenceVersion,
+			String triggerType,
+			UUID requestedBy,
+			Instant now,
+			String detail) {
 		ReservationRow row = lockReservation(tenantId, reservationId).orElse(null);
 		if (row == null || row.status() != ReservationStatus.ACTIVE) {
-			return;
+			return false;
+		}
+		if (!matchesReconciliationFence(row, lockToken, expectedFenceVersion)) {
+			return false;
 		}
 		recordPaidConfirmedLocked(tenantId, row, triggerType, requestedBy, now, detail);
+		return true;
 	}
 
 	@Override
@@ -767,22 +930,159 @@ public class JdbcReservationStore implements ReservationStore {
 			UUID actorUserId,
 			String requestKey,
 			String requestHash) {
-		OperationRequestSupport.ClaimResult claim = operations.claimOrReplayUser(
-				tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey,
-				requestHash, actorUserId, OWNER_SOURCE_SERVICE, reservationId);
-		if (!claim.claimed()) {
-			return new RecheckStartOutcome.AlreadyDecided(
-					objectMapper.readValue(claim.existingResultJson(), RecheckResult.class));
+		if (tenantId == null) {
+			throw InventoryException.unauthorized("UNAUTHORIZED", "Thiếu thông tin hộ kinh doanh.");
+		}
+		if (actorUserId == null) {
+			throw InventoryException.unauthorized("UNAUTHORIZED", "Thiếu thông tin người thực hiện thao tác.");
+		}
+		String normalizedKey = OperationRequestSupport.normalizeRequestKey(requestKey);
+		Optional<ExistingOp> existingOpt = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, normalizedKey);
+		UUID operationId;
+		ExistingOp existing = existingOpt.orElse(null);
+
+		if (existing == null) {
+			OperationRequestSupport.ClaimResult claim = operations.claimOrReplayUser(
+					tenantId, InventoryOperationType.RECHECK_RESERVATION, normalizedKey,
+					requestHash, actorUserId, OWNER_SOURCE_SERVICE, reservationId);
+			if (!claim.claimed()) {
+				return new RecheckStartOutcome.AlreadyDecided(
+						objectMapper.readValue(claim.existingResultJson(), RecheckResult.class));
+			}
+			operationId = claim.operationId();
+		} else {
+			if (existing.actorUserId() == null || !existing.actorUserId().equals(actorUserId)) {
+				throw InventoryException.forbidden(
+						"IDEMPOTENCY_ACTOR_MISMATCH",
+						"Khóa chống lặp không thuộc quyền truy cập của người dùng hiện tại.");
+			}
+			if (!Objects.equals(existing.requestHash(), requestHash)) {
+				throw InventoryException.idempotencyConflict(
+						"Nội dung yêu cầu không khớp với thao tác gốc của khóa chống lặp này.");
+			}
+			if ("SUCCEEDED".equals(existing.status())) {
+				return new RecheckStartOutcome.AlreadyDecided(
+						objectMapper.readValue(existing.resultJson(), RecheckResult.class));
+			}
+			if ("FAILED".equals(existing.status())) {
+				throw InventoryException.conflict(
+						"OPERATION_ALREADY_FAILED",
+						"Thao tác trước đó với khóa này đã thất bại; hãy dùng khóa mới để thử lại.");
+			}
+			if (!"PROCESSING".equals(existing.status()) && !"NEEDS_RECONCILIATION".equals(existing.status())) {
+				throw InventoryException.serviceUnavailable(
+						"OPERATION_STATE_UNKNOWN", "Trạng thái thao tác không xác định.");
+			}
+			operationId = existing.operationId();
 		}
 
 		ReservationRow row = lockReservation(tenantId, reservationId)
 				.orElseThrow(() -> InventoryException.notFound(
 						"RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ trong hộ kinh doanh."));
+		Instant lockNow = clock.instant();
+
+		if (existing != null) {
+			RecheckCheckpoint checkpoint = parseRecheckCheckpoint(existing.resultJson());
+			if (checkpoint != null && checkpoint.httpOutcome() != null) {
+				VerificationOutcome savedOutcome = VerificationOutcome.valueOf(checkpoint.httpOutcome());
+				if (row.status() != ReservationStatus.ACTIVE) {
+					return new RecheckStartOutcome.ResumeFinalize(
+							row.orderId(), savedOutcome, null, row.reconciliationFenceVersion(), checkpoint.detail());
+				}
+				if (row.reconciliationLockToken() != null
+						&& !Objects.equals(row.reconciliationLockToken(), checkpoint.lockToken())
+						&& row.reconciliationLockExpiresAt() != null
+						&& row.reconciliationLockExpiresAt().isAfter(lockNow)) {
+					throw InventoryException.inProgress("Thao tác kiểm tra lại với khóa chống lặp này đang được xử lý.");
+				}
+				UUID resumeToken = UUID.randomUUID();
+				long nextFence = row.reconciliationFenceVersion() + 1;
+				claimManualRecheckLeaseLocked(
+						tenantId, reservationId, actorUserId, resumeToken, nextFence,
+						lockNow.plus(RECHECK_LEASE_DURATION), lockNow);
+				saveRecheckCheckpoint(
+						tenantId, operationId,
+						new RecheckCheckpoint(reservationId, row.orderId(), resumeToken, nextFence,
+								checkpoint.httpOutcome(), checkpoint.detail()),
+						lockNow);
+				return new RecheckStartOutcome.ResumeFinalize(
+						row.orderId(), savedOutcome, resumeToken, nextFence, checkpoint.detail());
+			}
+			if (row.status() != ReservationStatus.ACTIVE) {
+				return new RecheckStartOutcome.ResumeFinalize(
+						row.orderId(),
+						VerificationOutcome.UNKNOWN,
+						null,
+						row.reconciliationFenceVersion(),
+						"Giữ chỗ đã chuyển sang " + row.status() + " trước khi hoàn tất kiểm tra lại.");
+			}
+			if (row.reconciliationLockToken() != null
+					&& row.reconciliationLockExpiresAt() != null
+					&& row.reconciliationLockExpiresAt().isAfter(lockNow)) {
+				throw InventoryException.inProgress("Thao tác kiểm tra lại với khóa chống lặp này đang được xử lý.");
+			}
+		}
+
+		// D12-02: Only VERIFIED ACTIVE reservations that have reached/passed expiresAt may trigger manual recheck/close.
 		if (row.status() != ReservationStatus.ACTIVE) {
 			throw InventoryException.conflict(
 					"RESERVATION_NOT_ACTIVE", "Giữ chỗ đã kết thúc (" + row.status() + "), không thể kiểm tra lại.");
 		}
-		return new RecheckStartOutcome.Proceed(row.orderId());
+		if (row.priceVerificationStatus() != PriceVerificationStatus.VERIFIED) {
+			throw InventoryException.conflict(
+					"RESERVATION_NOT_VERIFIED",
+					"Giữ chỗ đang chờ xác minh giá P15 (PENDING_POST_CHECK), không thể kiểm tra đóng thanh toán sớm.");
+		}
+		if (lockNow.isBefore(row.expiresAt())) {
+			throw InventoryException.conflict(
+					"RESERVATION_NOT_EXPIRED",
+					"Giữ chỗ chưa hết hạn 10 phút (" + row.expiresAt() + "), không thể kiểm tra lại trước hạn.");
+		}
+		if (row.reconciliationLockToken() != null
+				&& row.reconciliationLockExpiresAt() != null
+				&& row.reconciliationLockExpiresAt().isAfter(lockNow)) {
+			throw InventoryException.inProgress(
+					"Giữ chỗ đang được tiến trình đối soát khác xử lý; vui lòng chờ hoàn tất.");
+		}
+
+		UUID lockToken = UUID.randomUUID();
+		long nextFence = row.reconciliationFenceVersion() + 1;
+		claimManualRecheckLeaseLocked(
+				tenantId, reservationId, actorUserId, lockToken, nextFence,
+				lockNow.plus(RECHECK_LEASE_DURATION), lockNow);
+		saveRecheckCheckpoint(
+				tenantId, operationId,
+				new RecheckCheckpoint(reservationId, row.orderId(), lockToken, nextFence, null, null),
+				lockNow);
+		return new RecheckStartOutcome.Proceed(row.orderId(), lockToken, nextFence);
+	}
+
+	@Override
+	@Transactional
+	public void recordRecheckHttpOutcome(
+			UUID tenantId,
+			UUID reservationId,
+			UUID actorUserId,
+			String requestKey,
+			VerificationOutcome outcome,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String detail) {
+		Optional<ExistingOp> opOpt = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey);
+		if (opOpt.isEmpty() || !"PROCESSING".equals(opOpt.get().status())) {
+			return;
+		}
+		ExistingOp op = opOpt.get();
+		RecheckCheckpoint prev = parseRecheckCheckpoint(op.resultJson());
+		UUID orderId = prev != null && prev.orderId() != null
+				? prev.orderId()
+				: lockReservation(tenantId, reservationId).map(ReservationRow::orderId).orElse(null);
+		saveRecheckCheckpoint(
+				tenantId,
+				op.operationId(),
+				new RecheckCheckpoint(reservationId, orderId, lockToken, expectedFenceVersion, outcome.name(), detail),
+				now == null ? clock.instant() : now);
 	}
 
 	@Override
@@ -795,12 +1095,35 @@ public class JdbcReservationStore implements ReservationStore {
 			VerificationOutcome outcome,
 			Instant now,
 			String detail) {
+		return finalizeRecheckOutcome(
+				tenantId, reservationId, actorUserId, requestKey, outcome, null, 0L, now, detail);
+	}
+
+	@Override
+	@Transactional
+	public RecheckResult finalizeRecheckOutcome(
+			UUID tenantId,
+			UUID reservationId,
+			UUID actorUserId,
+			String requestKey,
+			VerificationOutcome outcome,
+			UUID lockToken,
+			long expectedFenceVersion,
+			Instant now,
+			String detail) {
 		ReservationRow row = lockReservation(tenantId, reservationId)
 				.orElseThrow(() -> InventoryException.notFound("RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ."));
 		ExistingOp op = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey)
 				.orElseThrow(() -> InventoryException.serviceUnavailable("OPERATION_MISSING", "Thiếu bản ghi thao tác kiểm tra lại."));
 		if ("SUCCEEDED".equals(op.status())) {
 			return objectMapper.readValue(op.resultJson(), RecheckResult.class);
+		}
+		Instant effectiveNow = now == null ? clock.instant() : now;
+		if (row.status() == ReservationStatus.ACTIVE && lockToken != null
+				&& !matchesReconciliationFence(row, lockToken, expectedFenceVersion)) {
+			throw InventoryException.conflict(
+					"RECONCILIATION_LEASE_EXPIRED",
+					"Phiên kiểm tra lại đã hết hạn khóa hoặc bị tiến trình mới hơn thay thế; vui lòng tải lại trạng thái.");
 		}
 
 		UUID recId;
@@ -810,27 +1133,33 @@ public class JdbcReservationStore implements ReservationStore {
 
 		if (row.status() != ReservationStatus.ACTIVE) {
 			recId = insertReconciliationRow(tenantId, reservationId, row.orderId(), "MANUAL_RECHECK",
-					"UNKNOWN", "Giữ chỗ đã chuyển sang " + row.status() + " trước khi hoàn tất kiểm tra.", actorUserId, now);
+					"UNKNOWN", "Giữ chỗ đã chuyển sang " + row.status() + " trước khi hoàn tất kiểm tra.", actorUserId, effectiveNow);
 			outcomeLabel = "UNKNOWN";
+		} else if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome()) && outcome != VerificationOutcome.PAID) {
+			String guardDetail = "Giữ chỗ đã ghi nhận PAID_CONFIRMED trước đó; bỏ qua kết quả cũ (" + outcome + ") để không giải phóng sai hàng đã thanh toán.";
+			recId = recordPaidConfirmedLocked(tenantId, row, "MANUAL_RECHECK", actorUserId, effectiveNow, guardDetail);
+			outcomeLabel = "PAID_CONFIRMED";
+			finalStatus = ReservationStatus.ACTIVE;
+			reqRec = true;
 		} else {
 			switch (outcome) {
 				case CLOSED_UNPAID -> {
-					recId = expireActiveAndEnqueueOutbox(tenantId, row, now, "MANUAL_RECHECK", actorUserId, detail);
+					recId = expireActiveAndEnqueueOutbox(tenantId, row, effectiveNow, "MANUAL_RECHECK", actorUserId, detail);
 					outcomeLabel = "CLOSED_UNPAID";
 					finalStatus = ReservationStatus.EXPIRED;
 					reqRec = false;
 				}
 				case PAID -> {
-					recId = recordPaidConfirmedLocked(tenantId, row, "MANUAL_RECHECK", actorUserId, now, detail);
+					recId = recordPaidConfirmedLocked(tenantId, row, "MANUAL_RECHECK", actorUserId, effectiveNow, detail);
 					outcomeLabel = "PAID_CONFIRMED";
 					finalStatus = ReservationStatus.ACTIVE;
 					reqRec = true;
 				}
 				default -> {
-					boolean overdueOver5m = now.isAfter(row.expiresAt().plus(Duration.ofMinutes(5)));
-					Instant nextAttempt = overdueOver5m ? now.plus(Duration.ofMinutes(5)) : now.plusSeconds(30);
+					boolean overdueOver5m = effectiveNow.isAfter(row.expiresAt().plus(Duration.ofMinutes(5)));
+					Instant nextAttempt = overdueOver5m ? effectiveNow.plus(Duration.ofMinutes(5)) : effectiveNow.plusSeconds(30);
 					recId = recordUnknownLocked(
-							tenantId, row, "MANUAL_RECHECK", actorUserId, now, nextAttempt, detail,
+							tenantId, row, "MANUAL_RECHECK", actorUserId, effectiveNow, nextAttempt, detail,
 							overdueOver5m && row.reconciliationAlertedAt() == null);
 					outcomeLabel = "UNKNOWN";
 					finalStatus = ReservationStatus.ACTIVE;
@@ -840,7 +1169,7 @@ public class JdbcReservationStore implements ReservationStore {
 		}
 
 		RecheckResult result = new RecheckResult(
-				recId, reservationId, row.orderId(), finalStatus, reqRec, outcomeLabel, detail, now);
+				recId, reservationId, row.orderId(), finalStatus, reqRec, outcomeLabel, detail, effectiveNow);
 		Map<String, Object> stored = new LinkedHashMap<>();
 		stored.put("resourceId", recId);
 		stored.put("reconciliationId", recId);
@@ -850,7 +1179,7 @@ public class JdbcReservationStore implements ReservationStore {
 		stored.put("requiresReconciliation", reqRec);
 		stored.put("outcome", outcomeLabel);
 		stored.put("detail", detail);
-		stored.put("occurredAt", now.toString());
+		stored.put("occurredAt", effectiveNow.toString());
 		operations.markSucceeded(tenantId, op.operationId(), objectMapper.writeValueAsString(stored));
 		return result;
 	}
@@ -906,9 +1235,13 @@ public class JdbcReservationStore implements ReservationStore {
 				.single());
 
 		if (insertedAlert.isPresent()) {
+			// D12-07 & R17: Keep terminal reservation out of active queue (requires_reconciliation = false)
+			// while recording R17 alert + LATE_PAYMENT_ALERTED reconciliation evidence and preserving history.
 			jdbc.sql("""
 					UPDATE stock_reservations
-					SET requires_reconciliation = true, updated_at = :now
+					SET last_reconciliation_at = :now,
+					    last_reconciliation_outcome = 'LATE_PAYMENT_ALERTED',
+					    updated_at = :now
 					WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 					""")
 					.param("now", Timestamp.from(now))
@@ -930,7 +1263,9 @@ public class JdbcReservationStore implements ReservationStore {
 		Optional<ReservationRow> rowOpt = jdbc.sql("""
 				SELECT tenant_id, reservation_id, order_id, status, price_verification_status,
 				       requires_reconciliation, expires_at, committed_at, released_at,
-				       release_reason_code, release_reason, reconciliation_alerted_at
+				       release_reason_code, release_reason, reconciliation_alerted_at,
+				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
+				       reconciliation_fence_version, last_reconciliation_outcome
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND order_id = :orderId
 				ORDER BY created_at DESC
@@ -1082,12 +1417,14 @@ public class JdbcReservationStore implements ReservationStore {
 	public ReconciliationQueuePage findReconciliations(UUID tenantId, int page, int size) {
 		int safePage = Math.max(0, page);
 		int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+		Instant now = clock.instant();
 
 		long total = jdbc.sql("""
 				SELECT COUNT(*) FROM stock_reservations r
 				WHERE r.tenant_id = :tenantId
+				  AND r.status = 'ACTIVE'
 				  AND (r.requires_reconciliation = true
-				       OR (r.status = 'ACTIVE' AND r.price_verification_status = 'PENDING_POST_CHECK'))
+				       OR r.price_verification_status = 'PENDING_POST_CHECK')
 				""")
 				.param("tenantId", tenantId)
 				.query(Long.class)
@@ -1107,28 +1444,38 @@ public class JdbcReservationStore implements ReservationStore {
 				    LIMIT 1
 				) rr ON true
 				WHERE r.tenant_id = :tenantId
+				  AND r.status = 'ACTIVE'
 				  AND (r.requires_reconciliation = true
-				       OR (r.status = 'ACTIVE' AND r.price_verification_status = 'PENDING_POST_CHECK'))
-				ORDER BY CASE WHEN r.status = 'ACTIVE' THEN 0 ELSE 1 END, r.expires_at ASC
+				       OR r.price_verification_status = 'PENDING_POST_CHECK')
+				ORDER BY r.expires_at ASC
 				LIMIT :limit OFFSET :offset
 				""")
 				.param("tenantId", tenantId)
 				.param("limit", safeSize)
 				.param("offset", (long) safePage * safeSize)
-				.query((rs, rowNum) -> new ReconciliationItemView(
-						rs.getObject("reservation_id", UUID.class),
-						rs.getObject("order_id", UUID.class),
-						ReservationStatus.valueOf(rs.getString("status")),
-						PriceVerificationStatus.valueOf(rs.getString("price_verification_status")),
-						rs.getBoolean("requires_reconciliation"),
-						rs.getTimestamp("expires_at").toInstant(),
-						toInstant(rs.getTimestamp("last_reconciliation_at")),
-						toInstant(rs.getTimestamp("next_reconciliation_at")),
-						rs.getInt("reconciliation_attempts"),
-						toInstant(rs.getTimestamp("reconciliation_alerted_at")),
-						rs.getString("last_outcome"),
-						rs.getString("last_detail"),
-						toInstant(rs.getTimestamp("last_checked_at"))))
+				.query((rs, rowNum) -> {
+					ReservationStatus status = ReservationStatus.valueOf(rs.getString("status"));
+					PriceVerificationStatus pvs = parsePriceVerificationStatus(rs.getString("price_verification_status"));
+					Instant expiresAt = rs.getTimestamp("expires_at").toInstant();
+					boolean canManualRecheck = status == ReservationStatus.ACTIVE
+							&& pvs == PriceVerificationStatus.VERIFIED
+							&& !now.isBefore(expiresAt);
+					return new ReconciliationItemView(
+							rs.getObject("reservation_id", UUID.class),
+							rs.getObject("order_id", UUID.class),
+							status,
+							pvs,
+							rs.getBoolean("requires_reconciliation"),
+							expiresAt,
+							toInstant(rs.getTimestamp("last_reconciliation_at")),
+							toInstant(rs.getTimestamp("next_reconciliation_at")),
+							rs.getInt("reconciliation_attempts"),
+							toInstant(rs.getTimestamp("reconciliation_alerted_at")),
+							rs.getString("last_outcome"),
+							rs.getString("last_detail"),
+							toInstant(rs.getTimestamp("last_checked_at")),
+							canManualRecheck);
+				})
 				.list();
 
 		int totalPages = total == 0 ? 0 : (int) ((total + safeSize - 1) / safeSize);
@@ -1140,8 +1487,17 @@ public class JdbcReservationStore implements ReservationStore {
 		decrementReservedAndLogHistory(tenantId, row.reservationId(), "EXPIRE", null, OWNER_SOURCE_SERVICE, reason, now);
 		jdbc.sql("""
 				UPDATE stock_reservations
-				SET status = 'EXPIRED', released_at = :now, release_reason_code = 'EXPIRED',
-				    release_reason = :reason, updated_at = :now
+				SET status = 'EXPIRED',
+				    released_at = :now,
+				    release_reason_code = 'EXPIRED',
+				    release_reason = :reason,
+				    requires_reconciliation = false,
+				    next_reconciliation_at = NULL,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
+				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
 				.param("now", Timestamp.from(now))
@@ -1172,6 +1528,11 @@ public class JdbcReservationStore implements ReservationStore {
 				    last_reconciliation_at = :now,
 				    next_reconciliation_at = NULL,
 				    reconciliation_attempts = reconciliation_attempts + 1,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
+				    last_reconciliation_outcome = 'CLOSED_UNPAID',
 				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
@@ -1200,6 +1561,11 @@ public class JdbcReservationStore implements ReservationStore {
 				    last_reconciliation_at = :now,
 				    next_reconciliation_at = :nextAt,
 				    reconciliation_attempts = reconciliation_attempts + 1,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
+				    last_reconciliation_outcome = 'PAID_CONFIRMED',
 				    updated_at = :now
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				""")
@@ -1221,7 +1587,8 @@ public class JdbcReservationStore implements ReservationStore {
 			Instant nextAttemptAt,
 			String detail,
 			boolean createOverdueAlert) {
-		if (createOverdueAlert) {
+		boolean shouldAlert = createOverdueAlert && row.reconciliationAlertedAt() == null;
+		if (shouldAlert) {
 			String payload = objectMapper.writeValueAsString(Map.of(
 					"reservationId", row.reservationId(),
 					"orderId", row.orderId(),
@@ -1245,38 +1612,27 @@ public class JdbcReservationStore implements ReservationStore {
 					.update();
 		}
 
-		if (createOverdueAlert) {
-			jdbc.sql("""
-					UPDATE stock_reservations
-					SET requires_reconciliation = true,
-					    last_reconciliation_at = :now,
-					    next_reconciliation_at = :nextAt,
-					    reconciliation_attempts = reconciliation_attempts + 1,
-					    reconciliation_alerted_at = COALESCE(reconciliation_alerted_at, :now),
-					    updated_at = :now
-					WHERE tenant_id = :tenantId AND reservation_id = :reservationId
-					""")
-					.param("now", Timestamp.from(now))
-					.param("nextAt", Timestamp.from(nextAttemptAt))
-					.param("tenantId", tenantId)
-					.param("reservationId", row.reservationId())
-					.update();
-		} else {
-			jdbc.sql("""
-					UPDATE stock_reservations
-					SET requires_reconciliation = true,
-					    last_reconciliation_at = :now,
-					    next_reconciliation_at = :nextAt,
-					    reconciliation_attempts = reconciliation_attempts + 1,
-					    updated_at = :now
-					WHERE tenant_id = :tenantId AND reservation_id = :reservationId
-					""")
-					.param("now", Timestamp.from(now))
-					.param("nextAt", Timestamp.from(nextAttemptAt))
-					.param("tenantId", tenantId)
-					.param("reservationId", row.reservationId())
-					.update();
-		}
+		jdbc.sql("""
+				UPDATE stock_reservations
+				SET requires_reconciliation = true,
+				    last_reconciliation_at = :now,
+				    next_reconciliation_at = :nextAt,
+				    reconciliation_attempts = reconciliation_attempts + 1,
+				    reconciliation_alerted_at = CASE WHEN :shouldAlert THEN COALESCE(reconciliation_alerted_at, :now) ELSE reconciliation_alerted_at END,
+				    reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
+				    last_reconciliation_outcome = 'UNKNOWN',
+				    updated_at = :now
+				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
+				""")
+				.param("now", Timestamp.from(now))
+				.param("nextAt", Timestamp.from(nextAttemptAt))
+				.param("shouldAlert", shouldAlert)
+				.param("tenantId", tenantId)
+				.param("reservationId", row.reservationId())
+				.update();
 
 		return insertReconciliationRow(
 				tenantId, row.reservationId(), row.orderId(), triggerType, "UNKNOWN", detail, requestedBy, now);
@@ -1410,7 +1766,9 @@ public class JdbcReservationStore implements ReservationStore {
 		return jdbc.sql("""
 				SELECT tenant_id, reservation_id, order_id, status, price_verification_status,
 				       requires_reconciliation, expires_at, committed_at, released_at,
-				       release_reason_code, release_reason, reconciliation_alerted_at
+				       release_reason_code, release_reason, reconciliation_alerted_at,
+				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
+				       reconciliation_fence_version, last_reconciliation_outcome
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				FOR UPDATE
@@ -1425,7 +1783,9 @@ public class JdbcReservationStore implements ReservationStore {
 		return jdbc.sql("""
 				SELECT tenant_id, reservation_id, order_id, status, price_verification_status,
 				       requires_reconciliation, expires_at, committed_at, released_at,
-				       release_reason_code, release_reason, reconciliation_alerted_at
+				       release_reason_code, release_reason, reconciliation_alerted_at,
+				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
+				       reconciliation_fence_version, last_reconciliation_outcome
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND reserve_operation_id = :opId
 				LIMIT 1
@@ -1434,6 +1794,81 @@ public class JdbcReservationStore implements ReservationStore {
 				.param("opId", reserveOpId)
 				.query(JdbcReservationStore::mapReservationRow)
 				.optional();
+	}
+
+	private static boolean matchesReconciliationFence(ReservationRow row, UUID lockToken, long expectedFenceVersion) {
+		if (lockToken == null) {
+			return true;
+		}
+		return Objects.equals(row.reconciliationLockToken(), lockToken)
+				&& row.reconciliationFenceVersion() == expectedFenceVersion;
+	}
+
+	private void claimManualRecheckLeaseLocked(
+			UUID tenantId,
+			UUID reservationId,
+			UUID actorUserId,
+			UUID lockToken,
+			long nextFence,
+			Instant leaseExpiresAt,
+			Instant now) {
+		jdbc.sql("""
+				UPDATE stock_reservations
+				SET reconciliation_lock_token = :lockToken,
+				    reconciliation_lock_owner = :lockOwner,
+				    reconciliation_lock_expires_at = :leaseExpiresAt,
+				    reconciliation_fence_version = :nextFence,
+				    updated_at = :now
+				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
+				""")
+				.param("lockToken", lockToken)
+				.param("lockOwner", "manual:" + actorUserId)
+				.param("leaseExpiresAt", Timestamp.from(leaseExpiresAt))
+				.param("nextFence", nextFence)
+				.param("now", Timestamp.from(now))
+				.param("tenantId", tenantId)
+				.param("reservationId", reservationId)
+				.update();
+	}
+
+	private void releaseReconciliationLeaseLocked(UUID tenantId, UUID reservationId, Instant now) {
+		jdbc.sql("""
+				UPDATE stock_reservations
+				SET reconciliation_lock_token = NULL,
+				    reconciliation_lock_owner = NULL,
+				    reconciliation_lock_expires_at = NULL,
+				    reconciliation_fence_version = reconciliation_fence_version + 1,
+				    updated_at = :now
+				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
+				""")
+				.param("now", Timestamp.from(now))
+				.param("tenantId", tenantId)
+				.param("reservationId", reservationId)
+				.update();
+	}
+
+	private void saveRecheckCheckpoint(UUID tenantId, UUID operationId, RecheckCheckpoint checkpoint, Instant now) {
+		jdbc.sql("""
+				UPDATE operation_requests
+				SET result_data = CAST(:resultJson AS JSONB), updated_at = :now
+				WHERE tenant_id = :tenantId AND operation_id = :opId AND status = 'PROCESSING'
+				""")
+				.param("resultJson", objectMapper.writeValueAsString(checkpoint))
+				.param("now", Timestamp.from(now))
+				.param("tenantId", tenantId)
+				.param("opId", operationId)
+				.update();
+	}
+
+	private RecheckCheckpoint parseRecheckCheckpoint(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			return objectMapper.readValue(json, RecheckCheckpoint.class);
+		} catch (RuntimeException ignored) {
+			return null;
+		}
 	}
 
 	private Optional<PendingPostCheckRecord> findPendingByOperationId(UUID tenantId, UUID operationId) {
@@ -1556,10 +1991,22 @@ public class JdbcReservationStore implements ReservationStore {
 					+ ") không khớp với bản ghi giữ chỗ (" + heldItems.size() + ").";
 		}
 		Map<UUID, ReservationItemView> byOrderItem = new HashMap<>();
+		Set<UUID> heldProducts = new HashSet<>();
 		for (ReservationItemView h : heldItems) {
-			byOrderItem.put(h.orderItemId(), h);
+			if (byOrderItem.put(h.orderItemId(), h) != null) {
+				return "Bản ghi giữ chỗ gốc chứa trùng lặp orderItemId " + h.orderItemId() + ".";
+			}
+			heldProducts.add(h.productId());
 		}
+		Set<UUID> seenOrderItems = new HashSet<>();
+		Set<UUID> seenProducts = new HashSet<>();
 		for (IssueLineInput req : requestedItems) {
+			if (!seenOrderItems.add(req.orderItemId())) {
+				return "Yêu cầu xuất bán chứa trùng lặp orderItemId " + req.orderItemId() + ".";
+			}
+			if (!seenProducts.add(req.productId())) {
+				return "Yêu cầu xuất bán chứa trùng lặp sản phẩm " + req.productId() + ".";
+			}
 			ReservationItemView match = byOrderItem.get(req.orderItemId());
 			if (match == null) {
 				return "Thiếu dòng orderItemId " + req.orderItemId() + " trong giữ chỗ gốc.";
@@ -1572,7 +2019,34 @@ public class JdbcReservationStore implements ReservationStore {
 						+ " (giữ: " + match.quantity() + ", xuất: " + req.quantity() + ").";
 			}
 		}
+		if (seenOrderItems.size() != byOrderItem.size() || !seenProducts.equals(heldProducts)) {
+			return "Danh sách sản phẩm xuất bán không khớp đầy đủ với bản ghi giữ chỗ gốc.";
+		}
 		return null;
+	}
+
+	private static DueReservationRecord mapDueReservationRecord(java.sql.ResultSet rs, int rowNum)
+			throws java.sql.SQLException {
+		return new DueReservationRecord(
+				rs.getObject("tenant_id", UUID.class),
+				rs.getObject("reservation_id", UUID.class),
+				rs.getObject("order_id", UUID.class),
+				rs.getTimestamp("expires_at").toInstant(),
+				toInstant(rs.getTimestamp("last_reconciliation_at")),
+				toInstant(rs.getTimestamp("next_reconciliation_at")),
+				rs.getInt("reconciliation_attempts"),
+				toInstant(rs.getTimestamp("reconciliation_alerted_at")),
+				rs.getTimestamp("created_at").toInstant(),
+				rs.getObject("reconciliation_lock_token", UUID.class),
+				rs.getLong("reconciliation_fence_version"),
+				rs.getString("last_reconciliation_outcome"));
+	}
+
+	private static PriceVerificationStatus parsePriceVerificationStatus(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		return PriceVerificationStatus.valueOf(raw.trim());
 	}
 
 	private static ReservationRow mapReservationRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
@@ -1590,14 +2064,19 @@ public class JdbcReservationStore implements ReservationStore {
 				rs.getObject("reservation_id", UUID.class),
 				rs.getObject("order_id", UUID.class),
 				ReservationStatus.valueOf(rs.getString("status")),
-				PriceVerificationStatus.valueOf(rs.getString("price_verification_status")),
+				parsePriceVerificationStatus(rs.getString("price_verification_status")),
 				rs.getBoolean("requires_reconciliation"),
 				rs.getTimestamp("expires_at").toInstant(),
 				toInstant(rs.getTimestamp("committed_at")),
 				toInstant(rs.getTimestamp("released_at")),
 				code,
 				rs.getString("release_reason"),
-				toInstant(rs.getTimestamp("reconciliation_alerted_at")));
+				toInstant(rs.getTimestamp("reconciliation_alerted_at")),
+				rs.getObject("reserve_operation_id", UUID.class),
+				rs.getObject("reconciliation_lock_token", UUID.class),
+				toInstant(rs.getTimestamp("reconciliation_lock_expires_at")),
+				rs.getLong("reconciliation_fence_version"),
+				rs.getString("last_reconciliation_outcome"));
 	}
 
 	private static Instant toInstant(Timestamp ts) {
@@ -1622,7 +2101,12 @@ public class JdbcReservationStore implements ReservationStore {
 			Instant releasedAt,
 			ReleaseReasonCode releaseReasonCode,
 			String releaseReason,
-			Instant reconciliationAlertedAt) {
+			Instant reconciliationAlertedAt,
+			UUID reserveOperationId,
+			UUID reconciliationLockToken,
+			Instant reconciliationLockExpiresAt,
+			long reconciliationFenceVersion,
+			String lastReconciliationOutcome) {
 	}
 
 	private record ExistingOp(
@@ -1633,6 +2117,16 @@ public class JdbcReservationStore implements ReservationStore {
 			String status,
 			String resultJson,
 			String errorMessage) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	private record RecheckCheckpoint(
+			UUID reservationId,
+			UUID orderId,
+			UUID lockToken,
+			long fenceVersion,
+			String httpOutcome,
+			String detail) {
 	}
 
 	private record StoredReserveFailure(

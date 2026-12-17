@@ -69,14 +69,16 @@ public class InternalSalesInventoryController {
 		List<ReserveLine> lines = request.items() == null
 				? List.of()
 				: request.items().stream()
-						.map(i -> new ReserveLine(
-								i.orderItemId(),
-								i.productId(),
-								i.quantity(),
-								i.unitCode(),
-								i.quantityScale() == null ? -1 : i.quantityScale(),
-								i.expectedUnitPrice(),
-								i.expectedProductVersion()))
+						.map(i -> i == null
+								? null
+								: new ReserveLine(
+										i.orderItemId(),
+										i.productId(),
+										i.quantity(),
+										i.unitCode(),
+										i.quantityScale() == null ? -1 : i.quantityScale(),
+										i.expectedUnitPrice(),
+										i.expectedProductVersion()))
 						.toList();
 		ReservationResult result = reserveOrderStock.execute(new ReserveCommand(
 				request.tenantId(), request.orderId(), request.operationId(), caller, lines));
@@ -119,7 +121,7 @@ public class InternalSalesInventoryController {
 		List<IssueLineInput> lines = request.items() == null
 				? List.of()
 				: request.items().stream()
-						.map(i -> new IssueLineInput(i.orderItemId(), i.productId(), i.quantity()))
+						.map(i -> i == null ? null : new IssueLineInput(i.orderItemId(), i.productId(), i.quantity()))
 						.toList();
 		IssueResult result = issueOrderStock.execute(new IssueOrderCommand(
 				request.tenantId(),

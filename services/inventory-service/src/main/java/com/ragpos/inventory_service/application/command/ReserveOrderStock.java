@@ -5,6 +5,7 @@ import com.ragpos.inventory_service.application.port.out.ProductCatalogClient;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.ProductSummary;
 import com.ragpos.inventory_service.application.port.out.ReservationStore;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ExpectedPriceItem;
+import com.ragpos.inventory_service.application.port.out.ReservationStore.FinalizeVerifyOutcome;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.PendingPostCheckRecord;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ReservationResult;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ReserveHoldCommand;
@@ -166,7 +167,18 @@ public class ReserveOrderStock {
 			throw InventoryException.conflictLines(primaryCode, message, mismatches);
 		}
 
-		return store.finalizeVerified(tenantId, reservationId, operationId, now);
+		FinalizeVerifyOutcome outcome = store.finalizeVerified(tenantId, reservationId, operationId, now);
+		if (outcome instanceof FinalizeVerifyOutcome.Verified verified) {
+			return verified.result();
+		}
+		if (outcome instanceof FinalizeVerifyOutcome.ExpiredDuringVerification) {
+			// D12-05: Throw outside @Transactional so EXPIRED state and R decrement stay committed.
+			throw InventoryException.conflict(
+					"RESERVATION_EXPIRED_DURING_VERIFICATION",
+					"Giữ chỗ đã quá hạn 10 phút trước khi chốt xác minh giá.");
+		}
+		throw InventoryException.serviceUnavailable(
+				"RESERVATION_VERIFY_UNKNOWN", "Không xác định được kết quả xác minh giá giữ chỗ.");
 	}
 
 	private static LineError checkProductSnapshot(
