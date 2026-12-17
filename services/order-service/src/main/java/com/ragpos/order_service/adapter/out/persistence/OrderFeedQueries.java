@@ -19,9 +19,8 @@ import org.springframework.stereotype.Repository;
  * <p>
  * Payment state rule (reads only Order's own tables; Payment is never called):
  * SUCCEEDED when the order carries a payment (orders.payment_id / paid_at / a post-payment status) or a
- * checkout operation SUCCEEDED; else PENDING when a CASH_CHECKOUT / QR_CHECKOUT operation (request_key =
- * orderId or orderId:*) is PROCESSING and, for QR, its optional result_data.expires_at is still in the
- * future; else NONE. A FAILED / EXPIRED / lapsed QR is therefore NONE so Inventory may expire the hold.
+ * checkout operation SUCCEEDED. A local expiry timestamp alone cannot rule out a late payment.
+ * Keep the hold until Payment confirms failure or expiration and Order closes the attempt.
  */
 @Repository
 public class OrderFeedQueries {
@@ -88,16 +87,15 @@ public class OrderFeedQueries {
         }
         OrderRow current = order.get();
         List<Operation> operations = jdbc.sql("""
-                SELECT operation_type, status, result_data ->> 'payment_id' AS payment_id,
-                       result_data ->> 'expires_at' AS expires_at
+                SELECT status, result_data ->> 'payment_id' AS payment_id
                 FROM operation_requests
                 WHERE tenant_id = :tenant AND operation_type IN ('CASH_CHECKOUT', 'QR_CHECKOUT')
-                  AND status IN ('PROCESSING', 'SUCCEEDED')
+                  AND status IN ('PROCESSING', 'SUCCEEDED', 'NEEDS_RECONCILIATION')
                   AND (request_key = :key OR request_key LIKE :prefix)
                 """).param("tenant", tenantId).param("key", orderId.toString())
                 .param("prefix", orderId + ":%")
-                .query((row, index) -> new Operation(row.getString("operation_type"), row.getString("status"),
-                        parseUuid(row.getString("payment_id")), row.getString("expires_at"))).list();
+                .query((row, index) -> new Operation(row.getString("status"),
+                        parseUuid(row.getString("payment_id")))).list();
 
         UUID paymentId = current.paymentId();
         boolean succeeded = paymentId != null || current.paid()
@@ -111,24 +109,9 @@ public class OrderFeedQueries {
             }
             return Optional.of(new PaymentState(orderId, current.status(), paymentId, "SUCCEEDED"));
         }
-        Instant now = Instant.now();
-        Optional<Operation> live = operations.stream().filter(op -> live(op, now)).findFirst();
         return Optional.of(new PaymentState(orderId, current.status(),
-                live.map(Operation::paymentId).orElse(null), live.isPresent() ? "PENDING" : "NONE"));
-    }
-
-    private static boolean live(Operation operation, Instant now) {
-        if (!"PROCESSING".equals(operation.status())) {
-            return false;
-        }
-        if (!"QR_CHECKOUT".equals(operation.type()) || operation.expiresAt() == null) {
-            return true;
-        }
-        try {
-            return Instant.parse(operation.expiresAt()).isAfter(now);
-        } catch (RuntimeException unparsable) {
-            return true; // cannot prove it is dead: keep the hold
-        }
+                operations.stream().map(Operation::paymentId).filter(id -> id != null).findFirst().orElse(null),
+                operations.isEmpty() ? "NONE" : "PENDING"));
     }
 
     private static UUID parseUuid(String value) {
@@ -142,7 +125,7 @@ public class OrderFeedQueries {
     private record OrderRow(String status, UUID paymentId, boolean paid) {
     }
 
-    private record Operation(String type, String status, UUID paymentId, String expiresAt) {
+    private record Operation(String status, UUID paymentId) {
     }
 
     public record CompletedPage(List<CompletedOrder> items, int page, int totalPages) {

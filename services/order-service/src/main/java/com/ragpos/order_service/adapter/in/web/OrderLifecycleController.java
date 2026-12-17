@@ -86,6 +86,12 @@ class OrderLifecycleController {
 
     @ExceptionHandler
     ProblemDetail conflict(ManageOrderLifecycle.Conflict exception) {
+        if (exception instanceof ManageOrderLifecycle.PaymentPending) {
+            ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                    "Đơn đang chờ thanh toán QR. Hãy hủy QR trước khi thu tiền mặt.");
+            detail.setProperty("errorCode", "PAYMENT_PENDING");
+            return detail;
+        }
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
     }
 

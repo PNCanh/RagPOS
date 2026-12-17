@@ -268,6 +268,7 @@ class OrderLoopIntegrationTests {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(web).addFilters(ragposAuthenticationFilter.getFilter()).build();
 
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("since", "2026-12-02T00:00:00Z")
                         .param("page", "0").param("size", "1"))
                 .andExpect(status().isOk())
@@ -285,21 +286,24 @@ class OrderLoopIntegrationTests {
                 .andExpect(jsonPath("$.items[0].items[0].lineTotalAmount").value(25000.0))
                 .andExpect(jsonPath("$.items[0].items[0].orderItemId").exists());
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("since", "2026-12-02T00:00:00Z")
                         .param("page", "1").param("size", "1"))
                 .andExpect(jsonPath("$.items[0].orderId").value(third.toString()));
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("page", "0").param("size", "200"))
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].orderId").value(first.toString()))
                 .andExpect(jsonPath("$.totalPages").value(1));
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("size", "501"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    void paymentStateMapsLiveQrAndCollectedPaymentsAndTreatsDeadQrAsNone() throws Exception {
+    void paymentStateKeepsUnconfirmedQrPendingUntilPaymentConfirmsFailure() throws Exception {
         UUID tenant = UUID.randomUUID();
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(web).addFilters(ragposAuthenticationFilter.getFilter()).build();
         UUID payment = UUID.randomUUID();
@@ -322,7 +326,10 @@ class OrderLoopIntegrationTests {
         UUID lapsedQr = awaitingOrder(tenant);
         operation(tenant, lapsedQr, "QR_CHECKOUT", lapsedQr.toString(), "PROCESSING",
                 "{\"expires_at\":\"%s\"}".formatted(Instant.now().minusSeconds(60)));
-        expectState(mvc, tenant, lapsedQr, "AWAITING_PAYMENT", "NONE");
+        expectState(mvc, tenant, lapsedQr, "AWAITING_PAYMENT", "PENDING");
+        UUID disputed = awaitingOrder(tenant);
+        operation(tenant, disputed, "QR_CHECKOUT", disputed.toString(), "NEEDS_RECONCILIATION", "{}");
+        expectState(mvc, tenant, disputed, "AWAITING_PAYMENT", "PENDING");
 
         UUID failedQr = awaitingOrder(tenant);
         operation(tenant, failedQr, "QR_CHECKOUT", failedQr.toString(), "FAILED", "{}");

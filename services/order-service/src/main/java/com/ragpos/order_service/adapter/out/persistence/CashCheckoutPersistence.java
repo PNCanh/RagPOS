@@ -11,6 +11,7 @@ import com.ragpos.order_service.application.command.CompleteCashOrder.InvalidCas
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.CashPayment;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.PaymentPending;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -82,6 +83,15 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         }
         if (!"AWAITING_PAYMENT".equals(current.status()) || current.paymentId() != null) {
             throw new Conflict("Order has an existing payment");
+        }
+        // QR creation takes the same order lock. Check before opening a cash operation.
+        if (requestSql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests
+                    WHERE tenant_id = :tenant AND operation_type = 'QR_CHECKOUT'
+                      AND (request_key = :orderKey OR request_key LIKE :orderKey || ':%')
+                      AND status IN ('PROCESSING', 'NEEDS_RECONCILIATION'))
+                """, tenant, order).query(Boolean.class).single()) {
+            throw new PaymentPending();
         }
         if (cashReceived == null || cashReceived.compareTo(current.total()) < 0) {
             throw new InvalidCash("Cash received is required and must cover the order total");

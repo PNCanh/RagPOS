@@ -28,6 +28,7 @@ class InternalOrderFeedController {
                                              @RequestParam(required = false) Instant since,
                                              @RequestParam(defaultValue = "0") int page,
                                              @RequestParam(defaultValue = "200") int size) {
+        principal.requireService("report-service");
         if (page < 0 || size < 1 || size > OrderFeedQueries.MAX_PAGE_SIZE) {
             throw DomainException.badRequest("INVALID_PAGE",
                     "page must be >= 0 and size between 1 and " + OrderFeedQueries.MAX_PAGE_SIZE);

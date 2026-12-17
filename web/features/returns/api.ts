@@ -18,4 +18,5 @@ export const returnApi = {
   approve: (returnId: string, items?: ReturnLine[], note?: string) =>
     api.post<ReturnRequest>(`/api/returns/${returnId}/approve`, { items, note }),
   reject: (returnId: string, reason: string) => api.post<ReturnRequest>(`/api/returns/${returnId}/reject`, { reason }),
+  retryRefund: (returnId: string) => api.post<ReturnRequest>(`/api/returns/${returnId}/refund/retry`),
 };

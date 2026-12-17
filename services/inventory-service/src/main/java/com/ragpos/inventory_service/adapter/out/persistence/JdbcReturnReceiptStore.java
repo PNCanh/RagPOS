@@ -39,7 +39,7 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 
 	public static final String OP_RETURN_IN = "RETURN_IN";
 	private static final String SELF = "inventory-service";
-	private static final Set<String> RECEIVABLE = Set.of("APPROVED", "PROCESSING");
+	private static final Set<String> RECEIVABLE = Set.of("APPROVED", "PROCESSING", "COMPLETED");
 
 	private final JdbcClient jdbc;
 	private final IdempotencyService idempotency;
@@ -92,7 +92,7 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				.orElseThrow(() -> DomainException.notFound("RETURN_NOT_FOUND", "Không tìm thấy yêu cầu trả hàng."));
 		if (!RECEIVABLE.contains(snapshot.status())) {
 			throw DomainException.conflict("RETURN_NOT_RECEIVABLE",
-					"Yêu cầu trả hàng chưa được duyệt hoặc đã nhận đủ hàng (trạng thái " + snapshot.status() + ").");
+					"Yêu cầu trả hàng chưa được duyệt (trạng thái " + snapshot.status() + ").");
 		}
 		Map<UUID, ReturnLine> allowed = new HashMap<>();
 		if (snapshot.items() != null) {
@@ -157,7 +157,14 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				quantityErrors.put(key, "Phải nhận ít nhất một đơn vị (còn bán được hoặc hư hỏng).");
 				continue;
 			}
-			BigDecimal alreadyReceived = rl.receivedQuantity().max(confirmed.getOrDefault(line.returnItemId(), BigDecimal.ZERO));
+			// Order can commit the cumulative callback before Inventory loses the response and rolls back.
+			// In that case accept only the exact missing quantity, then replay the same cumulative total.
+			BigDecimal alreadyReceived = confirmed.getOrDefault(line.returnItemId(), BigDecimal.ZERO);
+			BigDecimal gap = rl.receivedQuantity().subtract(alreadyReceived);
+			if ((gap.signum() > 0 || "COMPLETED".equals(snapshot.status())) && received.compareTo(gap) != 0) {
+				exceedErrors.put(key, label(rl) + ": cần đối chiếu số lượng đã nhận với phiếu kho.");
+				continue;
+			}
 			already.put(line.returnItemId(), alreadyReceived);
 			BigDecimal remaining = rl.approvedQuantity().subtract(alreadyReceived);
 			if (received.compareTo(remaining) > 0) {

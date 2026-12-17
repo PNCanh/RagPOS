@@ -155,6 +155,27 @@ class ReturnReceiptPostgresIntegrationTest {
 	}
 
 	@Test
+	void retryAfterLostOrderAckRestoresOnlyTheMissingLocalReceipt() {
+		UUID tenant = UUID.randomUUID();
+		UUID order = UUID.randomUUID();
+		Sale a = sold(tenant, order, "10", "4", 0);
+		UUID item = UUID.randomUUID();
+		UUID returnId = UUID.randomUUID();
+		stubReturn(tenant, returnId, order, "PROCESSING", line(item, a, "2", "0"));
+		doThrow(DomainException.serviceUnavailable("ORDER_SERVICE_UNAVAILABLE", "timeout")).doNothing()
+				.when(sales).reportStockReceived(any(), any(), any(), any(), any());
+		var body = request(returnId, rl(item, "2", "0"));
+		assertThrows(DomainException.class, () -> manage.receive(tenant, actor, "lost", body));
+		assertEquals(new BigDecimal("6"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
+		stubReturn(tenant, returnId, order, "COMPLETED", line(item, a, "2", "2"));
+		var receipt = manage.receive(tenant, actor, "lost", body);
+		assertEquals(receipt.receiptId(), manage.receive(tenant, actor, "lost", body).receiptId());
+		assertThrows(DomainException.class, () -> manage.receive(tenant, actor, "other", body));
+		assertEquals(new BigDecimal("8"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
+		assertEquals(1, manage.list(tenant, returnId).size());
+	}
+
+	@Test
 	void sellableIncreasesOnHandThroughReturnInAndDamagedDoesNot() {
 		UUID tenant = UUID.randomUUID();
 		UUID order = UUID.randomUUID();

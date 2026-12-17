@@ -120,10 +120,15 @@ class NewPathsAuthWebTests {
     @Test
     void feedRejectsBadPagingAndPassesSinceThrough() throws Exception {
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "inventory-service").header("X-Tenant-Id", tenant.toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("size", "0"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE"));
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString()).param("size", "501"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(feed);
@@ -131,6 +136,7 @@ class NewPathsAuthWebTests {
         org.mockito.Mockito.doReturn(new OrderFeedQueries.CompletedPage(List.of(), 1, 3))
                 .when(feed).completed(tenant, since, 1, 5);
         mvc.perform(get("/internal/orders/completed").header("X-Internal-Token", INTERNAL)
+                        .header("X-Source-Service", "report-service")
                         .header("X-Tenant-Id", tenant.toString())
                         .param("since", since.toString()).param("page", "1").param("size", "5"))
                 .andExpect(status().isOk())

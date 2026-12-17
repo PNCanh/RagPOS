@@ -1,0 +1,137 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { SalesScreen } from "@/features/sales/screen";
+import { ReturnsScreen } from "@/features/returns/screen";
+import { InvoiceDetailScreen, InvoicesScreen } from "@/features/invoices/screens";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/features/session/provider", () => ({
+  useSession: () => ({ user: { userId: "u" }, hasPermission: () => true }),
+}));
+
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const order = {
+  orderId: "o", orderNumber: "DH001", createdBy: "u", createdAt: "2026-12-18T05:00:00Z",
+  grossAmount: 25000, totalAmount: 25000, discountAmount: 0,
+  items: [{ productId: "p", orderItemId: "line", name: "Trà", quantity: 1, unitPrice: 25000, totalAmount: 25000 }],
+};
+const root = "/api/orders/o";
+function mockServer(status: string, qr = "NONE") {
+  const calls: RequestInit[] = [];
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "/api/orders" && init.method === "POST") return Response.json(order);
+    if (url.startsWith("/api/orders?")) return Response.json({ items: [{ ...order, status }] });
+    if (url === root) return Response.json({ ...order, status });
+    if (url === root + "/customer") return Response.json({ customerId: null });
+    if (url === root + "/confirm") status = "AWAITING_PAYMENT";
+    else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: "MOCK", paymentId: "pay" });
+    else if (url === "/api/payments/pay/mock/confirm") status = "COMPLETED";
+    else if (url.startsWith("/api/orders/products?")) return Response.json([{ productId: "p", productName: "Trà xanh", sellingPrice: 25000 }]);
+    else if (url === root + "/items/p") return new Response(null, { status: 204 });
+    else if (url === root + "/payments/qr") qr = "PENDING";
+    else if (url === root + "/payments/qr/cancel") qr = "EXPIRED";
+    else if (url === root + "/payments/cash") {
+      calls.push(init);
+      if (calls.length === 1) throw new TypeError("offline");
+      status = "COMPLETED";
+    } else if (url === root + "/receipt") return Response.json({ cashReceived: 30000, cashChange: 5000, paymentId: "pay", completedAt: order.createdAt });
+    else if (url.startsWith("/api/returns?")) return Response.json({ items: [] });
+    else throw new Error(url);
+    return new Response(null, { status: 204 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  return { calls, fetch };
+}
+
+it("creates one server draft on double click and opens its URL", async () => {
+  const { fetch } = mockServer("DRAFT");
+  render(<SalesScreen />);
+  const create = screen.getByText("Tạo đơn hàng mới");
+  fireEvent.click(create);
+  fireEvent.click(create);
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/sales?orderId=o"));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][1].headers).toHaveProperty("Idempotency-Key");
+});
+
+it("confirms stock, retries cash with the same amount and key after reload, then links the receipt", async () => {
+  const { calls } = mockServer("DRAFT");
+  const first = render(<SalesScreen id="o" />);
+  fireEvent.click(await screen.findByText("Xác nhận và giữ hàng"));
+  fireEvent.change(await screen.findByLabelText("Tiền khách đưa (đ)"), { target: { value: "30000" } });
+  fireEvent.click(screen.getByText("Thu tiền mặt"));
+  await screen.findByText("Thử lại cùng giao dịch");
+  expect(screen.queryByText("Tạo mã QR mô phỏng")).toBeNull();
+  first.unmount();
+  render(<SalesScreen id="o" />);
+  fireEvent.click(await screen.findByText("Thử lại cùng giao dịch"));
+  expect((await screen.findByText("Xem và in biên nhận")).getAttribute("href")).toBe("/invoices/o");
+  expect(calls).toHaveLength(2);
+  expect(calls[0].body).toBe('{"cashReceived":30000}');
+  expect(calls[0].headers).toHaveProperty("Idempotency-Key");
+  expect(calls[1]).toEqual(calls[0]);
+});
+
+it("blocks cash until a pending QR is cancelled", async () => {
+  mockServer("AWAITING_PAYMENT");
+  render(<SalesScreen id="o" />);
+  fireEvent.click(await screen.findByText("Tạo mã QR mô phỏng"));
+  const cancel = await screen.findByText("Hủy QR");
+  expect(screen.queryByText("Mô phỏng ngân hàng xác nhận")).toBeNull();
+  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
+  fireEvent.click(cancel);
+  await screen.findByText("Thu tiền mặt");
+});
+
+it("uses the server catalog and updates the existing line instead of creating a duplicate", async () => {
+  const { fetch } = mockServer("DRAFT");
+  render(<SalesScreen id="o" />);
+  fireEvent.click(await screen.findByText("Thêm sản phẩm"));
+  fireEvent.click(await screen.findByText("Trà xanh"));
+  expect(fetch).toHaveBeenCalledWith(root + "/items/p", expect.objectContaining({
+    method: "PATCH", body: '{"quantity":2}',
+  }));
+});
+
+it("only shows success after the simulated payment completes the order", async () => {
+  mockServer("AWAITING_PAYMENT", "PENDING");
+  render(<SalesScreen id="o" mockEnabled />);
+  fireEvent.click(await screen.findByText("Mô phỏng ngân hàng xác nhận"));
+  await screen.findByText("Thanh toán thành công");
+});
+
+it("retries a failed refund on the same return and hides retry after settlement", async () => {
+  const request = { ...order, returnId: "r", status: "APPROVED", refundStatus: "FAILED",
+    stockReturnStatus: "PENDING", refundAmount: 25000, items: [] };
+  const fetch = vi.fn(async (url: string) => {
+    if (url === "/api/returns/r/refund/retry") {
+      return Response.json({ ...request, refundStatus: "SUCCEEDED", status: "PROCESSING" });
+    }
+    if (url.startsWith("/api/returns?")) return Response.json({ items: [request], totalElements: 1 });
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ReturnsScreen />);
+  fireEvent.click(await screen.findByText("Thử lại hoàn tiền"));
+  await screen.findByText("Đã hoàn");
+  expect(screen.queryByText("Thử lại hoàn tiền")).toBeNull();
+  expect(fetch).toHaveBeenCalledWith("/api/returns/r/refund/retry", expect.objectContaining({ method: "POST" }));
+});
+
+it("loads the invoice list, saved lines, receipt and return action", async () => {
+  mockServer("COMPLETED");
+  const list = render(<InvoicesScreen />);
+  expect((await screen.findByText("DH001")).getAttribute("href")).toBe("/invoices/o");
+  list.unmount();
+  render(<InvoiceDetailScreen id="o" />);
+  await screen.findByText("Trà");
+  await screen.findByText("5.000đ");
+  fireEvent.click(screen.getByText("Trả hàng"));
+  await screen.findByRole("dialog");
+});

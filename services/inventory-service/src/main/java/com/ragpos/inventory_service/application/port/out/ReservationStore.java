@@ -28,11 +28,11 @@ public interface ReservationStore {
 
 	CommitResult commit(CommitCommand cmd);
 
-	/** ACTIVE, overdue, not flagged for reconciliation and not guaranteed; least recently checked first. */
+	/** ACTIVE, overdue, not flagged for reconciliation or protected by cash; least recently checked first. */
 	List<ExpiryCandidate> findExpiryCandidates(int limit);
 
 	/** Re-checks the hold under its row lock and expires it; false when it is no longer eligible. */
-	boolean expireIfDue(UUID tenantId, UUID reservationId);
+	boolean expireIfDue(ExpiryCandidate candidate);
 
 	/** Records that the hold was checked and kept; optionally flags it for manual reconciliation. */
 	void markChecked(UUID tenantId, UUID reservationId, boolean requiresReconciliation);
@@ -87,6 +87,9 @@ public interface ReservationStore {
 	record CommitResult(UUID reservationId, UUID orderId, UUID stockOperationId, List<CommitLine> lines) {
 	}
 
-	record ExpiryCandidate(UUID tenantId, UUID reservationId, UUID orderId) {
+	record ExpiryCandidate(UUID tenantId, UUID reservationId, UUID orderId, Instant qrGuaranteeVersion) {
+		public ExpiryCandidate(UUID tenantId, UUID reservationId, UUID orderId) {
+			this(tenantId, reservationId, orderId, null);
+		}
 	}
 }

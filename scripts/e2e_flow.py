@@ -326,11 +326,11 @@ def main():
                          headers={"Idempotency-Key": "e2e-mixcash1-" + run}, body={"cashReceived": 50000})
         s6, b6, _ = get_order(order_id)
         state["mixOrder"] = order_id
-        ok = (s1 == 201 and s2 in (409, 503) and b3["status"] == "AWAITING_PAYMENT" and s4 == 200 and s5 == 204 and b6["status"] == "COMPLETED")
+        ok = (s1 == 201 and s2 == 409 and b2.get("errorCode") == "PAYMENT_PENDING" and b3["status"] == "AWAITING_PAYMENT" and s4 == 200 and s5 == 204 and b6["status"] == "COMPLETED")
         return ok, "qr=%s cash-while-QR=%s (order %s) qrCancel=%s cash-after-cancel=%s order=%s %s" % (
             s1, s2, b3.get("status"), s4, s5, b6.get("status"), brief(b5) if s5 != 204 else "")
-    step("4.3 cash blocked while QR pending (409; 503 via order's cash client), same-key cash retry works after QR cancel",
-         "qr 201, cash 409|503, cancel 200, cash 204, COMPLETED", s_qr_then_cash)
+    step("4.3 cash blocked while QR pending (409 PAYMENT_PENDING), same-key cash retry works after QR cancel",
+         "qr 201, cash 409, cancel 200, cash 204, COMPLETED", s_qr_then_cash)
 
     def s_qr_confirm():
         need("qrPayment")

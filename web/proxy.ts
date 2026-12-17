@@ -21,6 +21,9 @@ export function proxy(request: NextRequest) {
     origin = process.env.INVENTORY_SERVICE_URL || "http://127.0.0.1:8082";
   } else if (matchesPrefix(pathname, "/api/orders", "/api/returns")) {
     origin = process.env.ORDER_SERVICE_URL || "http://127.0.0.1:8083";
+  } else if (process.env.PAYMENT_MOCK_ENABLED === "true" && request.method === "POST" &&
+    /^\/api\/payments\/[\da-f-]{36}\/mock\/confirm$/i.test(pathname)) {
+    origin = process.env.PAYMENT_SERVICE_URL || "http://127.0.0.1:8088";
   } else if (matchesPrefix(pathname, "/api/law")) {
     origin = process.env.RAG_SERVICE_URL || "http://127.0.0.1:8084";
   } else if (matchesPrefix(pathname, "/api/reports")) {
@@ -47,6 +50,7 @@ export const config = {
     "/api/inventory/:path*",
     "/api/orders",
     "/api/orders/:path*",
+    "/api/payments/:paymentId/mock/confirm",
     "/api/returns",
     "/api/returns/:path*",
     "/api/law/:path*",

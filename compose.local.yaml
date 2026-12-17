@@ -82,6 +82,8 @@ services:
       ORDER_SERVICE_URL: http://order-service:8083
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
+      CUSTOMER_SERVICE_URL: http://customer-service:8087
+      PAYMENT_SERVICE_URL: http://payment-service:8088
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
@@ -374,6 +376,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-service:8087
       AUTH_SERVICE_URL: http://authentication-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8088
+      PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

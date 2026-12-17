@@ -59,10 +59,19 @@ class RefundWebTests {
     }
 
     @Test
+    void feedRejectsNonReportCallers() throws Exception {
+        mvc.perform(get("/internal/refunds/succeeded").header("X-Internal-Token", "payment-test-internal-secret")
+                        .header("X-Source-Service", "inventory-service")).andExpect(status().isForbidden());
+        mvc.perform(get("/internal/refunds/succeeded").header("X-Internal-Token", "payment-test-internal-secret"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(store);
+    }
+
+    @Test
     void feedAnswersWithoutTenantAndCreateNeedsOne() throws Exception {
         when(store.succeededSince(any(), anyInt(), anyInt())).thenReturn(new Refunds.Page(List.of(), 2, 5));
         mvc.perform(get("/internal/refunds/succeeded").param("since", "2026-01-01T00:00:00Z").param("page", "2")
-                        .header("X-Internal-Token", "payment-test-internal-secret"))
+                        .header("X-Internal-Token", "payment-test-internal-secret").header("X-Source-Service", "report-service"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(2))
                 .andExpect(jsonPath("$.totalPages").value(5)).andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(post("/internal/refunds").contentType(MediaType.APPLICATION_JSON).content("{}")
