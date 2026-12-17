@@ -1,11 +1,11 @@
 {
   "productReservations" : {
-    "productId" : "883faf1a-2d47-4f11-bcf7-355419f807f1",
+    "productId" : "dce63052-acd8-45b8-9240-d78d5d72545b",
     "reservedTotal" : 5.0,
     "snapshotAt" : "2026-12-16T09:00:00Z",
     "lines" : [ {
-      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
-      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+      "reservationId" : "bb3aed26-2b11-4320-9902-3312da244da0",
+      "orderId" : "3fdc1d1a-4489-499f-8bc1-77b4327e075e",
       "quantity" : 5.0,
       "reservedAt" : "2026-12-16T08:55:00Z",
       "expiresAt" : "2026-12-16T09:05:00Z",
@@ -16,10 +16,10 @@
   },
   "reservationHistory" : {
     "items" : [ {
-      "historyId" : "6b4890c9-a199-473f-a672-342a07474af3",
-      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
-      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
-      "productId" : "883faf1a-2d47-4f11-bcf7-355419f807f1",
+      "historyId" : "da86e1f6-4302-463a-b690-0364874ec8a3",
+      "reservationId" : "bb3aed26-2b11-4320-9902-3312da244da0",
+      "orderId" : "3fdc1d1a-4489-499f-8bc1-77b4327e075e",
+      "productId" : "dce63052-acd8-45b8-9240-d78d5d72545b",
       "sku" : "SP000001",
       "productName" : "Trà xanh C2",
       "unitCode" : "chai",
@@ -40,8 +40,8 @@
   },
   "reconciliationQueue" : {
     "items" : [ {
-      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
-      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+      "reservationId" : "bb3aed26-2b11-4320-9902-3312da244da0",
+      "orderId" : "3fdc1d1a-4489-499f-8bc1-77b4327e075e",
       "status" : "ACTIVE",
       "priceVerificationStatus" : "VERIFIED",
       "requiresReconciliation" : true,
@@ -52,7 +52,8 @@
       "reconciliationAlertedAt" : "2026-12-16T08:59:10Z",
       "lastOutcome" : "UNKNOWN",
       "lastDetail" : "Order/Payment chưa phản hồi",
-      "lastCheckedAt" : "2026-12-16T08:59:30Z"
+      "lastCheckedAt" : "2026-12-16T08:59:30Z",
+      "canManualRecheck" : true
     } ],
     "page" : 0,
     "size" : 20,
@@ -60,9 +61,9 @@
     "totalPages" : 1
   },
   "recheckResult" : {
-    "reconciliationId" : "1a2cfd1a-e2e7-4e95-a854-98b58462ce09",
-    "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
-    "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+    "reconciliationId" : "e91a7252-d4d2-4a93-9a42-b0e2e1944215",
+    "reservationId" : "bb3aed26-2b11-4320-9902-3312da244da0",
+    "orderId" : "3fdc1d1a-4489-499f-8bc1-77b4327e075e",
     "reservationStatus" : "EXPIRED",
     "requiresReconciliation" : false,
     "outcome" : "CLOSED_UNPAID",
@@ -73,7 +74,7 @@
     "operationType" : "RECHECK_RESERVATION",
     "requestKey" : "recheck-k1",
     "status" : "SUCCEEDED",
-    "resourceId" : "1a2cfd1a-e2e7-4e95-a854-98b58462ce09",
+    "resourceId" : "e91a7252-d4d2-4a93-9a42-b0e2e1944215",
     "resourceCode" : null,
     "errorCode" : null,
     "rejectionClass" : null,

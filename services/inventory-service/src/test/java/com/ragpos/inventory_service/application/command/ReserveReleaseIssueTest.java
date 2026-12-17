@@ -84,6 +84,7 @@ class ReserveReleaseIssueTest {
 						new ReserveLine(ITEM_4, PROD_4, bd("2"), "chai", 0, bd("10000"), 1L)))));
 
 		assertEquals(HttpStatus.CONFLICT, ex.status());
+		assertEquals("PRICE_CHANGED_BEFORE_RESERVE", ex.code());
 		assertEquals(3, ex.lineErrors().size());
 		LineError item3Err = ex.lineErrors().stream()
 				.filter(e -> PROD_3.equals(e.productId()))
@@ -389,6 +390,54 @@ class ReserveReleaseIssueTest {
 		assertEquals(committed.orderItemToSaleTxId(), replay.orderItemToSaleTxId());
 	}
 
+	@Test
+	void d12_01And08_rejectsDuplicateOrWrongProductOnIssueAllowsReorderedAndSeparatesMalformedReserve() {
+		var clock = new MutableClock(Instant.parse("2026-12-16T09:00:00Z"));
+		var store = new InMemoryReservationStore();
+		store.seedBalance(PROD_1, bd("10"), bd("0"), false);
+		store.seedBalance(PROD_2, bd("10"), bd("0"), false);
+		var catalog = new StubCatalogClient();
+		catalog.put(PROD_1, "chai", 0, "10000", "ACTIVE", 1L);
+		catalog.put(PROD_2, "chai", 0, "15000", "ACTIVE", 1L);
+
+		var reserveService = new ReserveOrderStock(store, catalog, new ObjectMapper(), clock);
+		var issueService = new IssueOrderStock(store);
+
+		// Malformed reserve (invalid quantityScale / duplicate product) -> 400 BAD_REQUEST
+		InventoryException badScale = assertThrows(InventoryException.class, () -> reserveService.execute(
+				new ReserveCommand(TENANT, ORDER_1, UUID.randomUUID(), "order-service", List.of(
+						new ReserveLine(ITEM_1, PROD_1, bd("2"), "chai", 2, bd("10000"), 1L)))));
+		assertEquals(HttpStatus.BAD_REQUEST, badScale.status());
+
+		ReservationResult res = reserveService.execute(
+				new ReserveCommand(TENANT, ORDER_1, UUID.randomUUID(), "order-service", List.of(
+						new ReserveLine(ITEM_1, PROD_1, bd("2"), "chai", 0, bd("10000"), 1L),
+						new ReserveLine(ITEM_2, PROD_2, bd("3"), "chai", 0, bd("15000"), 1L))));
+
+		// Duplicate product [A, A] on issue -> rejected as RESERVATION_LINE_MISMATCH without touching S or R
+		InventoryException dupProdEx = assertThrows(InventoryException.class, () -> issueService.execute(
+				new IssueOrderStock.IssueOrderCommand(TENANT, res.reservationId(), ORDER_1, UUID.randomUUID(),
+						"order-service", UUID.randomUUID(), clock.instant(),
+						List.of(new IssueLineInput(ITEM_1, PROD_1, bd("2")),
+								new IssueLineInput(ITEM_2, PROD_1, bd("3"))))));
+		assertEquals("RESERVATION_LINE_MISMATCH", dupProdEx.code());
+		assertEquals(0, bd("10").compareTo(store.onHandOf(PROD_1)));
+		assertEquals(0, bd("2").compareTo(store.reservedOf(PROD_1)));
+		assertEquals(0, bd("3").compareTo(store.reservedOf(PROD_2)));
+
+		// Reordered [B, A] with exact items -> commits SALE_OUT once for each item
+		IssueResult reorderedOk = issueService.execute(
+				new IssueOrderStock.IssueOrderCommand(TENANT, res.reservationId(), ORDER_1, UUID.randomUUID(),
+						"order-service", UUID.randomUUID(), clock.instant(),
+						List.of(new IssueLineInput(ITEM_2, PROD_2, bd("3")),
+								new IssueLineInput(ITEM_1, PROD_1, bd("2")))));
+		assertEquals(2, reorderedOk.orderItemToSaleTxId().size());
+		assertEquals(0, bd("8").compareTo(store.onHandOf(PROD_1)));
+		assertEquals(0, bd("7").compareTo(store.onHandOf(PROD_2)));
+		assertEquals(0, bd("0").compareTo(store.reservedOf(PROD_1)));
+		assertEquals(0, bd("0").compareTo(store.reservedOf(PROD_2)));
+	}
+
 	private static BigDecimal bd(String v) {
 		return new BigDecimal(v);
 	}
@@ -581,7 +630,11 @@ class ReserveReleaseIssueTest {
 				}
 			}
 			if (!errs.isEmpty()) {
-				throw InventoryException.conflictLines("RESERVATION_REJECTED", "Không thể giữ hàng.", errs);
+				String primaryCode = errs.stream()
+						.anyMatch(e -> "PRICE_CHANGED_BEFORE_RESERVE".equals(e.code()))
+						? "PRICE_CHANGED_BEFORE_RESERVE"
+						: "RESERVATION_REJECTED";
+				throw InventoryException.conflictLines(primaryCode, "Không thể giữ hàng.", errs);
 			}
 			opStatus.put(cmd.operationId(), "PROCESSING");
 			ResRow row = new ResRow();
@@ -607,13 +660,17 @@ class ReserveReleaseIssueTest {
 		}
 
 		@Override
-		public synchronized ReservationResult finalizeVerified(UUID tenantId, UUID reservationId, UUID operationId, Instant now) {
+		public synchronized FinalizeVerifyOutcome finalizeVerified(UUID tenantId, UUID reservationId, UUID operationId, Instant now) {
 			ResRow row = reservations.get(reservationId);
+			if (now != null && !now.isBefore(row.expiresAt)) {
+				expireDuringPostCheck(tenantId, reservationId, operationId, now);
+				return new FinalizeVerifyOutcome.ExpiredDuringVerification(reservationId, row.expiresAt);
+			}
 			row.priceVerificationStatus = PriceVerificationStatus.VERIFIED;
 			opStatus.put(operationId, "SUCCEEDED");
 			ReservationResult res = new ReservationResult(row.reservationId, row.orderId, row.status, row.priceVerificationStatus, row.expiresAt, row.items);
 			succeededReserves.put(operationId, res);
-			return res;
+			return new FinalizeVerifyOutcome.Verified(res);
 		}
 
 		@Override
@@ -705,7 +762,13 @@ class ReserveReleaseIssueTest {
 			}
 			boolean mismatch = row.items.size() != cmd.items().size();
 			if (!mismatch) {
+				Set<UUID> seenOrderItems = new HashSet<>();
+				Set<UUID> seenProducts = new HashSet<>();
 				for (IssueLineInput li : cmd.items()) {
+					if (!seenOrderItems.add(li.orderItemId()) || !seenProducts.add(li.productId())) {
+						mismatch = true;
+						break;
+					}
 					boolean ok = row.items.stream().anyMatch(i ->
 							i.orderItemId().equals(li.orderItemId())
 									&& i.productId().equals(li.productId())

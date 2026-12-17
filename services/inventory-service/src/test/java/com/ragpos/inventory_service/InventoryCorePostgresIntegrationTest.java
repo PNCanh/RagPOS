@@ -642,8 +642,8 @@ class InventoryCorePostgresIntegrationTest {
 		UUID orderItemId = UUID.randomUUID();
 		UUID resId = UUID.randomUUID();
 		jdbc.update("""
-				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, committed_at)
-				VALUES (?, ?, ?, 'COMMITTED', now() + interval '10 minutes', now())
+				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, price_verification_status, expires_at, committed_at)
+				VALUES (?, ?, ?, 'COMMITTED', 'VERIFIED', now() + interval '10 minutes', now())
 				""", resId, tenant, orderId);
 		jdbc.update("""
 				UPDATE inventory_balances SET on_hand_quantity = 10.000 WHERE tenant_id = ? AND product_id = ?

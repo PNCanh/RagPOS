@@ -98,6 +98,35 @@ class ReconcileReservationsTest {
 		assertEquals(0, BigDecimal.ZERO.compareTo(store.reservedQty));
 	}
 
+	@Test
+	void d12_03And06_rejectsStaleWorkerFencePreservesPaidConfirmedAndResumesHttpCheckpoint() {
+		Instant expiresAt = Instant.parse("2026-12-16T09:10:00Z");
+		var clock = new MutableClock(expiresAt);
+		var store = new FakeReconcileStore(TENANT, RES_1, ORDER_1, expiresAt);
+		store.simulateStaleFenceOnNextWrite = true;
+		OrderPaymentReconciliationClient client = (t, o, r) -> VerificationOutcome.CLOSED_UNPAID;
+		var service = new ReconcileReservations(store, null, client, clock);
+
+		// D12-03: Stale worker fence rejected -> processed=0 and reservation stays ACTIVE
+		int processed = service.processDueReservations(clock.instant());
+		assertEquals(0, processed);
+		assertEquals(ReservationStatus.ACTIVE, store.status);
+
+		// D12-06: ResumeFinalize completes CLOSED_UNPAID WITHOUT invoking HTTP client again!
+		store.simulateStaleFenceOnNextWrite = false;
+		store.resumeFinalizeOutcome = VerificationOutcome.CLOSED_UNPAID;
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		OrderPaymentReconciliationClient failIfCalled = (t, o, r) -> {
+			calls.incrementAndGet();
+			return VerificationOutcome.UNKNOWN;
+		};
+		var resumeService = new ReconcileReservations(store, null, failIfCalled, clock);
+		RecheckResult res = resumeService.manualRecheck(TENANT, UUID.randomUUID(), RES_1, "recheck-resume-1");
+		assertEquals(0, calls.get(), "ResumeFinalize after HTTP checkpoint MUST NOT call Payment HTTP again");
+		assertEquals(ReservationStatus.EXPIRED, res.reservationStatus());
+		assertEquals("CLOSED_UNPAID", res.outcome());
+	}
+
 	static final class MutableClock extends Clock {
 		private final AtomicReference<Instant> now;
 		MutableClock(Instant i) { this.now = new AtomicReference<>(i); }
@@ -124,6 +153,8 @@ class ReconcileReservationsTest {
 		final List<UUID> outboxExpiredEvents = new ArrayList<>();
 		final List<InventoryAlertType> alerts = new ArrayList<>();
 		final Set<String> dedupeAlerts = new HashSet<>();
+		boolean simulateStaleFenceOnNextWrite;
+		VerificationOutcome resumeFinalizeOutcome;
 
 		FakeReconcileStore(UUID t, UUID r, UUID o, Instant exp) {
 			this.tenantId = t; this.reservationId = r; this.orderId = o; this.expiresAt = exp;
@@ -134,9 +165,19 @@ class ReconcileReservationsTest {
 			if (status == ReservationStatus.ACTIVE && !now.isBefore(expiresAt)
 					&& (nextReconciliationAt == null || !now.isBefore(nextReconciliationAt))) {
 				return List.of(new DueReservationRecord(tenantId, reservationId, orderId, expiresAt,
-						lastReconciliationAt, nextReconciliationAt, reconciliationAttempts, reconciliationAlertedAt, expiresAt.minusSeconds(600)));
+						lastReconciliationAt, nextReconciliationAt, reconciliationAttempts, reconciliationAlertedAt,
+						expiresAt.minusSeconds(600), UUID.randomUUID(), 1L, null));
 			}
 			return List.of();
+		}
+
+		@Override
+		public boolean expireFromReconciliation(UUID t, UUID r, UUID lockToken, long fence, Instant now, String tt, UUID reqBy, String detail) {
+			if (simulateStaleFenceOnNextWrite) {
+				return false;
+			}
+			expireFromReconciliation(t, r, now, tt, reqBy, detail);
+			return true;
 		}
 
 		@Override
@@ -179,15 +220,26 @@ class ReconcileReservationsTest {
 
 		@Override public ReserveOperationCheck beginOrReplayReserve(UUID t, UUID o, UUID op, String h, String c) { return null; }
 		@Override public PendingPostCheckRecord holdStockPendingPostCheck(ReserveHoldCommand c) { return null; }
-		@Override public ReservationResult finalizeVerified(UUID t, UUID r, UUID op, Instant n) { return null; }
+		@Override public FinalizeVerifyOutcome finalizeVerified(UUID t, UUID r, UUID op, Instant n) { return null; }
 		@Override public void compensatePriceMismatch(UUID t, UUID r, UUID op, String ec, String em, Instant n, List<InventoryException.LineError> le) {}
 		@Override public void expireDuringPostCheck(UUID t, UUID r, UUID op, Instant n) {}
 		@Override public void releaseStalePendingPostCheck(UUID t, UUID r, UUID op, Instant n, String d) {}
 		@Override public List<PendingPostCheckRecord> findStalePendingPostChecks(Instant c, int l) { return List.of(); }
 		@Override public ReleaseResult release(ReleaseCommand c) { return null; }
 		@Override public IssueOutcome issue(IssueCommand c) { return null; }
-		@Override public RecheckStartOutcome beginOrReplayRecheck(UUID t, UUID r, UUID a, String k, String h) { return null; }
-		@Override public RecheckResult finalizeRecheckOutcome(UUID t, UUID r, UUID a, String k, VerificationOutcome o, Instant n, String d) { return null; }
+		@Override public RecheckStartOutcome beginOrReplayRecheck(UUID t, UUID r, UUID a, String k, String h) {
+			if (resumeFinalizeOutcome != null) {
+				return new RecheckStartOutcome.ResumeFinalize(orderId, resumeFinalizeOutcome, UUID.randomUUID(), 2L, "resumed");
+			}
+			return null;
+		}
+		@Override public RecheckResult finalizeRecheckOutcome(UUID t, UUID r, UUID a, String k, VerificationOutcome o, Instant n, String d) {
+			if (o == VerificationOutcome.CLOSED_UNPAID) {
+				expireFromReconciliation(t, r, n, "MANUAL_RECHECK", a, d);
+				return new RecheckResult(UUID.randomUUID(), r, orderId, status, false, "CLOSED_UNPAID", d, n);
+			}
+			return null;
+		}
 		@Override public Optional<OrderReservationLookupView> findByOrderId(UUID t, UUID o) { return Optional.empty(); }
 		@Override public ProductReservationsView findActiveProductReservations(UUID t, UUID p, Instant n) { return null; }
 		@Override public ReservationHistoryPage findReservationHistory(UUID t, Instant f, Instant to, UUID p, UUID o, String a, int pg, int sz) { return null; }

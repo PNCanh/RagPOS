@@ -99,6 +99,14 @@ describe("Phase 3 Reservation Contract (Jackson Spring MVC -> Frontend)", () => 
     const r3 = await listReconciliations({ page: 0, size: 20 });
     expect(r3.items).toHaveLength(1);
     expect(r3.items[0]?.lastOutcome).toBe("UNKNOWN");
+    expect(r3.items[0]?.canManualRecheck).toBe(true);
+
+    expect(
+      isReconciliationQueuePage({
+        ...r3,
+        items: [{ ...r3.items[0], canManualRecheck: "yes" }],
+      }),
+    ).toBe(false);
 
     const r4 = await recheckReservation(reservationId, "recheck-k1");
     expect(r4.reservationStatus).toBe("EXPIRED");

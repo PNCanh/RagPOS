@@ -483,8 +483,8 @@ class StockCountPostgresIntegrationTest {
 			UUID resId = UUID.randomUUID();
 			UUID orderId = UUID.randomUUID();
 			jdbc.update("""
-					INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, requires_reconciliation, expires_at)
-					VALUES (?, ?, ?, 'ACTIVE', true, now() + interval '10 minutes')
+					INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, price_verification_status, requires_reconciliation, expires_at)
+					VALUES (?, ?, ?, 'ACTIVE', 'VERIFIED', true, now() + interval '10 minutes')
 					""", resId, tenant, orderId);
 			jdbc.update("""
 					INSERT INTO stock_reservation_items (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)

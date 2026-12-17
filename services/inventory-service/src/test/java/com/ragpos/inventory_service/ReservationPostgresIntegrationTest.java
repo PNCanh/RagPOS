@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ragpos.inventory_service.application.command.InitializeProductBalance;
@@ -109,8 +112,9 @@ class ReservationPostgresIntegrationTest {
 	private final Map<UUID, Map<UUID, ProductSummary>> stubbedCatalog = new ConcurrentHashMap<>();
 
 	@BeforeEach
-	void reset() {
+	void resetMocks() {
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:00:00Z"));
+		reset(reconciliationClient, productCatalog);
 		when(reconciliationClient.verifyAndCloseUnpaid(any(), any(), any())).thenReturn(VerificationOutcome.UNKNOWN);
 		when(productCatalog.findByIds(any(), any())).thenAnswer(inv -> {
 			UUID tenantId = inv.getArgument(0);
@@ -164,15 +168,26 @@ class ReservationPostgresIntegrationTest {
 		UUID prod = UUID.randomUUID();
 		seedStock(tenant, prod, "SP5001", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
 
-		// Legacy row inserted WITHOUT reserve_operation_id (default VERIFIED) works cleanly
+		// D12-04 (Phuong an A): Active or new COMMITTED reservations CANNOT bypass P15 price_verification_status!
+		UUID blockedActive = UUID.randomUUID();
+		Instant t0 = TestClockConfig.NOW.get();
+		assertThrows(DataAccessException.class, () -> jdbc.update("""
+				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at)
+				VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)
+				""", blockedActive, tenant, UUID.randomUUID(), Timestamp.from(t0.plusSeconds(600)), Timestamp.from(t0), Timestamp.from(t0)));
+		assertThrows(DataAccessException.class, () -> jdbc.update("""
+				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at)
+				VALUES (?, ?, ?, 'COMMITTED', ?, ?, ?)
+				""", UUID.randomUUID(), tenant, UUID.randomUUID(), Timestamp.from(t0.plusSeconds(600)), Timestamp.from(t0), Timestamp.from(t0)));
+
+		// Legacy terminated RELEASED row with price_verification_status = NULL is preserved safely without fabricated VERIFIED
 		UUID legacyRes = UUID.randomUUID();
 		UUID legacyOrder = UUID.randomUUID();
 		UUID legacyItem = UUID.randomUUID();
-		Instant t0 = TestClockConfig.NOW.get();
 		jdbc.update("""
-				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at)
-				VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)
-				""", legacyRes, tenant, legacyOrder, Timestamp.from(t0.plusSeconds(600)), Timestamp.from(t0), Timestamp.from(t0));
+				INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, price_verification_status, expires_at, released_at, created_at, updated_at)
+				VALUES (?, ?, ?, 'RELEASED', NULL, ?, ?, ?, ?)
+				""", legacyRes, tenant, legacyOrder, Timestamp.from(t0.plusSeconds(600)), Timestamp.from(t0.plusSeconds(60)), Timestamp.from(t0), Timestamp.from(t0));
 		jdbc.update("""
 				INSERT INTO stock_reservation_items (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
 				VALUES (?, ?, ?, ?, ?, 2)
@@ -181,7 +196,6 @@ class ReservationPostgresIntegrationTest {
 				INSERT INTO reservation_history (tenant_id, reservation_id, product_id, action, quantity_delta, reserved_before, reserved_after, occurred_at)
 				VALUES (?, ?, ?, 'RESERVE', 2, 0, 2, ?)
 				""", tenant, legacyRes, prod, Timestamp.from(t0));
-		jdbc.update("UPDATE inventory_balances SET reserved_quantity = 2 WHERE tenant_id = ? AND product_id = ?", tenant, prod);
 
 		// G4: reservation_history_immutable_trg blocks UPDATE and DELETE
 		assertThrows(DataAccessException.class, () -> jdbc.update(
@@ -189,9 +203,9 @@ class ReservationPostgresIntegrationTest {
 		assertThrows(DataAccessException.class, () -> jdbc.update(
 				"DELETE FROM reservation_history WHERE tenant_id = ? AND reservation_id = ?", tenant, legacyRes));
 
-		// Legacy row coexists cleanly with QueryReservations
+		// Legacy terminated row with NULL priceVerificationStatus loads cleanly via QueryReservations
 		var orderView = queryReservations.findByOrderId(tenant, legacyOrder);
-		assertEquals(PriceVerificationStatus.VERIFIED, orderView.priceVerificationStatus());
+		assertNull(orderView.priceVerificationStatus());
 
 		// Cross-tenant isolation: another tenant sees 404 on findByOrderId & 0 lines on R detail
 		UUID otherTenant = UUID.randomUUID();
@@ -483,6 +497,281 @@ class ReservationPostgresIntegrationTest {
 				tenant, rActive.reservationId(), ordRec, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
 		assertNotNull(r17Alert);
 		assertEquals(0, new BigDecimal("10").compareTo(onHandOf(tenant, prod)));
+		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prod)));
+	}
+
+	@Test
+	void d12_01_issueMismatchDuplicateAndReorderedLinesInPostgres() {
+		UUID tenant = UUID.randomUUID();
+		UUID prodA = UUID.randomUUID();
+		UUID prodB = UUID.randomUUID();
+		UUID orderId = UUID.randomUUID();
+		UUID itemA = UUID.randomUUID();
+		UUID itemB = UUID.randomUUID();
+		seedStock(tenant, prodA, "SP-D1-A", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+		seedStock(tenant, prodB, "SP-D1-B", "chai", 0, new BigDecimal("15000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(tenant, orderId, UUID.randomUUID(), "order-service",
+				List.of(
+						new ReserveLine(itemA, prodA, new BigDecimal("2"), "chai", 0, new BigDecimal("10000"), 1L),
+						new ReserveLine(itemB, prodB, new BigDecimal("3"), "chai", 0, new BigDecimal("15000"), 1L))));
+
+		// Duplicate product [A, A] -> rejected cleanly via F13 (no SALE_OUT, S/R untouched)
+		UUID dupIssueOp = UUID.randomUUID();
+		InventoryException dupEx = assertThrows(InventoryException.class, () -> issueOrderStock.execute(
+				new IssueOrderCommand(tenant, res.reservationId(), orderId, dupIssueOp, "order-service",
+						UUID.randomUUID(), TestClockConfig.NOW.get(),
+						List.of(
+								new IssueLineInput(itemA, prodA, new BigDecimal("2")),
+								new IssueLineInput(itemB, prodA, new BigDecimal("3"))))));
+		assertEquals("RESERVATION_LINE_MISMATCH", dupEx.code());
+		assertEquals(0, new BigDecimal("10").compareTo(onHandOf(tenant, prodA)));
+		assertEquals(0, new BigDecimal("10").compareTo(onHandOf(tenant, prodB)));
+		assertEquals(0, new BigDecimal("2").compareTo(reservedOf(tenant, prodA)));
+		assertEquals(0, new BigDecimal("3").compareTo(reservedOf(tenant, prodB)));
+		Integer saleTxCount = jdbc.queryForObject(
+				"SELECT count(*) FROM stock_transactions WHERE tenant_id = ? AND reservation_id = ? AND movement_type = 'SALE_OUT'",
+				Integer.class, tenant, res.reservationId());
+		assertEquals(0, saleTxCount);
+
+		// Retry with same failed operationId -> rejected without creating duplicate mismatch or SALE_OUT
+		assertThrows(InventoryException.class, () -> issueOrderStock.execute(
+				new IssueOrderCommand(tenant, res.reservationId(), orderId, dupIssueOp, "order-service",
+						UUID.randomUUID(), TestClockConfig.NOW.get(),
+						List.of(
+								new IssueLineInput(itemA, prodA, new BigDecimal("2")),
+								new IssueLineInput(itemB, prodA, new BigDecimal("3"))))));
+
+		// Reordered [itemB: prodB, itemA: prodA] with new operationId -> commits SALE_OUT once!
+		UUID okIssueOp = UUID.randomUUID();
+		IssueResult ok = issueOrderStock.execute(new IssueOrderCommand(
+				tenant, res.reservationId(), orderId, okIssueOp, "order-service",
+				UUID.randomUUID(), TestClockConfig.NOW.get(),
+				List.of(
+						new IssueLineInput(itemB, prodB, new BigDecimal("3")),
+						new IssueLineInput(itemA, prodA, new BigDecimal("2")))));
+		assertEquals(2, ok.orderItemToSaleTxId().size());
+		assertEquals(0, new BigDecimal("8").compareTo(onHandOf(tenant, prodA)));
+		assertEquals(0, new BigDecimal("7").compareTo(onHandOf(tenant, prodB)));
+		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prodA)));
+		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prodB)));
+	}
+
+	@Test
+	void d12_02And07_blocksPrematureManualRecheckAndCleansQueueOnReleasePreservingR17() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D2-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		// 1. PENDING_POST_CHECK reservation -> manual recheck blocked cleanly without calling Payment
+		UUID ordPending = UUID.randomUUID();
+		UUID opPending = UUID.randomUUID();
+		when(productCatalog.findByIds(eq(tenant), any())).thenAnswer(inv -> {
+			// Succeed on pre-check (call 1), fail on post-check (call 2)
+			return Map.of(prod, new ProductSummary(prod, "SP-D2-1", null, "SP", "chai", 0, new BigDecimal("10000"), "VND", "ACTIVE", 1L));
+		});
+		doAnswer(inv -> Map.of(prod, new ProductSummary(prod, "SP-D2-1", null, "SP", "chai", 0, new BigDecimal("10000"), "VND", "ACTIVE", 1L)))
+				.doThrow(InventoryException.serviceUnavailable("PRODUCT_DOWN", "timeout"))
+				.when(productCatalog).findByIds(eq(tenant), any());
+		assertThrows(InventoryException.class, () -> reserveOrderStock.execute(new ReserveCommand(
+				tenant, ordPending, opPending, "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, BigDecimal.ONE, "chai", 0, new BigDecimal("10000"), 1L)))));
+		UUID pendingResId = jdbc.queryForObject(
+				"SELECT reservation_id FROM stock_reservations WHERE tenant_id = ? AND reserve_operation_id = ?",
+				UUID.class, tenant, opPending);
+		InventoryException pendingEx = assertThrows(InventoryException.class, () ->
+				reconcileReservations.manualRecheck(tenant, OWNER, pendingResId, "recheck-pending"));
+		assertEquals("RESERVATION_NOT_VERIFIED", pendingEx.code());
+
+		// D12-07: Releasing PENDING_POST_CHECK clears queue and transitions dangling RESERVE_ORDER op from PROCESSING -> FAILED
+		releaseOrderReservation.execute(new ReleaseOrderCommand(
+				tenant, pendingResId, ordPending, "rel-pending", "order-service",
+				true, ReleaseReasonCode.CASHIER_MISTAKE, "Huy giu pending", OWNER));
+		String reserveOpStatus = jdbc.queryForObject(
+				"SELECT status FROM operation_requests WHERE tenant_id = ? AND operation_type = 'RESERVE_ORDER' AND request_key = ?",
+				String.class, tenant, opPending.toString());
+		assertEquals("FAILED", reserveOpStatus);
+
+		// Restore catalog mock for second scenario on prod2 (prod balance already initialized above)
+		reset(productCatalog);
+		UUID prod2 = UUID.randomUUID();
+		seedStock(tenant, prod2, "SP-D2-2", "chai", 0, new BigDecimal("12000"), 1L, new BigDecimal("10"));
+		when(productCatalog.findByIds(eq(tenant), any())).thenReturn(Map.of(
+				prod2, new ProductSummary(prod2, "SP-D2-2", null, "SP2", "chai", 0, new BigDecimal("12000"), "VND", "ACTIVE", 1L)));
+
+		// 2. VERIFIED reservation BEFORE expiresAt -> manual recheck rejected (RESERVATION_NOT_EXPIRED) & queue canManualRecheck=false
+		UUID ordVerified = UUID.randomUUID();
+		ReservationResult verified = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ordVerified, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod2, new BigDecimal("2"), "chai", 0, new BigDecimal("12000"), 1L))));
+
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:05:00Z")); // before 09:10:00Z
+		InventoryException earlyEx = assertThrows(InventoryException.class, () ->
+				reconcileReservations.manualRecheck(tenant, OWNER, verified.reservationId(), "recheck-too-early"));
+		assertEquals("RESERVATION_NOT_EXPIRED", earlyEx.code());
+		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ordVerified), eq(verified.reservationId()));
+
+		// Mark requires_reconciliation (e.g. via mismatch) and check canManualRecheck=false before expiry, then release clears queue
+		InventoryException mismatchEx = assertThrows(InventoryException.class, () -> issueOrderStock.execute(
+				new IssueOrderCommand(tenant, verified.reservationId(), ordVerified, UUID.randomUUID(),
+						"order-service", UUID.randomUUID(), TestClockConfig.NOW.get(),
+						List.of(new IssueLineInput(verified.items().getFirst().orderItemId(), prod2, new BigDecimal("9"))))));
+		assertEquals("RESERVATION_LINE_MISMATCH", mismatchEx.code());
+		var queueBeforeRelease = queryReservations.getReconciliations(tenant, true, 0, 20);
+		assertEquals(1, queueBeforeRelease.items().size());
+		assertFalse(queueBeforeRelease.items().getFirst().canManualRecheck());
+
+		releaseOrderReservation.execute(new ReleaseOrderCommand(
+				tenant, verified.reservationId(), ordVerified, "rel-cleared", "order-service",
+				true, ReleaseReasonCode.CUSTOMER_CHANGED_MIND, "Khach huy don", OWNER));
+		assertEquals(0, queryReservations.getReconciliations(tenant, true, 0, 20).items().size());
+
+		// Late payment after release triggers R17 alert + audit WITHOUT putting terminal row back in active queue
+		UUID lateAlert = reconcileReservations.recordLatePaymentAfterRelease(new LatePaymentCommand(
+				tenant, verified.reservationId(), ordVerified, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
+		assertNotNull(lateAlert);
+		assertEquals(0, queryReservations.getReconciliations(tenant, true, 0, 20).items().size());
+	}
+
+	@Test
+	void d12_03And06_fencedWorkersPaidProtectionAndManualRecheckCrashRecoveryInPostgres() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID ord1 = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D3-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord1, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("3"), "chai", 0, new BigDecimal("10000"), 1L))));
+
+		// Advance past 10m expiry
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
+		var claimA = reservationStore.claimDueForReconciliation(
+				TestClockConfig.NOW.get(), "worker-A", java.time.Duration.ofSeconds(30), 50);
+		var claimB = reservationStore.claimDueForReconciliation(
+				TestClockConfig.NOW.get(), "worker-B", java.time.Duration.ofSeconds(30), 50);
+		DueReservationRecord wonByA = claimA.stream()
+				.filter(d -> res.reservationId().equals(d.reservationId()))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("Worker A must claim overdue reservation"));
+		assertTrue(
+				claimB.stream().noneMatch(d -> res.reservationId().equals(d.reservationId())),
+				"SKIP LOCKED + lease MUST prevent second worker claiming active lease");
+		Set<UUID> claimedByAIds = claimA.stream().map(DueReservationRecord::reservationId).collect(java.util.stream.Collectors.toSet());
+		assertTrue(
+				claimB.stream().map(DueReservationRecord::reservationId).noneMatch(claimedByAIds::contains),
+				"Two concurrent workers MUST claim disjoint reservation sets");
+
+		// Simulate lease expired & worker B reclaiming + recording PAID_CONFIRMED while worker A returns stale CLOSED_UNPAID
+		Instant afterLease = TestClockConfig.NOW.get().plusSeconds(45);
+		TestClockConfig.NOW.set(afterLease);
+		var reclaimB = reservationStore.claimDueForReconciliation(
+				afterLease, "worker-B", java.time.Duration.ofSeconds(30), 50);
+		DueReservationRecord wonByB = reclaimB.stream()
+				.filter(d -> res.reservationId().equals(d.reservationId()))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("Worker B must reclaim after lease expiry"));
+		assertTrue(reservationStore.recordReconciliationPaidConfirmed(
+				tenant, res.reservationId(), wonByB.lockToken(), wonByB.fenceVersion(),
+				"EXPIRY_CHECK", null, afterLease, "Worker B confirmed PAID"));
+
+		// Stale worker A response (CLOSED_UNPAID or UNKNOWN) MUST be ignored by fence & PAID_CONFIRMED guard!
+		assertFalse(reservationStore.expireFromReconciliation(
+				tenant, res.reservationId(), wonByA.lockToken(), wonByA.fenceVersion(),
+				afterLease.plusSeconds(1), "EXPIRY_CHECK", null, "Stale CLOSED_UNPAID"));
+		assertEquals(0, new BigDecimal("3").compareTo(reservedOf(tenant, prod)));
+
+		// D12-06 Crash Point 1/2: Pre-HTTP crash (httpOutcome == null):
+		// Active lease blocks concurrent same-key retry with OPERATION_IN_PROGRESS;
+		// After lease expiry, same-key retry safely recovers and completes + rejects payload conflict!
+		UUID ordPreCrash = UUID.randomUUID();
+		ReservationResult resPreCrash = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ordPreCrash, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, BigDecimal.ONE, "chai", 0, new BigDecimal("10000"), 1L))));
+		Instant pastPreCrash = afterLease.plusSeconds(610);
+		TestClockConfig.NOW.set(pastPreCrash);
+		String preCrashKey = "recheck-crash-pt1";
+		String preHash = com.ragpos.inventory_service.adapter.out.persistence.CanonicalRequestHasher.hash(
+				com.ragpos.inventory_service.domain.model.InventoryOperationType.RECHECK_RESERVATION,
+				resPreCrash.reservationId(), "MANUAL_RECHECK", Map.of("reservationId", resPreCrash.reservationId().toString()));
+		reservationStore.beginOrReplayRecheck(tenant, resPreCrash.reservationId(), OWNER, preCrashKey, preHash);
+		// Same-key retry during active lease -> OPERATION_IN_PROGRESS
+		InventoryException inProg = assertThrows(InventoryException.class, () ->
+				reconcileReservations.manualRecheck(tenant, OWNER, resPreCrash.reservationId(), preCrashKey));
+		assertEquals("OPERATION_IN_PROGRESS", inProg.code());
+		// Same-key with DIFFERENT reservationId -> IDEMPOTENCY_CONFLICT
+		InventoryException keyConflict = assertThrows(InventoryException.class, () ->
+				reconcileReservations.manualRecheck(tenant, OWNER, res.reservationId(), preCrashKey));
+		assertEquals("IDEMPOTENCY_CONFLICT", keyConflict.code());
+		// Advance past 30s lease -> same-key recovers cleanly
+		TestClockConfig.NOW.set(pastPreCrash.plusSeconds(35));
+		when(reconciliationClient.verifyAndCloseUnpaid(tenant, ordPreCrash, resPreCrash.reservationId()))
+				.thenReturn(VerificationOutcome.CLOSED_UNPAID);
+		RecheckResult preRecovered = reconcileReservations.manualRecheck(tenant, OWNER, resPreCrash.reservationId(), preCrashKey);
+		assertEquals(ReservationStatus.EXPIRED, preRecovered.reservationStatus());
+
+		// D12-06 Crash Point 3: Reserve another expired reservation, simulate begin -> HTTP CLOSED_UNPAID checkpoint -> crash before finalize
+		UUID ord2 = UUID.randomUUID();
+		ReservationResult res2 = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord2, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("2"), "chai", 0, new BigDecimal("10000"), 1L))));
+		Instant pastOrd2 = TestClockConfig.NOW.get().plusSeconds(610);
+		TestClockConfig.NOW.set(pastOrd2);
+
+		String crashKey = "recheck-crash-pt3";
+		String reqHash = com.ragpos.inventory_service.adapter.out.persistence.CanonicalRequestHasher.hash(
+				com.ragpos.inventory_service.domain.model.InventoryOperationType.RECHECK_RESERVATION,
+				res2.reservationId(), "MANUAL_RECHECK", Map.of("reservationId", res2.reservationId().toString()));
+		var started = (RecheckStartOutcome.Proceed) reservationStore.beginOrReplayRecheck(
+				tenant, res2.reservationId(), OWNER, crashKey, reqHash);
+		// Persist HTTP outcome CLOSED_UNPAID checkpoint (simulating crash before finalizeRecheckOutcome)
+		reservationStore.recordRecheckHttpOutcome(
+				tenant, res2.reservationId(), OWNER, crashKey, VerificationOutcome.CLOSED_UNPAID,
+				started.lockToken(), started.fenceVersion(), pastOrd2, "Checkpoint saved before crash");
+
+		// Now call manualRecheck with SAME crashKey -> MUST finalize from checkpoint with ZERO extra Payment HTTP calls!
+		reset(reconciliationClient);
+		RecheckResult recovered = reconcileReservations.manualRecheck(tenant, OWNER, res2.reservationId(), crashKey);
+		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ord2), eq(res2.reservationId()));
+		assertEquals(ReservationStatus.EXPIRED, recovered.reservationStatus());
+		assertEquals("CLOSED_UNPAID", recovered.outcome());
+	}
+
+	@Test
+	void d12_05And08_postCheckCommitSafeExpiryAndPreCheckPriceErrorCodeInPostgres() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D5-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		// D12-08: Pre-check price mismatch returns primary code PRICE_CHANGED_BEFORE_RESERVE + currentSellingPrice
+		when(productCatalog.findByIds(eq(tenant), any())).thenReturn(Map.of(
+				prod, new ProductSummary(prod, "SP-D5-1", null, "SP", "chai", 0, new BigDecimal("12500"), "VND", "ACTIVE", 2L)));
+		InventoryException prePriceEx = assertThrows(InventoryException.class, () -> reserveOrderStock.execute(
+				new ReserveCommand(tenant, UUID.randomUUID(), UUID.randomUUID(), "order-service",
+						List.of(new ReserveLine(UUID.randomUUID(), prod, BigDecimal.ONE, "chai", 0, new BigDecimal("10000"), 1L)))));
+		assertEquals("PRICE_CHANGED_BEFORE_RESERVE", prePriceEx.code());
+		assertEquals(0, new BigDecimal("12500").compareTo(prePriceEx.lineErrors().getFirst().currentSellingPrice()));
+
+		// D12-05: Hold pending at T0, advance clock past expiresAt during lock/post-check, call store.finalizeVerified -> EXPIRED stays committed!
+		when(productCatalog.findByIds(eq(tenant), any())).thenReturn(Map.of(
+				prod, new ProductSummary(prod, "SP-D5-1", null, "SP", "chai", 0, new BigDecimal("10000"), "VND", "ACTIVE", 1L)));
+		UUID ordExp = UUID.randomUUID();
+		UUID opExp = UUID.randomUUID();
+		UUID itemExp = UUID.randomUUID();
+		PendingPostCheckRecord held = reservationStore.holdStockPendingPostCheck(new ReserveHoldCommand(
+				tenant, ordExp, opExp, "hash-d5", "order-service",
+				List.of(new ReserveLineInput(0, itemExp, prod, new BigDecimal("4"), "chai", 0, new BigDecimal("10000"), 1L, null)),
+				TestClockConfig.NOW.get(), TestClockConfig.NOW.get().plusSeconds(600)));
+		assertEquals(0, new BigDecimal("4").compareTo(reservedOf(tenant, prod)));
+
+		// Advance clock past deadline -> verifyAndFinalizePostCheck / finalizeVerified expires cleanly and commits EXPIRED
+		TestClockConfig.NOW.set(held.expiresAt().plusSeconds(5));
+		FinalizeVerifyOutcome outcome = reservationStore.finalizeVerified(tenant, held.reservationId(), opExp, TestClockConfig.NOW.get());
+		assertInstanceOf(FinalizeVerifyOutcome.ExpiredDuringVerification.class, outcome);
+		String dbStatus = jdbc.queryForObject(
+				"SELECT status FROM stock_reservations WHERE tenant_id = ? AND reservation_id = ?",
+				String.class, tenant, held.reservationId());
+		assertEquals("EXPIRED", dbStatus);
 		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prod)));
 	}
 }

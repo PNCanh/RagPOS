@@ -255,6 +255,7 @@ describe("Phase 3 Inventory Reservation UI & RBAC", () => {
               lastOutcome: "UNKNOWN",
               lastDetail: "Order/Payment chưa phản hồi",
               lastCheckedAt: "2026-12-16T08:59:30Z",
+              canManualRecheck: true,
             },
           ],
           page: 0,
@@ -379,5 +380,109 @@ describe("Phase 3 Inventory Reservation UI & RBAC", () => {
     expect(within(alertDialog).getByText("Đối soát tồn kho quá hạn")).toBeTruthy();
     expect(within(alertDialog).getByText("Thanh toán muộn sau nhả giữ chỗ")).toBeTruthy();
     expect(within(alertDialog).getByText(/pay-late-1/)).toBeTruthy();
+  });
+
+  it("D12-02 + D12-07 + D12-09: disables manual recheck before expiry / PENDING_POST_CHECK and removes resolved item on stale 409 conflict", async () => {
+    const notify = vi.fn();
+    let recheckPostCalls = 0;
+    let queuePoll = 0;
+    const { ReconciliationPanel } = await import("@/features/inventory/reconciliation-panel");
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/inventory/reconciliations?")) {
+        queuePoll += 1;
+        if (queuePoll === 1) {
+          return jsonRes({
+            items: [
+              {
+                reservationId: RES_1,
+                orderId: ORD_1,
+                status: "ACTIVE",
+                priceVerificationStatus: "PENDING_POST_CHECK",
+                requiresReconciliation: false,
+                expiresAt: "2026-12-16T09:10:00Z",
+                lastReconciliationAt: null,
+                nextReconciliationAt: null,
+                reconciliationAttempts: 0,
+                reconciliationAlertedAt: null,
+                lastOutcome: null,
+                lastDetail: null,
+                lastCheckedAt: null,
+                canManualRecheck: false,
+              },
+              {
+                reservationId: "res-eligible-1",
+                orderId: "ord-eligible-1",
+                status: "ACTIVE",
+                priceVerificationStatus: "VERIFIED",
+                requiresReconciliation: true,
+                expiresAt: "2026-12-16T08:50:00Z",
+                lastReconciliationAt: "2026-12-16T08:55:00Z",
+                nextReconciliationAt: null,
+                reconciliationAttempts: 1,
+                reconciliationAlertedAt: null,
+                lastOutcome: "UNKNOWN",
+                lastDetail: null,
+                lastCheckedAt: "2026-12-16T08:55:00Z",
+                canManualRecheck: true,
+              },
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 2,
+            totalPages: 1,
+          });
+        }
+        // After stale 409 refresh, terminal/resolved item is no longer in queue
+        return jsonRes({
+          items: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+        });
+      }
+      if (url === "/api/inventory/reconciliations/res-eligible-1/recheck" && init?.method === "POST") {
+        recheckPostCalls += 1;
+        return jsonRes(
+          {
+            code: "RESERVATION_NOT_ACTIVE",
+            rejectionClass: "DEFINITIVE_BUSINESS_REJECTION",
+            message: "Giữ chỗ đã kết thúc (RELEASED) ở tab khác.",
+            fieldErrors: {},
+            lineErrors: [],
+            timestamp: "2026-12-16T09:05:00Z",
+          },
+          409,
+        );
+      }
+      return jsonRes({}, 404);
+    }) as typeof fetch;
+
+    render(
+      <ReconciliationPanel
+        tenantId={TENANT}
+        userId={OWNER}
+        isOwner={true}
+        onNotify={notify}
+      />,
+    );
+
+    const reconPanel = await screen.findByLabelText("Đơn giữ chỗ chờ đối soát");
+    await waitFor(() => expect(within(reconPanel).getByText(ORD_1)).toBeTruthy());
+
+    const buttons = within(reconPanel).getAllByRole("button", { name: "Kiểm tra lại" }) as HTMLButtonElement[];
+    expect(buttons[0]?.disabled).toBe(true);
+    expect(within(reconPanel).getByText(/Đang xác minh giá P15/i)).toBeTruthy();
+    expect(buttons[1]?.disabled).toBe(false);
+
+    // Clicking eligible item triggers 409 conflict -> notifies & refreshes queue to empty
+    fireEvent.click(buttons[1]);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("Giữ chỗ đã kết thúc")));
+    await waitFor(() =>
+      expect(within(reconPanel).getByText(/Không có đơn giữ chỗ nào đang chờ đối soát/i)).toBeTruthy(),
+    );
+    expect(recheckPostCalls).toBe(1);
   });
 });

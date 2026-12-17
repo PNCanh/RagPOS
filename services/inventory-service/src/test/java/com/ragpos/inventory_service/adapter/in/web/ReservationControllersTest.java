@@ -250,7 +250,7 @@ class ReservationControllersTest {
 				List.of(new ReconciliationItemView(
 						resId, orderId, ReservationStatus.ACTIVE, PriceVerificationStatus.VERIFIED,
 						true, NOW.minusSeconds(360), NOW.minusSeconds(30), NOW.plusSeconds(270),
-						3, NOW.minusSeconds(50), "UNKNOWN", "Order/Payment chưa phản hồi", NOW.minusSeconds(30))),
+						3, NOW.minusSeconds(50), "UNKNOWN", "Order/Payment chưa phản hồi", NOW.minusSeconds(30), true)),
 				0, 20, 1, 1);
 		when(reservationStore.findReconciliations(tenantId, 0, 20)).thenReturn(reconPage);
 
@@ -299,6 +299,7 @@ class ReservationControllersTest {
 						.header("Authorization", "Bearer owner-tok"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items[0].requiresReconciliation").value(true))
+				.andExpect(jsonPath("$.items[0].canManualRecheck").value(true))
 				.andReturn().getResponse().getContentAsString();
 
 		String recheckJson = mvc.perform(post("/api/inventory/reconciliations/" + resId + "/recheck")
@@ -327,5 +328,53 @@ class ReservationControllersTest {
 				.toAbsolutePath().normalize();
 		Files.createDirectories(fixturePath.getParent());
 		Files.writeString(fixturePath, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(fixture));
+	}
+
+	@Test
+	void d12_08And02_serializesPriceChangedLineErrorsSeparatesMalformedJsonAndPropagatesRecheck409() throws Exception {
+		when(auth.authenticate("Bearer owner-tok", null)).thenReturn(new AuthProfileClient.Profile(
+				ownerId, tenantId, "OWNER",
+				Set.of("inventory.read", "inventory.history.read"), false, false));
+
+		// D12-08: PRICE_CHANGED_BEFORE_RESERVE preserves code + currentSellingPrice + other lineErrors
+		when(reserveOrderStock.execute(any())).thenThrow(InventoryException.conflictLines(
+				"PRICE_CHANGED_BEFORE_RESERVE",
+				"Giá bán sản phẩm vừa thay đổi trước khi giữ hàng.",
+				List.of(
+						new InventoryException.LineError(
+								0, productId, "PRICE_CHANGED_BEFORE_RESERVE",
+								"Giá vừa thay đổi.", null, orderItemId, new BigDecimal("2"),
+								new BigDecimal("12500"), "ACTIVE"),
+						new InventoryException.LineError(
+								1, UUID.randomUUID(), "INSUFFICIENT_AVAILABLE",
+								"Không đủ hàng khả dụng.", BigDecimal.ONE, UUID.randomUUID(),
+								new BigDecimal("5"), null, null))));
+
+		internalMvc.perform(post("/internal/inventory/reservations")
+						.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"tenantId\":\"" + tenantId + "\",\"orderId\":\"" + orderId + "\",\"operationId\":\"" + UUID.randomUUID() + "\",\"items\":[]}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("PRICE_CHANGED_BEFORE_RESERVE"))
+				.andExpect(jsonPath("$.lineErrors[0].code").value("PRICE_CHANGED_BEFORE_RESERVE"))
+				.andExpect(jsonPath("$.lineErrors[0].currentSellingPrice").value(12500))
+				.andExpect(jsonPath("$.lineErrors[1].code").value("INSUFFICIENT_AVAILABLE"));
+
+		// D12-08: Malformed JSON / invalid body -> 400 INVALID_REQUEST
+		internalMvc.perform(post("/internal/inventory/reservations")
+						.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{not-json"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+		// D12-02: Pre-expiry manual recheck returns 409 RESERVATION_NOT_EXPIRED
+		when(reconcileReservations.manualRecheck(tenantId, ownerId, resId, "recheck-early"))
+				.thenThrow(InventoryException.conflict("RESERVATION_NOT_EXPIRED", "Chưa hết hạn 10 phút."));
+		mvc.perform(post("/api/inventory/reconciliations/" + resId + "/recheck")
+						.header("Authorization", "Bearer owner-tok")
+						.header("Idempotency-Key", "recheck-early"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("RESERVATION_NOT_EXPIRED"));
 	}
 }
