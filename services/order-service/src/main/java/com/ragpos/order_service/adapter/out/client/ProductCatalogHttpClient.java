@@ -22,8 +22,8 @@ public class ProductCatalogHttpClient implements ProductCatalog {
 
     private final InternalServiceClient service;
 
-    public ProductCatalogHttpClient(@Value("${PRODUCT_SERVICE_URL:}") String url,
-                                    @Value("${ORDER_PRODUCT_CREDENTIAL:}") String credential) {
+    public ProductCatalogHttpClient(@Value("${order.clients.product-url:}") String url,
+                                    @Value("${order.clients.product-credential:}") String credential) {
         service = new InternalServiceClient(url, credential);
     }
 

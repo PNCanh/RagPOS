@@ -97,9 +97,10 @@ class OrderLoopIntegrationTests {
             if (state == null) {
                 return new StubServer.Reply(404, "{}");
             }
+            String tenant = path.substring(path.indexOf("tenantId=") + "tenantId=".length());
             return new StubServer.Reply(200, """
-                    {"productId":"%s","sku":"SKU-1","productName":"Tea","unitCode":"box","quantityScale":3,
-                     "sellingPrice":12500.00,"currency":"VND","status":"%s"}""".formatted(id, state));
+                    {"tenantId":"%s","productId":"%s","sku":"SKU-1","productName":"Tea","unitCode":"box","quantityScale":3,
+                     "sellingPrice":12500.00,"currency":"VND","status":"%s"}""".formatted(tenant, id, state));
         };
         CUSTOMER.router = call -> {
             UUID id = UUID.fromString(call.uri().substring("/internal/customers/".length()));

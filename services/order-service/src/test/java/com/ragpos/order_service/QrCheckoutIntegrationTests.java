@@ -88,9 +88,10 @@ class QrCheckoutIntegrationTests {
             return new StubServer.Reply(201, "{\"reservationId\":\"%s\",\"status\":\"ACTIVE\"}".formatted(UUID.randomUUID()));
         };
         PRODUCT.router = call -> new StubServer.Reply(200, """
-                {"productId":"%s","sku":"SKU-Q","productName":"Coffee","unitCode":"cup","quantityScale":0,
+                {"tenantId":"%s","productId":"%s","sku":"SKU-Q","productName":"Coffee","unitCode":"cup","quantityScale":0,
                  "sellingPrice":20000.00,"currency":"VND","status":"ACTIVE"}"""
-                .formatted(call.uri().substring("/internal/products/".length(), "/internal/products/".length() + 36)));
+                .formatted(call.uri().substring(call.uri().indexOf("tenantId=") + "tenantId=".length()),
+                        call.uri().substring("/internal/products/".length(), "/internal/products/".length() + 36)));
         PAYMENT.router = call -> {
             if ("POST".equals(call.method()) && call.uri().equals("/internal/qr-payments")) {
                 UUID id = PAYMENT_KEYS.computeIfAbsent(call.headers().getFirst("Idempotency-Key"), any -> {
