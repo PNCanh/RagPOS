@@ -57,7 +57,10 @@ BEGIN
         'reserve_operation_id', 'price_verification_status', 'expected_price_snapshot',
         'issue_operation_id', 'payment_id', 'release_reason_code',
         'last_reconciliation_at', 'next_reconciliation_at',
-        'reconciliation_attempts', 'reconciliation_alerted_at'
+        'reconciliation_attempts', 'reconciliation_alerted_at',
+        'reconciliation_lock_token', 'reconciliation_lock_owner',
+        'reconciliation_lock_expires_at', 'reconciliation_fence_version',
+        'last_reconciliation_outcome'
     ] LOOP
         IF NOT EXISTS (
             SELECT 1 FROM information_schema.columns
@@ -68,6 +71,16 @@ BEGIN
             RAISE EXCEPTION 'inventory_db: missing stock_reservations.% column', col_name;
         END IF;
     END LOOP;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'stock_reservations'
+          AND column_name = 'price_verification_status'
+          AND (is_nullable <> 'YES' OR column_default IS NOT NULL)
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: stock_reservations.price_verification_status must be nullable with no default (D12-04 Phuong an A)';
+    END IF;
 
     FOREACH col_name IN ARRAY ARRAY[
         'reconciliation_id', 'tenant_id', 'reservation_id', 'order_id',
@@ -89,6 +102,14 @@ BEGIN
           AND conname = 'stock_reservations_price_verif_chk'
     ) THEN
         RAISE EXCEPTION 'inventory_db: missing stock_reservations_price_verif_chk';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_reservations'::regclass
+          AND conname = 'stock_reservations_active_p15_chk'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: missing stock_reservations_active_p15_chk';
     END IF;
 
     IF NOT EXISTS (

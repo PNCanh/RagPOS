@@ -44,7 +44,20 @@ BEGIN
     INSERT INTO inventory_balances (tenant_id, product_id, unit_code, quantity_scale, on_hand_quantity, reserved_quantity)
     VALUES (tenant, product, 'cai', 0, 10, 0);
 
-    -- 1. Create PENDING_POST_CHECK reservation and confirm COMMITTED is forbidden at DB layer until VERIFIED
+    -- 1. ACTIVE or COMMITTED reservation without P15 price_verification_status must fail (D12-04 Phuong an A)
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at) VALUES (%L, %L, %L, ''ACTIVE'', %L, %L, %L)',
+        gen_random_uuid(), tenant, gen_random_uuid(), t0 + interval '10 minutes', t0, t0),
+        '23514', 'ACTIVE reservation without price_verification_status must be rejected');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at) VALUES (%L, %L, %L, ''COMMITTED'', %L, %L, %L)',
+        gen_random_uuid(), tenant, gen_random_uuid(), t0 + interval '10 minutes', t0, t0),
+        '23514', 'New COMMITTED reservation without VERIFIED price_verification_status must be rejected');
+    assertions := assertions + 1;
+
+    -- 2. Create PENDING_POST_CHECK reservation and confirm COMMITTED is forbidden at DB layer until VERIFIED
     INSERT INTO stock_reservations
         (reservation_id, tenant_id, order_id, status, price_verification_status, expected_price_snapshot, expires_at, created_at, updated_at)
     VALUES (
@@ -59,7 +72,7 @@ BEGIN
         '23514', 'PENDING_POST_CHECK reservation cannot transition directly to COMMITTED');
     assertions := assertions + 1;
 
-    -- 2. Verify P15 & insert reservation items + history + reconciliations
+    -- 3. Verify P15 & insert reservation items + history + reconciliations
     UPDATE stock_reservations
     SET price_verification_status = 'VERIFIED'
     WHERE tenant_id = tenant AND reservation_id = res_id;
