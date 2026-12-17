@@ -1,7 +1,7 @@
 # Phase 2 · Stock Count & Adjustment (Backend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Đợt 10 — Task 1–6 đã hoàn thành & kiểm chứng nội bộ trên PostgreSQL 17.10 (đã xử lý `D8-01`–`D8-06` và `D9-01`–`D9-06`; `XN-DB-04` chốt Phương án A `FAIL_ON_SHARED` mặc định). Phần tích hợp runtime thật với Auth (`XN-AUTH-05`), Order POS (`XN-ORDER-05`) và Return (`T14` Plan 07) đang chờ các phân hệ tương ứng.
+> **Trạng thái (Đợt 13):** *Implemented* & *Verified internally* (`D8–D11`, gồm `serverNow` sync và rollback test trong `StockCountPostgresIntegrationTest`; `XN-DB-04` đã chốt Phương án A `FAIL_ON_SHARED` mặc định). Trên nhánh Đợt 13, migration `002–004` & `StockCountPostgresIntegrationTest` ở trạng thái *Blocked by environment* do chưa có DB PostgreSQL test cô lập. *Pending external integration:* Auth `has-other-approver` (`XN-AUTH-05`), Order POS count-status (`XN-ORDER-05`), Return `T14` (Plan 07).
 
 **Goal:** Triển khai đầy đủ vòng đời phiên kiểm kê (`FR-INV04`), xử lý chênh lệch (`FR-INV05`), lịch sử kiểm kê phân quyền, hook liên kết sự cố trả hàng `T14` và API trạng thái kiểm kê cho POS trong `services/inventory-service`, phủ toàn bộ 25 quyết định nghiệp vụ kiểm kê (13/12/2026).
 
