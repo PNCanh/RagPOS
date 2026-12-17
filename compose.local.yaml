@@ -102,6 +102,7 @@ services:
       SERVER_PORT: 8081
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: ragpos_auth_app
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env.local-db}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local-db}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
@@ -232,12 +233,9 @@ services:
       ORDER_RETURNS_REFUND_RETRY_ENABLED: "true"
       SERVER_PORT: 8083
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
-      PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:8086}
-      ORDER_PRODUCT_CREDENTIAL: ${ORDER_PRODUCT_CREDENTIAL:-}
-      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL:-http://inventory-service:8082}
       ORDER_INVENTORY_CREDENTIAL: ${ORDER_INVENTORY_CREDENTIAL:-}
-      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-false}
-      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
+      PAYMENT_SERVICE_URL: http://payment-service:8088
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:?Set PAYMENT_INTERNAL_TOKEN}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}
@@ -317,6 +315,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      neo4j-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8084/actuator/health/readiness || exit 1"]
       interval: 5s
@@ -361,7 +361,7 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      APP_ENV: ${APP_ENV:-test}
+      APP_ENV: ${APP_ENV:-local}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
       API_BASE_URL: http://api-gateway:8080
       API_GATEWAY_URL: http://api-gateway:8080
@@ -373,7 +373,7 @@ services:
       REPORT_SERVICE_URL: http://report-service:8085
       CUSTOMER_SERVICE_URL: http://customer-service:8087
       AUTH_SERVICE_URL: http://authentication-service:8081
-      PRODUCT_SERVICE_URL: http://product-service:8086
+      PAYMENT_SERVICE_URL: http://payment-service:8088
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
