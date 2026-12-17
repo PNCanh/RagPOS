@@ -144,12 +144,26 @@ public class InventoryException extends RuntimeException {
 		return evidence;
 	}
 
+	@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
 	public record LineError(
 			int lineIndex,
 			UUID productId,
 			String code,
 			String message,
-			BigDecimal availableQuantity) {
+			BigDecimal availableQuantity,
+			UUID orderItemId,
+			BigDecimal requestedQuantity,
+			BigDecimal currentSellingPrice,
+			String currentProductStatus) {
+
+		public LineError(
+				int lineIndex,
+				UUID productId,
+				String code,
+				String message,
+				BigDecimal availableQuantity) {
+			this(lineIndex, productId, code, message, availableQuantity, null, null, null, null);
+		}
 	}
 
 	public record InitialStockEvidence(

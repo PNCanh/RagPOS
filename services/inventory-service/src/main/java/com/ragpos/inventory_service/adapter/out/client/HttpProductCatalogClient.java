@@ -287,7 +287,8 @@ public class HttpProductCatalogClient implements ProductCatalogClient {
 				scale,
 				p.sellingPrice(),
 				p.currency(),
-				upperStatus);
+				upperStatus,
+				p.version());
 	}
 
 	private static InventoryException invalidProductResponse(String message) {
@@ -317,6 +318,7 @@ public class HttpProductCatalogClient implements ProductCatalogClient {
 			Integer quantityScale,
 			BigDecimal sellingPrice,
 			String currency,
-			String status) {
+			String status,
+			Long version) {
 	}
 }

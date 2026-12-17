@@ -1,4 +1,5 @@
 import type {
+  ActiveReservationLine,
   ActiveSessionResponse,
   AdjustmentDecisionResult,
   AdjustmentHistoryView,
@@ -21,7 +22,13 @@ import type {
   PollAlertsResponse,
   ProductDetailView,
   ProductExportRow,
+  ProductReservationsView,
   ProductView,
+  RecheckResult,
+  ReconciliationItemView,
+  ReconciliationQueuePage,
+  ReservationHistoryItem,
+  ReservationHistoryPage,
   VoucherLineResult,
   VoucherResult,
 } from "@/types/product-inventory";
@@ -829,4 +836,177 @@ export function isAdjustmentDecisionResult(
     );
   }
   return false;
+}
+
+const RESERVATION_STATUSES = new Set(["ACTIVE", "COMMITTED", "RELEASED", "EXPIRED"]);
+const PRICE_VERIFICATION_STATUSES = new Set([
+  "PENDING_POST_CHECK",
+  "VERIFIED",
+  "PRICE_MISMATCH_RELEASED",
+]);
+const RESERVATION_HISTORY_ACTIONS = new Set([
+  "RESERVE",
+  "RELEASE",
+  "COMMIT",
+  "EXPIRE",
+  "RECONCILE",
+]);
+const FORBIDDEN_RESERVATION_PRIVACY_KEYS = new Set([
+  "customer",
+  "customerId",
+  "customerName",
+  "phone",
+  "customerPhone",
+  "amount",
+  "totalAmount",
+  "paymentId",
+  "sellingPrice",
+]);
+
+function hasForbiddenReservationPrivacyFields(obj: Record<string, unknown>): boolean {
+  for (const k of Object.keys(obj)) {
+    if (FORBIDDEN_RESERVATION_PRIVACY_KEYS.has(k)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isActiveReservationLine(v: unknown): v is ActiveReservationLine {
+  if (!isRecord(v) || hasForbiddenReservationPrivacyFields(v)) return false;
+  return (
+    isNonEmptyString(v.reservationId) &&
+    isNonEmptyString(v.orderId) &&
+    isFiniteNumber(v.quantity) &&
+    v.quantity > 0 &&
+    isNonEmptyString(v.reservedAt) &&
+    isNonEmptyString(v.expiresAt) &&
+    typeof v.status === "string" &&
+    RESERVATION_STATUSES.has(v.status) &&
+    typeof v.priceVerificationStatus === "string" &&
+    PRICE_VERIFICATION_STATUSES.has(v.priceVerificationStatus) &&
+    typeof v.requiresReconciliation === "boolean"
+  );
+}
+
+export function isProductReservationsView(
+  v: unknown,
+  expectedProductId?: string,
+): v is ProductReservationsView {
+  if (!isRecord(v) || hasForbiddenReservationPrivacyFields(v)) return false;
+  if (
+    !isNonEmptyString(v.productId) ||
+    !isFiniteNumber(v.reservedTotal) ||
+    v.reservedTotal < 0 ||
+    !isNonEmptyString(v.snapshotAt) ||
+    !Array.isArray(v.lines) ||
+    !v.lines.every(isActiveReservationLine)
+  ) {
+    return false;
+  }
+  if (expectedProductId && v.productId !== expectedProductId) {
+    return false;
+  }
+  const lineSum = v.lines.reduce((acc, item) => acc + item.quantity, 0);
+  return isSameScaledDecimal(lineSum, v.reservedTotal);
+}
+
+export function isReservationHistoryItem(v: unknown): v is ReservationHistoryItem {
+  if (!isRecord(v)) return false;
+  return (
+    isNonEmptyString(v.historyId) &&
+    isNonEmptyString(v.reservationId) &&
+    isNonEmptyString(v.orderId) &&
+    isNonEmptyString(v.productId) &&
+    isNullableString(v.sku) &&
+    isNullableString(v.productName) &&
+    isNullableString(v.unitCode) &&
+    (v.quantityScale === null ||
+      (typeof v.quantityScale === "number" &&
+        Number.isInteger(v.quantityScale) &&
+        v.quantityScale >= 0 &&
+        v.quantityScale <= 3)) &&
+    typeof v.action === "string" &&
+    RESERVATION_HISTORY_ACTIONS.has(v.action) &&
+    isFiniteNumber(v.quantityDelta) &&
+    isFiniteNumber(v.reservedBefore) &&
+    v.reservedBefore >= 0 &&
+    isFiniteNumber(v.reservedAfter) &&
+    v.reservedAfter >= 0 &&
+    isSameScaledDecimal(v.reservedBefore + v.quantityDelta, v.reservedAfter) &&
+    isNullableString(v.actorUserId) &&
+    isNullableString(v.sourceService) &&
+    isNullableString(v.reason) &&
+    isNonEmptyString(v.occurredAt)
+  );
+}
+
+export function isReservationHistoryPage(v: unknown): v is ReservationHistoryPage {
+  if (!isRecord(v)) return false;
+  return (
+    Array.isArray(v.items) &&
+    v.items.every(isReservationHistoryItem) &&
+    isFiniteNumber(v.page) &&
+    isFiniteNumber(v.size) &&
+    isFiniteNumber(v.totalElements) &&
+    isFiniteNumber(v.totalPages)
+  );
+}
+
+export function isReconciliationItemView(v: unknown): v is ReconciliationItemView {
+  if (!isRecord(v)) return false;
+  return (
+    isNonEmptyString(v.reservationId) &&
+    isNonEmptyString(v.orderId) &&
+    typeof v.status === "string" &&
+    RESERVATION_STATUSES.has(v.status) &&
+    typeof v.priceVerificationStatus === "string" &&
+    PRICE_VERIFICATION_STATUSES.has(v.priceVerificationStatus) &&
+    typeof v.requiresReconciliation === "boolean" &&
+    isNonEmptyString(v.expiresAt) &&
+    isNullableString(v.lastReconciliationAt) &&
+    isNullableString(v.nextReconciliationAt) &&
+    isFiniteNumber(v.reconciliationAttempts) &&
+    v.reconciliationAttempts >= 0 &&
+    isNullableString(v.reconciliationAlertedAt) &&
+    isNullableString(v.lastOutcome) &&
+    isNullableString(v.lastDetail) &&
+    isNullableString(v.lastCheckedAt)
+  );
+}
+
+export function isReconciliationQueuePage(v: unknown): v is ReconciliationQueuePage {
+  if (!isRecord(v)) return false;
+  return (
+    Array.isArray(v.items) &&
+    v.items.every(isReconciliationItemView) &&
+    isFiniteNumber(v.page) &&
+    isFiniteNumber(v.size) &&
+    isFiniteNumber(v.totalElements) &&
+    isFiniteNumber(v.totalPages)
+  );
+}
+
+export function isRecheckResult(
+  v: unknown,
+  expectedReservationId?: string,
+): v is RecheckResult {
+  if (!isRecord(v)) return false;
+  if (
+    !isNonEmptyString(v.reconciliationId) ||
+    !isNonEmptyString(v.reservationId) ||
+    !isNonEmptyString(v.orderId) ||
+    typeof v.reservationStatus !== "string" ||
+    !RESERVATION_STATUSES.has(v.reservationStatus) ||
+    typeof v.requiresReconciliation !== "boolean" ||
+    !isNonEmptyString(v.outcome) ||
+    !isNullableString(v.detail) ||
+    !isNonEmptyString(v.occurredAt)
+  ) {
+    return false;
+  }
+  if (expectedReservationId && v.reservationId !== expectedReservationId) {
+    return false;
+  }
+  return true;
 }

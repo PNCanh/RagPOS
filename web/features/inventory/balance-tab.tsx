@@ -19,6 +19,8 @@ import {
   scanInventoryBarcode,
   updateBalanceThreshold,
 } from "@/features/inventory/api";
+import { ProductReservationsDrawer } from "@/features/inventory/product-reservations-drawer";
+import { ReconciliationPanel } from "@/features/inventory/reconciliation-panel";
 import { VoucherDrawer } from "@/features/inventory/voucher-drawer";
 import { validateQuantityByScale } from "@/features/products/validation";
 import type {
@@ -97,6 +99,7 @@ export function InventoryBalanceTab({
 
   const [drawerMode, setDrawerMode] = useState<"stock-in" | "stock-out" | null>(null);
   const [thresholdTarget, setThresholdTarget] = useState<InventoryBalanceView | null>(null);
+  const [reservationsTarget, setReservationsTarget] = useState<InventoryBalanceView | null>(null);
   const [thresholdMode, setThresholdMode] = useState<"number" | "clear">("number");
   const [thresholdInput, setThresholdInput] = useState("");
   const [thresholdValidationError, setThresholdValidationError] = useState("");
@@ -375,9 +378,31 @@ export function InventoryBalanceTab({
                         : "Chưa khởi tạo"}
                     </td>
                     <td>
-                      {item.balanceInitialized && item.reservedQuantity !== null
-                        ? `${item.reservedQuantity} ${item.unitCode}`
-                        : "Chưa khởi tạo"}
+                      {item.balanceInitialized && item.reservedQuantity !== null ? (
+                        item.reservedQuantity > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setReservationsTarget(item)}
+                            aria-label={`Xem chi tiết giữ hàng ${item.sku}`}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              cursor: "pointer",
+                              color: "var(--accent, #2563eb)",
+                              textDecoration: "underline",
+                              font: "inherit",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {item.reservedQuantity} {item.unitCode}
+                          </button>
+                        ) : (
+                          `${item.reservedQuantity} ${item.unitCode}`
+                        )
+                      ) : (
+                        "Chưa khởi tạo"
+                      )}
                     </td>
                     <td>
                       <strong>{formatAvailableText(item)}</strong>
@@ -447,6 +472,23 @@ export function InventoryBalanceTab({
           </div>
         )}
       </section>
+
+      {isOwner && (
+        <ReconciliationPanel
+          tenantId={tenantId}
+          userId={userId}
+          isOwner={isOwner}
+          onChanged={() => void loadBalances()}
+          onNotify={onNotify}
+        />
+      )}
+
+      {reservationsTarget && (
+        <ProductReservationsDrawer
+          product={reservationsTarget}
+          onClose={() => setReservationsTarget(null)}
+        />
+      )}
 
       {drawerMode && (
         <VoucherDrawer

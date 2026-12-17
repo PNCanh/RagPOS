@@ -1,0 +1,83 @@
+{
+  "productReservations" : {
+    "productId" : "883faf1a-2d47-4f11-bcf7-355419f807f1",
+    "reservedTotal" : 5.0,
+    "snapshotAt" : "2026-12-16T09:00:00Z",
+    "lines" : [ {
+      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
+      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+      "quantity" : 5.0,
+      "reservedAt" : "2026-12-16T08:55:00Z",
+      "expiresAt" : "2026-12-16T09:05:00Z",
+      "status" : "ACTIVE",
+      "priceVerificationStatus" : "VERIFIED",
+      "requiresReconciliation" : false
+    } ]
+  },
+  "reservationHistory" : {
+    "items" : [ {
+      "historyId" : "6b4890c9-a199-473f-a672-342a07474af3",
+      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
+      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+      "productId" : "883faf1a-2d47-4f11-bcf7-355419f807f1",
+      "sku" : "SP000001",
+      "productName" : "Trà xanh C2",
+      "unitCode" : "chai",
+      "quantityScale" : 0,
+      "action" : "RESERVE",
+      "quantityDelta" : 5.0,
+      "reservedBefore" : 0,
+      "reservedAfter" : 5.0,
+      "actorUserId" : null,
+      "sourceService" : "order-service",
+      "reason" : "Giữ hàng đơn bán",
+      "occurredAt" : "2026-12-16T09:00:00Z"
+    } ],
+    "page" : 0,
+    "size" : 20,
+    "totalElements" : 1,
+    "totalPages" : 1
+  },
+  "reconciliationQueue" : {
+    "items" : [ {
+      "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
+      "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+      "status" : "ACTIVE",
+      "priceVerificationStatus" : "VERIFIED",
+      "requiresReconciliation" : true,
+      "expiresAt" : "2026-12-16T08:54:00Z",
+      "lastReconciliationAt" : "2026-12-16T08:59:30Z",
+      "nextReconciliationAt" : "2026-12-16T09:04:30Z",
+      "reconciliationAttempts" : 3,
+      "reconciliationAlertedAt" : "2026-12-16T08:59:10Z",
+      "lastOutcome" : "UNKNOWN",
+      "lastDetail" : "Order/Payment chưa phản hồi",
+      "lastCheckedAt" : "2026-12-16T08:59:30Z"
+    } ],
+    "page" : 0,
+    "size" : 20,
+    "totalElements" : 1,
+    "totalPages" : 1
+  },
+  "recheckResult" : {
+    "reconciliationId" : "1a2cfd1a-e2e7-4e95-a854-98b58462ce09",
+    "reservationId" : "344641a4-78e3-43c5-86cb-39e69129012f",
+    "orderId" : "507a39d9-0f55-4dda-8488-6738aeba1827",
+    "reservationStatus" : "EXPIRED",
+    "requiresReconciliation" : false,
+    "outcome" : "CLOSED_UNPAID",
+    "detail" : "Đã xác nhận khóa thu tiền và nhả giữ chỗ.",
+    "occurredAt" : "2026-12-16T09:00:00Z"
+  },
+  "recheckLookup" : {
+    "operationType" : "RECHECK_RESERVATION",
+    "requestKey" : "recheck-k1",
+    "status" : "SUCCEEDED",
+    "resourceId" : "1a2cfd1a-e2e7-4e95-a854-98b58462ce09",
+    "resourceCode" : null,
+    "errorCode" : null,
+    "rejectionClass" : null,
+    "errorMessage" : null,
+    "updatedAt" : "2026-12-16T09:00:00Z"
+  }
+}

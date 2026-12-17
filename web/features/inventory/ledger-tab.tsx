@@ -21,6 +21,7 @@ import {
   lookupInventoryOperation,
   searchStockLedger,
 } from "@/features/inventory/api";
+import { searchReservationHistory } from "@/features/inventory/reservation-api";
 import {
   canShowCompensateAction,
   validateCompensationForm,
@@ -30,6 +31,8 @@ import type {
   InventoryBalanceView,
   LedgerEntryView,
   PagedLedgerView,
+  ReservationHistoryAction,
+  ReservationHistoryPage,
 } from "@/types/product-inventory";
 
 const MOVEMENT_LABELS: Record<string, string> = {
@@ -38,6 +41,14 @@ const MOVEMENT_LABELS: Record<string, string> = {
   SALE_OUT: "Xuất bán",
   RETURN_IN: "Nhận trả hàng",
   ADJUSTMENT: "Điều chỉnh kiểm kê",
+};
+
+const RESERVATION_ACTION_LABELS: Record<ReservationHistoryAction, string> = {
+  RESERVE: "Giữ hàng",
+  RELEASE: "Giải phóng giữ",
+  COMMIT: "Xuất bán trừ giữ",
+  EXPIRE: "Hết hạn giữ",
+  RECONCILE: "Đối soát",
 };
 
 const COMPENSATE_REASON_CODES = [
@@ -82,8 +93,10 @@ export function StockLedgerTab({
   const [productPickerResults, setProductPickerResults] = useState<InventoryBalanceView[]>([]);
   const [searchingProduct, setSearchingProduct] = useState(false);
 
+  const [activeSubTab, setActiveSubTab] = useState<"ledger" | "reservations">("ledger");
   const [voucherCode, setVoucherCode] = useState("");
   const [movementType, setMovementType] = useState("");
+  const [reservationAction, setReservationAction] = useState<ReservationHistoryAction | "">("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [actorFilter, setActorFilter] = useState("");
@@ -96,8 +109,17 @@ export function StockLedgerTab({
     totalElements: 0,
     totalPages: 0,
   });
+  const [resHistory, setResHistory] = useState<ReservationHistoryPage>({
+    items: [],
+    page: 0,
+    size: 20,
+    totalElements: 0,
+    totalPages: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [resLoading, setResLoading] = useState(false);
   const [error, setError] = useState("");
+  const [resError, setResError] = useState("");
 
   const [detailEntry, setDetailEntry] = useState<LedgerEntryView | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
@@ -194,6 +216,39 @@ export function StockLedgerTab({
     const fromIso = fromDate ? `${fromDate}T00:00:00Z` : undefined;
     const toIso = toDate ? `${toDate}T23:59:59Z` : undefined;
 
+    if (activeSubTab === "reservations") {
+      void Promise.resolve().then(() => {
+        if (!active) return;
+        setResLoading(true);
+        searchReservationHistory({
+          productId: selectedProductId || undefined,
+          orderId: trimmedOrder || undefined,
+          action: reservationAction || undefined,
+          from: fromIso,
+          to: toIso,
+          page,
+          size: 20,
+        })
+          .then((res) => {
+            if (!active) return;
+            setResHistory(res);
+            setResError("");
+          })
+          .catch((err) => {
+            if (!active) return;
+            setResError(
+              err instanceof Error ? err.message : "Không tải được lịch sử giữ hàng (R).",
+            );
+          })
+          .finally(() => {
+            if (active) setResLoading(false);
+          });
+      });
+      return () => {
+        active = false;
+      };
+    }
+
     searchStockLedger({
       productId: selectedProductId || undefined,
       voucherCode: voucherCode.trim() || undefined,
@@ -221,10 +276,12 @@ export function StockLedgerTab({
       active = false;
     };
   }, [
+    activeSubTab,
     filterValidationError,
     selectedProductId,
     voucherCode,
     movementType,
+    reservationAction,
     trimmedActor,
     trimmedOrder,
     fromDate,
@@ -261,12 +318,14 @@ export function StockLedgerTab({
     setProductPickerResults([]);
     setVoucherCode("");
     setMovementType("");
+    setReservationAction("");
     setFromDate("");
     setToDate("");
     setActorFilter("");
     setOrderFilter("");
     setPage(0);
     setError("");
+    setResError("");
     onClearProductFilter();
   }
 
@@ -408,15 +467,48 @@ export function StockLedgerTab({
       />
 
       <section className="panel">
-        <div className="panel-toolbar wrap">
-          <SearchInput
-            value={voucherCode}
-            onChange={(val) => {
+        <div
+          className="panel-body row"
+          role="tablist"
+          aria-label="Chế độ xem sổ kho"
+          style={{ gap: 8, paddingBottom: 0 }}
+        >
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === "ledger"}
+            variant={activeSubTab === "ledger" ? "primary" : "secondary"}
+            onClick={() => {
+              setActiveSubTab("ledger");
               setPage(0);
-              setVoucherCode(val);
             }}
-            placeholder="Tìm theo mã phiếu (ví dụ: PK-IN-000001)..."
-          />
+          >
+            Biến động tồn kho
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === "reservations"}
+            variant={activeSubTab === "reservations" ? "primary" : "secondary"}
+            onClick={() => {
+              setActiveSubTab("reservations");
+              setPage(0);
+            }}
+          >
+            Lịch sử giữ hàng
+          </Button>
+        </div>
+        <div className="panel-toolbar wrap">
+          {activeSubTab === "ledger" && (
+            <SearchInput
+              value={voucherCode}
+              onChange={(val) => {
+                setPage(0);
+                setVoucherCode(val);
+              }}
+              placeholder="Tìm theo mã phiếu (ví dụ: PK-IN-000001)..."
+            />
+          )}
           <div className="row" style={{ gap: 6 }}>
             <input
               aria-label="Tìm sản phẩm để lọc sổ kho"
@@ -451,21 +543,39 @@ export function StockLedgerTab({
               </Button>
             )}
           </div>
-          <select
-            aria-label="Lọc loại biến động"
-            value={movementType}
-            onChange={(e) => {
-              setPage(0);
-              setMovementType(e.target.value);
-            }}
-          >
-            <option value="">Tất cả loại biến động</option>
-            {Object.entries(MOVEMENT_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
+          {activeSubTab === "ledger" ? (
+            <select
+              aria-label="Lọc loại biến động"
+              value={movementType}
+              onChange={(e) => {
+                setPage(0);
+                setMovementType(e.target.value);
+              }}
+            >
+              <option value="">Tất cả loại biến động</option>
+              {Object.entries(MOVEMENT_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              aria-label="Lọc thao tác giữ hàng"
+              value={reservationAction}
+              onChange={(e) => {
+                setPage(0);
+                setReservationAction(e.target.value as ReservationHistoryAction | "");
+              }}
+            >
+              <option value="">Tất cả thao tác giữ hàng</option>
+              {Object.entries(RESERVATION_ACTION_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             type="date"
             aria-label="Từ ngày"
@@ -555,15 +665,92 @@ export function StockLedgerTab({
           </div>
         )}
 
-        {filterValidationError || error ? (
+        {filterValidationError || (activeSubTab === "reservations" ? resError : error) ? (
           <div className="panel-body row between wrap" style={{ gap: 8 }}>
             <p className="form-error" role="alert" style={{ margin: 0 }}>
-              {filterValidationError || error}
+              {filterValidationError || (activeSubTab === "reservations" ? resError : error)}
             </p>
             <Button variant="secondary" onClick={() => void loadLedger()}>
               Thử lại
             </Button>
           </div>
+        ) : activeSubTab === "reservations" ? (
+          resLoading ? (
+            <div className="panel-body muted">Đang tải lịch sử giữ hàng (R)...</div>
+          ) : resHistory.items.length === 0 ? (
+            <EmptyState text="Chưa có biến động giữ hàng nào phù hợp." />
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Thời gian</th>
+                    <th>Thao tác</th>
+                    <th>Sản phẩm</th>
+                    <th>Thay đổi (R)</th>
+                    <th>Trước → Sau (R)</th>
+                    <th>Mã đơn (orderId)</th>
+                    <th>Nguồn / Lý do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resHistory.items.map((row) => (
+                    <tr key={row.historyId}>
+                      <td className="subtle">
+                        {new Date(row.occurredAt).toLocaleString("vi-VN")}
+                      </td>
+                      <td>
+                        <Badge
+                          tone={
+                            row.action === "RESERVE"
+                              ? "amber"
+                              : row.action === "COMMIT"
+                                ? "blue"
+                                : "gray"
+                          }
+                        >
+                          {RESERVATION_ACTION_LABELS[row.action] || row.action}
+                        </Badge>
+                      </td>
+                      <td>
+                        <strong>{row.sku || row.productId}</strong>
+                        <br />
+                        <span className="subtle">{row.productName || "—"}</span>
+                      </td>
+                      <td>
+                        <strong
+                          style={{
+                            color: row.quantityDelta >= 0 ? "#b45309" : "#15803d",
+                          }}
+                        >
+                          {row.quantityDelta > 0
+                            ? `+${row.quantityDelta}`
+                            : row.quantityDelta}{" "}
+                          {row.unitCode || ""}
+                        </strong>
+                      </td>
+                      <td>
+                        {row.reservedBefore} → <strong>{row.reservedAfter}</strong>{" "}
+                        {row.unitCode || ""}
+                      </td>
+                      <td>
+                        <code>{row.orderId}</code>
+                      </td>
+                      <td>
+                        <span>{row.sourceService || "—"}</span>
+                        {row.reason && (
+                          <>
+                            <br />
+                            <span className="subtle">{row.reason}</span>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : loading ? (
           <div className="panel-body muted">Đang tải sổ biến động kho...</div>
         ) : result.items.length === 0 ? (
@@ -662,10 +849,15 @@ export function StockLedgerTab({
           </div>
         )}
 
-        {result.totalPages > 1 && (
+        {((activeSubTab === "reservations" ? resHistory.totalPages : result.totalPages) > 1) && (
           <div className="pagination">
             <span>
-              Trang {result.page + 1} / {result.totalPages} · Tổng {result.totalElements} dòng
+              Trang {(activeSubTab === "reservations" ? resHistory.page : result.page) + 1} /{" "}
+              {activeSubTab === "reservations" ? resHistory.totalPages : result.totalPages} · Tổng{" "}
+              {activeSubTab === "reservations"
+                ? resHistory.totalElements
+                : result.totalElements}{" "}
+              dòng
             </span>
             <div className="row">
               <Button
@@ -677,7 +869,10 @@ export function StockLedgerTab({
               </Button>
               <Button
                 variant="secondary"
-                disabled={page + 1 >= result.totalPages}
+                disabled={
+                  page + 1 >=
+                  (activeSubTab === "reservations" ? resHistory.totalPages : result.totalPages)
+                }
                 onClick={() => setPage((p) => p + 1)}
               >
                 Sau

@@ -81,5 +81,51 @@ class InternalServiceAuthInterceptorTest {
 		InventoryException ordLookupEx = assertThrows(InventoryException.class,
 				() -> interceptor.preHandle(orderLookup, new MockHttpServletResponse(), new Object()));
 		assertEquals(HttpStatus.FORBIDDEN, ordLookupEx.status());
+
+		// Allowed: order-service Phase 3 reservation endpoints & 3 order operation lookups
+		String rid = "00000000-0000-0000-0000-000000000001";
+		for (String[] call : new String[][]{
+				{"POST", "/internal/inventory/reservations"},
+				{"POST", "/internal/inventory/reservations/" + rid + "/release"},
+				{"POST", "/internal/inventory/reservations/" + rid + "/issue"},
+				{"POST", "/internal/inventory/reservations/" + rid + "/late-payment-alert"},
+				{"GET", "/internal/inventory/reservations/by-order/" + rid},
+				{"GET", "/internal/inventory/operations/RESERVE_ORDER/k1"},
+				{"GET", "/internal/inventory/operations/RELEASE_RESERVATION/k2"},
+				{"GET", "/internal/inventory/operations/ISSUE_ORDER/k3"}
+		}) {
+			MockHttpServletRequest okOrd = new MockHttpServletRequest(call[0], call[1]);
+			okOrd.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-ord");
+			assertTrue(interceptor.preHandle(okOrd, new MockHttpServletResponse(), new Object()));
+		}
+
+		// Forbidden: product-service on order-service Phase 3 routes
+		for (String[] call : new String[][]{
+				{"POST", "/internal/inventory/reservations"},
+				{"GET", "/internal/inventory/operations/RESERVE_ORDER/k1"},
+				{"POST", "/internal/inventory/reservations/" + rid + "/late-payment-alert"}
+		}) {
+			MockHttpServletRequest prodBlocked = new MockHttpServletRequest(call[0], call[1]);
+			prodBlocked.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-prod");
+			InventoryException ex = assertThrows(InventoryException.class,
+					() -> interceptor.preHandle(prodBlocked, new MockHttpServletResponse(), new Object()));
+			assertEquals(HttpStatus.FORBIDDEN, ex.status());
+		}
+
+		// payment-service allowed ONLY on late-payment-alert
+		var paymentVerifier = verifierWith(Map.of(
+				"payment-service", "secret-pay",
+				"order-service", "secret-ord"));
+		var payInterceptor = new InternalServiceAuthInterceptor(paymentVerifier);
+		MockHttpServletRequest payAllowed = new MockHttpServletRequest(
+				"POST", "/internal/inventory/reservations/" + rid + "/late-payment-alert");
+		payAllowed.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-pay");
+		assertTrue(payInterceptor.preHandle(payAllowed, new MockHttpServletResponse(), new Object()));
+
+		MockHttpServletRequest payBlocked = new MockHttpServletRequest("POST", "/internal/inventory/reservations");
+		payBlocked.addHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "secret-pay");
+		InventoryException payBlockedEx = assertThrows(InventoryException.class,
+				() -> payInterceptor.preHandle(payBlocked, new MockHttpServletResponse(), new Object()));
+		assertEquals(HttpStatus.FORBIDDEN, payBlockedEx.status());
 	}
 }

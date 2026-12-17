@@ -1,7 +1,7 @@
 # Phase 3 · Sales Reservation, Issue & Reconciliation (BE + FE Kho) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Kế hoạch đã rà soát sau vòng review độc lập — chưa triển khai code, chưa sửa schema/migration, chưa sửa `order-service`, chưa commit.
+> **Trạng thái (cập nhật Đợt 12 — `feat/inventory-reservations`):** Đã triển khai & kiểm chứng nội bộ Task 1–6 trong phạm vi Inventory (`005_sales_reconciliation.sql`, `inventory-service`, `web/`, PG17 isolated tests + FE contract/UI tests + Vite/Next build); **chưa** sửa `order-service`, **chưa** chạy kiểm thử 3-service E2E với Order/Payment (*Pending external integration*: `XN-ORDER-01..05`, `XN-PAY-01`), **chưa** rollout `005` lên DB dùng chung (`XN-DB-04B`), chưa commit/push/tạo PR cho Phase 3.
 
 **Goal:** Triển khai đầy đủ nghiệp vụ giữ hàng (`FR-INV08`), xuất bán (`FR-INV09`), phối hợp chốt giá `P15` lúc giữ thành công (`F05`), theo dõi hết hạn/đối soát (`R01–R18`, gồm cảnh báo `RECONCILIATION_OVERDUE` `F06` và `LATE_PAYMENT_AFTER_RELEASE` `R17`), phát sự kiện `RESERVATION_EXPIRED` qua Outbox (`F03`), chi tiết `R` trên kho (`R18`) và tab Lịch sử giữ hàng (`FR-INV07`) trong `inventory-service` và `web/` (phạm vi kho).
 
@@ -319,6 +319,6 @@ Expected: Tất cả PASS.
 
 ## Acceptance Criteria & Verification
 
-- [ ] **Kiểm chứng nội bộ Inventory:** Toàn bộ `FR-INV08`, `FR-INV09`, `R01–R18` (phía Inventory), `F05` (đối chiếu giá/trạng thái `P15`), `F06` (`RECONCILIATION_OVERDUE`), `F13` (commit-safe `ISSUE_MISMATCH`) và tab Lịch sử giữ hàng đều pass unit + `MockMvc` + Postgres integration tests.
-- [ ] **Kiểm chứng DB 4 bước (`F20`):** baseline `verify.psql` (`smoke_inventory.psql` trước 004, `smoke_inventory_post_004.psql` sau 004) → áp dụng `005_sales_reconciliation.sql` + `verify_inventory_005.psql` → chạy lại `005` lần 2 → chạy `005` trên DB đã có dữ liệu.
-- [ ] **Điều kiện nghiệm thu liên service (KHÔNG đánh dấu hoàn tất chỉ bằng mock):** Sau khi nhóm Order/POS & Payment chốt `XN-ORDER-01..05`, `XN-PAY-01` và nối HTTP adapter thật, chạy kiểm thử tích hợp end-to-end 3 service (Product + Inventory + Order/Payment) phủ toàn bộ `AC-R01..R18`.
+- [x] **Kiểm chứng nội bộ Inventory:** Toàn bộ `FR-INV08`, `FR-INV09`, `R01–R18` (phía Inventory), `F05` (đối chiếu giá/trạng thái `P15`), `F06` (`RECONCILIATION_OVERDUE`), `F13` (commit-safe `ISSUE_MISMATCH`) và tab Lịch sử giữ hàng đều pass unit + `MockMvc` + Postgres integration tests (`ReserveReleaseIssueTest`, `ReconcileReservationsTest`, `ReservationControllersTest`, `ReservationPostgresIntegrationTest`, `reservation-contract.test.ts`, `reservation-ui.test.tsx`).
+- [x] **Kiểm chứng DB 4 bước (`F20`):** baseline `verify.psql` (`smoke_inventory.psql` trước 004, `smoke_inventory_post_004.psql` sau 004) → áp dụng `005_sales_reconciliation.sql` + `verify_inventory_005.psql` (`smoke_inventory_post_005.psql`) → chạy lại `005` lần 2 → chạy `005` trên DB disposable `inv_legacy_005_test` đã có dữ liệu `stock_reservations`/`reservation_history` cũ.
+- [ ] **Điều kiện nghiệm thu liên service (KHÔNG đánh dấu hoàn tất chỉ bằng mock):** Sau khi nhóm Order/POS & Payment chốt `XN-ORDER-01..05`, `XN-PAY-01` và nối HTTP adapter thật, chạy kiểm thử tích hợp end-to-end 3 service (Product + Inventory + Order/Payment) phủ toàn bộ `AC-R01..R18`. (*Pending external integration*).

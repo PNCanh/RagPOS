@@ -1,0 +1,122 @@
+-- Verification script for inventory_db after migration 005_sales_reconciliation.sql (Plan 06 Task 1).
+-- Run after applying 005_sales_reconciliation.sql:
+--   psql -U postgres -d inventory_db -v ON_ERROR_STOP=1 -f /db/checks/verify_inventory_005.psql
+
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'inventory_alerts',
+        'inventory_balances',
+        'inventory_threshold_history',
+        'operation_requests',
+        'outbox_events',
+        'reservation_history',
+        'reservation_reconciliations',
+        'return_receipt_items',
+        'return_receipts',
+        'stock_adjustment_requests',
+        'stock_count_sessions',
+        'stock_counts',
+        'stock_reservation_items',
+        'stock_reservations',
+        'stock_transactions',
+        'stock_vouchers'
+    ];
+    actual_tables TEXT[];
+    col_name TEXT;
+    trigger_enabled CHAR;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '001_word_5_1_5_2') THEN
+        RAISE EXCEPTION 'inventory_db: missing baseline migration 001_word_5_1_5_2';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '002_inventory_vouchers_and_alerts') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 002_inventory_vouchers_and_alerts';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '003_inventory_alerts_shared_schema') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 003_inventory_alerts_shared_schema';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '004_stock_count_sessions') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 004_stock_count_sessions';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version = '005_sales_reconciliation') THEN
+        RAISE EXCEPTION 'inventory_db: missing migration 005_sales_reconciliation';
+    END IF;
+
+    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    INTO actual_tables
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+    IF actual_tables IS DISTINCT FROM expected_tables THEN
+        RAISE EXCEPTION 'inventory_db: expected 16 public tables %, got %', expected_tables, actual_tables;
+    END IF;
+
+    FOREACH col_name IN ARRAY ARRAY[
+        'reserve_operation_id', 'price_verification_status', 'expected_price_snapshot',
+        'issue_operation_id', 'payment_id', 'release_reason_code',
+        'last_reconciliation_at', 'next_reconciliation_at',
+        'reconciliation_attempts', 'reconciliation_alerted_at'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'stock_reservations'
+              AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db: missing stock_reservations.% column', col_name;
+        END IF;
+    END LOOP;
+
+    FOREACH col_name IN ARRAY ARRAY[
+        'reconciliation_id', 'tenant_id', 'reservation_id', 'order_id',
+        'trigger_type', 'outcome', 'detail', 'requested_by', 'occurred_at'
+    ] LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'reservation_reconciliations'
+              AND column_name = col_name
+        ) THEN
+            RAISE EXCEPTION 'inventory_db: missing reservation_reconciliations.% column', col_name;
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_reservations'::regclass
+          AND conname = 'stock_reservations_price_verif_chk'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: missing stock_reservations_price_verif_chk';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.stock_reservations'::regclass
+          AND conname = 'stock_reservations_committed_verified_chk'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: missing stock_reservations_committed_verified_chk';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.inventory_alerts'::regclass
+          AND conname = 'inventory_alerts_ref_type_chk'
+          AND pg_get_constraintdef(oid) ILIKE '%RESERVATION%'
+    ) THEN
+        RAISE EXCEPTION 'inventory_db: missing RESERVATION in inventory_alerts_ref_type_chk';
+    END IF;
+
+    SELECT t.tgenabled INTO trigger_enabled
+    FROM pg_trigger t
+    WHERE t.tgrelid = 'public.reservation_history'::regclass
+      AND t.tgname = 'reservation_history_immutable_trg'
+      AND NOT t.tgisinternal;
+
+    IF trigger_enabled IS DISTINCT FROM 'O' THEN
+        RAISE EXCEPTION 'inventory_db: reservation_history_immutable_trg missing or disabled (%)', trigger_enabled;
+    END IF;
+
+    RAISE NOTICE 'verify_inventory_005 OK: 16 tables, P15 columns/checks, reservation_reconciliations, and immutable reservation_history trigger verified.';
+END $verify$;

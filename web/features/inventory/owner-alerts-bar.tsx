@@ -241,7 +241,7 @@ export function OwnerAlertsBar({
                 <div className="history-entry" key={al.alertId}>
                   <div className="row between wrap">
                     <div>
-                      <Badge tone="amber">
+                      <Badge tone={al.alertType === "LATE_PAYMENT_AFTER_RELEASE" ? "red" : "amber"}>
                         {ALERT_TYPE_LABELS[al.alertType] || al.alertType}
                       </Badge>{" "}
                       <strong style={{ marginLeft: 8 }}>{al.title}</strong>

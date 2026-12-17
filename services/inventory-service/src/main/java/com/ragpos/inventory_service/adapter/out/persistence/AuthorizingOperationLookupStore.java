@@ -43,6 +43,7 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 			case OPEN_COUNT_SESSION, EXTEND_COUNT_SESSION, SUBMIT_COUNT, WITHDRAW_ADJUSTMENT -> perms.contains("inventory.count");
 			case CANCEL_COUNT_SESSION -> isOwner || perms.contains("inventory.count");
 			case APPROVE_ADJUSTMENT, REJECT_ADJUSTMENT -> isOwner && perms.contains("inventory.adjust.approve");
+			case RECHECK_RESERVATION -> isOwner;
 			default -> false;
 		};
 		if (!allowed) {
@@ -67,6 +68,10 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				           WHEN 'APPROVE_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
 				           WHEN 'REJECT_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
 				           WHEN 'WITHDRAW_ADJUSTMENT' THEN COALESCE(result_data ->> 'adjustmentId', result_data ->> 'resourceId')
+				           WHEN 'RECHECK_RESERVATION' THEN COALESCE(
+				               result_data ->> 'reconciliationId',
+				               result_data ->> 'reservationId',
+				               result_data ->> 'resourceId')
 				           ELSE NULL
 				       END AS resource_id,
 				       result_data ->> 'voucherCode' AS resource_code,
@@ -172,6 +177,56 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				})
 				.optional()
 				.orElseGet(() -> InternalOperationView.notFound(opType.name(), normalizedKey, tenantId));
+	}
+
+	@Override
+	public InternalOrderOperationView findInternalOrderOp(UUID tenantId, String operationType, String requestKey) {
+		if (tenantId == null) {
+			throw InventoryException.badRequest("TENANT_REQUIRED", "Thiếu mã hộ kinh doanh.");
+		}
+		InventoryOperationType opType = InventoryOperationType.fromCode(operationType);
+		if (opType != InventoryOperationType.RESERVE_ORDER
+				&& opType != InventoryOperationType.RELEASE_RESERVATION
+				&& opType != InventoryOperationType.ISSUE_ORDER) {
+			throw InventoryException.forbidden("FORBIDDEN", "Endpoint chỉ cho phép order-service tra cứu thao tác giữ/nhả/xuất đơn hàng.");
+		}
+		String normalizedKey = OperationRequestSupport.normalizeRequestKey(requestKey);
+
+		return jdbc.sql("""
+				SELECT status,
+				       COALESCE(
+				           result_data ->> 'stockOperationId',
+				           result_data ->> 'reservationId',
+				           result_data ->> 'resourceId'
+				       ) AS resource_id,
+				       result_data ->> 'reservationId' AS reservation_id,
+				       result_data ->> 'orderId' AS order_id,
+				       result_data ->> 'errorCode' AS error_code,
+				       result_data ->> 'rejectionClass' AS rejection_class,
+				       error_message,
+				       updated_at
+				FROM operation_requests
+				WHERE tenant_id = :tenantId
+				  AND operation_type = :opType
+				  AND request_key = :requestKey
+				""")
+				.param("tenantId", tenantId)
+				.param("opType", opType.name())
+				.param("requestKey", normalizedKey)
+				.query((rs, rowNum) -> {
+					UUID resId = parseUuidOrNull(rs.getString("resource_id"));
+					UUID reservationId = parseUuidOrNull(rs.getString("reservation_id"));
+					UUID orderId = parseUuidOrNull(rs.getString("order_id"));
+					Timestamp ts = rs.getTimestamp("updated_at");
+					Instant updatedAt = ts == null ? null : ts.toInstant();
+					return new InternalOrderOperationView(
+							opType.name(), normalizedKey, rs.getString("status"),
+							resId, reservationId, orderId, tenantId,
+							rs.getString("error_code"), rs.getString("rejection_class"),
+							rs.getString("error_message"), updatedAt);
+				})
+				.optional()
+				.orElseGet(() -> InternalOrderOperationView.notFound(opType.name(), normalizedKey, tenantId));
 	}
 
 	private static UUID parseUuid(String raw) {

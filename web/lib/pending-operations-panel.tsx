@@ -34,6 +34,7 @@ import {
   lookupInventoryOperation,
   updateBalanceThreshold,
 } from "@/features/inventory/api";
+import { recheckReservation } from "@/features/inventory/reservation-api";
 import { extractExpectedResourceId } from "@/lib/use-operation-recovery";
 import type { OperationStatusView } from "@/types/product-inventory";
 
@@ -48,6 +49,7 @@ const OP_LABELS: Record<string, string> = {
   STOCK_OUT: "Phiếu xuất kho",
   COMPENSATE_STOCK: "Bù giao dịch kho",
   UPDATE_THRESHOLD: "Cập nhật ngưỡng tồn kho",
+  RECHECK_RESERVATION: "Đối soát giữ chỗ đơn hàng",
 };
 
 const PRODUCT_OPS = new Set([
@@ -78,6 +80,7 @@ function isEntryAuthorized(
     case "STOCK_OUT":
       return permissions.includes("inventory.stock_out");
     case "COMPENSATE_STOCK":
+    case "RECHECK_RESERVATION":
       return isOwner;
     case "UPDATE_THRESHOLD":
       return isOwner && permissions.includes("inventory.threshold.manage");
@@ -165,6 +168,13 @@ async function replayExactOperation(
         p.minimumQuantity === null ? null : Number(p.minimumQuantity),
         requestKey,
       );
+      return { ok: true };
+    }
+    case "RECHECK_RESERVATION": {
+      const reservationId = scope.startsWith("recheck-")
+        ? scope.slice("recheck-".length)
+        : String(p.reservationId ?? "");
+      await recheckReservation(reservationId, requestKey);
       return { ok: true };
     }
     default:

@@ -20,9 +20,18 @@ public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 
 	public static final String CALLER_PRODUCT = "product-service";
 	public static final String CALLER_ORDER = "order-service";
+	public static final String CALLER_PAYMENT = "payment-service";
 
 	private static final Pattern INTERNAL_OP_PATH = Pattern.compile(
 			"^/internal/inventory/operations/([A-Za-z0-9_]+)/[^/]+$");
+	private static final Pattern RESERVATION_RELEASE_PATH = Pattern.compile(
+			"^/internal/inventory/reservations/[0-9a-fA-F-]{36}/release$");
+	private static final Pattern RESERVATION_ISSUE_PATH = Pattern.compile(
+			"^/internal/inventory/reservations/[0-9a-fA-F-]{36}/issue$");
+	private static final Pattern RESERVATION_LATE_PAY_PATH = Pattern.compile(
+			"^/internal/inventory/reservations/[0-9a-fA-F-]{36}/late-payment-alert$");
+	private static final Pattern RESERVATION_BY_ORDER_PATH = Pattern.compile(
+			"^/internal/inventory/reservations/by-order/[0-9a-fA-F-]{36}$");
 
 	private final ServiceCallerVerifier verifier;
 
@@ -49,8 +58,34 @@ public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 		if (serviceId == null || path == null) {
 			return false;
 		}
+		if (CALLER_PAYMENT.equals(serviceId)) {
+			return "POST".equalsIgnoreCase(method) && RESERVATION_LATE_PAY_PATH.matcher(path).matches();
+		}
 		if (CALLER_ORDER.equals(serviceId)) {
-			return "POST".equalsIgnoreCase(method) && "/internal/inventory/products/count-status".equals(path);
+			if ("POST".equalsIgnoreCase(method) && "/internal/inventory/products/count-status".equals(path)) {
+				return true;
+			}
+			if ("POST".equalsIgnoreCase(method) && "/internal/inventory/reservations".equals(path)) {
+				return true;
+			}
+			if ("POST".equalsIgnoreCase(method) && (RESERVATION_RELEASE_PATH.matcher(path).matches()
+					|| RESERVATION_ISSUE_PATH.matcher(path).matches()
+					|| RESERVATION_LATE_PAY_PATH.matcher(path).matches())) {
+				return true;
+			}
+			if ("GET".equalsIgnoreCase(method) && RESERVATION_BY_ORDER_PATH.matcher(path).matches()) {
+				return true;
+			}
+			if ("GET".equalsIgnoreCase(method)) {
+				Matcher matcher = INTERNAL_OP_PATH.matcher(path);
+				if (matcher.matches()) {
+					String opType = matcher.group(1);
+					return "RESERVE_ORDER".equals(opType)
+							|| "RELEASE_RESERVATION".equals(opType)
+							|| "ISSUE_ORDER".equals(opType);
+				}
+			}
+			return false;
 		}
 		if (!CALLER_PRODUCT.equals(serviceId)) {
 			return false;
