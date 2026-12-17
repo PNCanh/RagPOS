@@ -8,8 +8,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -27,13 +30,16 @@ class InventoryOpenApiTests {
     }
 
     @Test
-    void openApiSpecExposesStatusAndSecuritySchemes() throws Exception {
+    void openApiSpecExposesPublicEndpointsWithRootServerAndHidesInternalEndpoints() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi", startsWith("3.")))
                 .andExpect(jsonPath("$.info.title").value("RagPOS Inventory Service API"))
+                .andExpect(jsonPath("$.servers[0].url").value("/"))
                 .andExpect(jsonPath("$.paths['/status'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/inventory/status'].get").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.cookieAuth.name").value("ragpos_access_token"))
-                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(content().string(not(containsString("\"/internal/"))));
     }
 }

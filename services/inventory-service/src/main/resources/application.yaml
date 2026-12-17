@@ -1,87 +1,87 @@
 spring:
-  application:
-    name: inventory-service
-  datasource:
-    url: ${SPRING_DATASOURCE_URL}
-    username: ${SPRING_DATASOURCE_USERNAME}
-    password: ${SPRING_DATASOURCE_PASSWORD}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    open-in-view: false
-  # Word schema is initialized centrally by infra/postgres/bootstrap.psql.
-  # Legacy V1 stays unchanged for existing installations; never run it over the Word schema.
-  flyway:
-    enabled: ${SPRING_FLYWAY_ENABLED:false}
+    application:
+        name: inventory-service
+    datasource:
+        url: ${SPRING_DATASOURCE_URL}
+        username: ${SPRING_DATASOURCE_USERNAME}
+        password: ${SPRING_DATASOURCE_PASSWORD}
+    jpa:
+        hibernate:
+            ddl-auto: validate
+        open-in-view: false
+    # Word schema is initialized centrally by infra/postgres/bootstrap.psql.
+    # Legacy V1 stays unchanged for existing installations; never run it over the Word schema.
+    flyway:
+        enabled: ${SPRING_FLYWAY_ENABLED:false}
 server:
-  port: ${SERVER_PORT:8082}
+    port: ${SERVER_PORT:8082}
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      probes:
-        enabled: true
-      group:
-        readiness:
-          include: readinessState,db
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    endpoint:
+        health:
+            probes:
+                enabled: true
+            group:
+                readiness:
+                    include: readinessState,db
 inventory:
-  auth:
-    base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
-  product:
-    base-url: ${PRODUCT_SERVICE_URL:http://localhost:8086}
-    service-credential: ${INVENTORY_INTERNAL_SERVICE_CREDENTIAL:}
-  internal-auth:
-    # Provisional per-service credential map pending XN-AUTH-03; empty by default (fail-closed).
-    credentials: {}
-  outbox:
-    scheduler-enabled: ${INVENTORY_OUTBOX_SCHEDULER_ENABLED:true}
-    poll-delay-ms: 10000
-  order:
-    base-url: ${ORDER_SERVICE_URL:http://localhost:8083}
-  reservation:
-    hold-minutes: ${RESERVATION_HOLD_MINUTES:15}
-    expiry-scheduler-enabled: ${INVENTORY_RESERVATION_EXPIRY_ENABLED:true}
-    expiry-poll-ms: 30000
-    expiry-batch-size: 50
+    auth:
+        base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    product:
+        base-url: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+        service-credential: ${INVENTORY_INTERNAL_SERVICE_CREDENTIAL:}
+    internal-auth:
+        # Provisional per-service credential map pending XN-AUTH-03; empty by default (fail-closed).
+        credentials: {}
+    outbox:
+        scheduler-enabled: ${INVENTORY_OUTBOX_SCHEDULER_ENABLED:true}
+        poll-delay-ms: 10000
+    order:
+        base-url: ${ORDER_SERVICE_URL:http://localhost:8083}
+    reservation:
+        hold-minutes: ${RESERVATION_HOLD_MINUTES:15}
+        expiry-scheduler-enabled: ${INVENTORY_RESERVATION_EXPIRY_ENABLED:true}
+        expiry-poll-ms: 30000
+        expiry-batch-size: 50
 ragpos:
-  security:
-    # Shared-secret filter only for the new endpoints; legacy paths keep their own auth (design 06 §6).
-    enabled: true
-    include-paths: /api/inventory/return-receipts/**,/internal/inventory/reservations/**
-    jwt-secret: ${JWT_SECRET}
-    jwt-issuer: ${JWT_ISSUER:ragpos-auth}
-    internal-secret: ${INTERNAL_AUTH_SECRET:}
-    auth-base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
-  outbox:
-    # Inventory keeps its own outbox relay (OutboxRelayScheduler); never enable the ragpos-common one here.
-    enabled: false
+    security:
+        # Shared-secret filter only for the new endpoints; legacy paths keep their own auth (design 06 §6).
+        enabled: true
+        include-paths: /api/inventory/return-receipts/**,/internal/inventory/reservations/**
+        jwt-secret: ${JWT_SECRET}
+        jwt-issuer: ${JWT_ISSUER:ragpos-auth}
+        internal-secret: ${INTERNAL_AUTH_SECRET:}
+        auth-base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    outbox:
+        # Inventory keeps its own outbox relay (OutboxRelayScheduler); never enable the ragpos-common one here.
+        enabled: false
 springdoc:
-  api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
-  swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
-  paths-to-exclude: /internal/**
+    api-docs:
+        enabled: ${SWAGGER_ENABLED:true}
+    swagger-ui:
+        enabled: ${SWAGGER_ENABLED:true}
+    paths-to-exclude: /internal/**
 ---
 spring:
-  config:
-    activate:
-      on-profile: test
-  datasource:
-    url: jdbc:h2:mem:ragpos;MODE=PostgreSQL
-    username: sa
-    password:
-  flyway:
-    enabled: false
+    config:
+        activate:
+            on-profile: test
+    datasource:
+        url: jdbc:h2:mem:ragpos;MODE=PostgreSQL
+        username: sa
+        password:
+    flyway:
+        enabled: false
 inventory:
-  outbox:
-    scheduler-enabled: false
-  reservation:
-    expiry-scheduler-enabled: false
+    outbox:
+        scheduler-enabled: false
+    reservation:
+        expiry-scheduler-enabled: false
 ragpos:
-  security:
-    jwt-secret: test-only-jwt-secret-0123456789abcdef
-    internal-secret: test-internal-secret
-    session-check: local
+    security:
+        jwt-secret: test-only-jwt-secret-0123456789abcdef
+        internal-secret: test-internal-secret
+        session-check: local

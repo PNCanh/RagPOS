@@ -36,8 +36,9 @@ class OrderItemsController {
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void add(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+             @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
              @PathVariable UUID orderId, @RequestBody AddItem request) {
-        var actor = authenticateEditor(authorization);
+        var actor = authenticateEditor(authorization, cookie);
         if (request.productId() == null) {
             throw new EditDraftOrder.InvalidItem("Product ID is required");
         }
@@ -47,32 +48,35 @@ class OrderItemsController {
     @PatchMapping("/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void changeQuantity(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                        @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                         @PathVariable UUID orderId, @PathVariable UUID productId, @RequestBody ChangeQuantity request) {
-        var actor = authenticateEditor(authorization);
+        var actor = authenticateEditor(authorization, cookie);
         edit.changeQuantity(actor.tenantId(), actor.userId(), orderId, productId, request.quantity());
     }
 
     @DeleteMapping("/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void remove(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                 @PathVariable UUID orderId, @PathVariable UUID productId) {
-        var actor = authenticateEditor(authorization);
+        var actor = authenticateEditor(authorization, cookie);
         edit.remove(actor.tenantId(), actor.userId(), orderId, productId);
     }
 
     @PutMapping("/{productId}/discount")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setDiscount(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                     @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
                      @PathVariable UUID orderId, @PathVariable UUID productId, @RequestBody SetDiscount request) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         if (!actor.allows("sales.discount.manage")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing discount management permission");
         }
         edit.setDiscount(actor.tenantId(), actor.userId(), orderId, productId, request.amount());
     }
 
-    private AuthProfileClient.Profile authenticateEditor(String authorization) {
-        var actor = auth.authenticate(authorization);
+    private AuthProfileClient.Profile authenticateEditor(String authorization, String cookie) {
+        var actor = auth.authenticate(authorization, cookie);
         if (!actor.allows("sales.order.create")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order editing permission");
         }

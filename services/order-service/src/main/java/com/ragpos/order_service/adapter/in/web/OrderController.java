@@ -37,8 +37,9 @@ class OrderController {
     @PostMapping
     ResponseEntity<CreateDraftOrder.Result> create(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
             @RequestHeader(name = "Idempotency-Key", required = false) String requestKey) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         if (!actor.allows("sales.order.create")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order creation permission");
         }
@@ -55,13 +56,14 @@ class OrderController {
     @GetMapping
     FindOrder.OrderPage list(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
             @RequestParam(required = false) String orderNumber,
             @RequestParam(required = false) FindOrder.OrderStatus status,
             @RequestParam(required = false) Instant createdFrom,
             @RequestParam(required = false) Instant createdTo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         boolean readAll = canReadAll(actor);
         FindOrder.Filters filters;
         try {
@@ -75,8 +77,9 @@ class OrderController {
     @GetMapping("/{orderId}")
     FindOrder.Result find(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
             @PathVariable UUID orderId) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         return findOrder.execute(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
@@ -84,8 +87,9 @@ class OrderController {
     @GetMapping("/{orderId}/history")
     List<FindOrder.HistoryEntry> history(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
             @PathVariable UUID orderId) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         return findOrder.history(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
@@ -93,8 +97,9 @@ class OrderController {
     @GetMapping("/{orderId}/receipt")
     FindOrder.Receipt receipt(
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
             @PathVariable UUID orderId) {
-        var actor = auth.authenticate(authorization);
+        var actor = auth.authenticate(authorization, cookie);
         return findOrder.receipt(actor.tenantId(), actor.userId(), canReadAll(actor), orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Receipt not found"));
     }

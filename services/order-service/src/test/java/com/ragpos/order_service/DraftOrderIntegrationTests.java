@@ -567,9 +567,9 @@ class DraftOrderIntegrationTests {
         UUID reservation = UUID.randomUUID();
         UUID paymentId = UUID.randomUUID();
         String authorization = "Bearer sales-demo";
-        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+        when(auth.authenticate(authorization, null)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
                 Set.of("sales.order.create", "sales.order.read.own"), false, false));
-        when(auth.authenticate("Bearer other-tenant")).thenReturn(new AuthProfileClient.Profile(
+        when(auth.authenticate("Bearer other-tenant", null)).thenReturn(new AuthProfileClient.Profile(
                 UUID.randomUUID(), UUID.randomUUID(), Set.of("sales.order.read.all"), false, false));
         when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(product("12500")));
         var mvc = MockMvcBuilders.webAppContextSetup(web).build();
@@ -637,7 +637,7 @@ class DraftOrderIntegrationTests {
         UUID product = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, product);
         String authorization = "Bearer discount-manager";
-        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(manager, tenant,
+        when(auth.authenticate(authorization, null)).thenReturn(new AuthProfileClient.Profile(manager, tenant,
                 Set.of("sales.discount.manage"), false, false));
         allowOrderList("Bearer cashier", tenant, "sales.order.create");
         allowOrderList("Bearer other-tenant", UUID.randomUUID(), "sales.discount.manage");
@@ -687,7 +687,7 @@ class DraftOrderIntegrationTests {
         UUID product = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, product);
         String authorization = "Bearer discounted-order";
-        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+        when(auth.authenticate(authorization, null)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
                 Set.of("sales.order.create", "sales.order.read.own", "sales.discount.manage"), false, false));
         var mvc = MockMvcBuilders.webAppContextSetup(web).build();
 
@@ -890,7 +890,7 @@ class DraftOrderIntegrationTests {
     }
 
     private void allowOrderList(String authorization, UUID tenant, String permission) {
-        when(auth.authenticate(authorization)).thenReturn(new AuthProfileClient.Profile(
+        when(auth.authenticate(authorization, null)).thenReturn(new AuthProfileClient.Profile(
                 ACTOR, tenant, Set.of(permission), false, false));
     }
 

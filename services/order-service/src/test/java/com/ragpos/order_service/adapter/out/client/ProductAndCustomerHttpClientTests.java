@@ -19,11 +19,11 @@ class ProductAndCustomerHttpClientTests {
     private final UUID tenant = UUID.randomUUID();
     private final UUID id = UUID.randomUUID();
 
-    private static String product(String status) {
+    private String product(String status) {
         return """
-                {"productId":"%s","sku":"SKU-1","barcode":"b","productName":"Tea","unitCode":"box","quantityScale":2,
+                {"tenantId":"%s","productId":"%s","sku":"SKU-1","barcode":"b","productName":"Tea","unitCode":"box","quantityScale":2,
                  "sellingPrice":12500.00,"currency":"VND","status":"%s","version":3}
-                """.formatted(UUID.randomUUID(), status);
+                """.formatted(tenant, id, status);
     }
 
     @Test
@@ -43,7 +43,7 @@ class ProductAndCustomerHttpClientTests {
             server.respond(200, product("DISCONTINUED"));
             assertTrue(client.findActive(tenant, id).isEmpty());
             server.respond(200, product("INACTIVE"));
-            assertTrue(client.findActive(tenant, id).isEmpty());
+            assertThrows(CatalogUnavailable.class, () -> client.findActive(tenant, id));
             server.respond(404, "{}");
             assertTrue(client.findActive(tenant, id).isEmpty());
             server.respond(401, "{}");
@@ -51,7 +51,8 @@ class ProductAndCustomerHttpClientTests {
             server.respond(500, "{}");
             assertThrows(CatalogUnavailable.class, () -> client.findActive(tenant, id));
         }
-        assertThrows(IllegalArgumentException.class, () -> new ProductCatalogHttpClient("http://x", " "));
+        var unconfigured = new ProductCatalogHttpClient("http://x", " ");
+        assertThrows(CatalogUnavailable.class, () -> unconfigured.findActive(tenant, id));
     }
 
     @Test

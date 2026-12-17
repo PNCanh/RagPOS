@@ -1,116 +1,122 @@
 spring:
-  application:
-    name: api-gateway
+    application:
+        name: api-gateway
 server:
-  port: ${SERVER_PORT:8080}
+    port: ${SERVER_PORT:8080}
 management:
-  endpoints.web.exposure.include: health,info
-  endpoint.health.probes.enabled: true
+    endpoints.web.exposure.include: health,info
+    endpoint.health.probes.enabled: true
 # Routes keep the full path: every service serves its own /api/<domain>/** prefix.
 # /internal/** is deliberately not routed; service-to-service calls stay on the Docker network.
 spring.cloud.gateway.server.webmvc.routes:
-  - id: authentication-service
-    uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
-    predicates:
-      - Path=/api/auth/**
-  - id: inventory-service
-    uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
-    predicates:
-      - Path=/api/inventory/**
-  - id: order-service
-    uri: ${ORDER_SERVICE_URL:http://order-service:8083}
-    predicates:
-      - Path=/api/orders,/api/orders/**,/api/returns,/api/returns/**
-  - id: customer-service
-    uri: ${CUSTOMER_SERVICE_URL:http://localhost:8087}
-    predicates:
-      - Path=/api/customers,/api/customers/**
-  - id: product-service
-    uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
-    predicates:
-      - Path=/api/products,/api/products/**,/api/categories,/api/categories/**
-  - id: payment-service
-    uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
-    predicates:
-      - Path=/api/payments,/api/payments/**
-  - id: report-service
-    uri: ${REPORT_SERVICE_URL:http://localhost:8085}
-    predicates:
-      - Path=/api/reports,/api/reports/**
-  - id: rag-service
-    uri: ${RAG_SERVICE_URL:http://localhost:8084}
-    predicates:
-      - Path=/api/law,/api/law/**
-  - id: authentication-service-api-docs
-    uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
-    predicates:
-      - Path=/api-docs/authentication-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: inventory-service-api-docs
-    uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
-    predicates:
-      - Path=/api-docs/inventory-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: order-service-api-docs
-    uri: ${ORDER_SERVICE_URL:http://localhost:8083}
-    predicates:
-      - Path=/api-docs/order-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: rag-service-api-docs
-    uri: ${RAG_SERVICE_URL:http://localhost:8084}
-    predicates:
-      - Path=/api-docs/rag-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: report-service-api-docs
-    uri: ${REPORT_SERVICE_URL:http://localhost:8085}
-    predicates:
-      - Path=/api-docs/report-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: customer-service-api-docs
-    uri: ${CUSTOMER_SERVICE_URL:http://localhost:8087}
-    predicates:
-      - Path=/api-docs/customer-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: product-service-api-docs
-    uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
-    predicates:
-      - Path=/api-docs/product-service
-    filters:
-      - SetPath=/v3/api-docs
-  - id: payment-service-api-docs
-    uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
-    predicates:
-      - Path=/api-docs/payment-service
-    filters:
-      - SetPath=/v3/api-docs
+    - id: authentication-service
+      uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+      predicates:
+          - Path=/api/auth/**
+    - id: inventory-service
+      uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+      predicates:
+          - Path=/api/inventory/**
+    - id: order-service
+      uri: ${ORDER_SERVICE_URL:http://order-service:8083}
+      predicates:
+          - Path=/api/orders,/api/orders/**,/api/returns,/api/returns/**
+    - id: customer-service
+      uri: ${CUSTOMER_SERVICE_URL:http://localhost:8087}
+      predicates:
+          - Path=/api/customers,/api/customers/**
+    - id: product-service
+      uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+      predicates:
+          - Path=/api/products,/api/products/**,/api/categories,/api/categories/**
+    - id: payment-service
+      uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
+      predicates:
+          - Path=/api/payments,/api/payments/**
+    - id: report-service
+      uri: ${REPORT_SERVICE_URL:http://localhost:8085}
+      predicates:
+          - Path=/api/reports,/api/reports/**
+    - id: rag-service
+      uri: ${RAG_SERVICE_URL:http://localhost:8084}
+      predicates:
+          - Path=/api/law,/api/law/**
+    - id: authentication-service-api-docs
+      uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+      predicates:
+          - Path=/api-docs/authentication-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: product-service-api-docs
+      uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+      predicates:
+          - Path=/api-docs/product-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: inventory-service-api-docs
+      uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+      predicates:
+          - Path=/api-docs/inventory-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: order-service-api-docs
+      uri: ${ORDER_SERVICE_URL:http://localhost:8083}
+      predicates:
+          - Path=/api-docs/order-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: rag-service-api-docs
+      uri: ${RAG_SERVICE_URL:http://localhost:8084}
+      predicates:
+          - Path=/api-docs/rag-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: report-service-api-docs
+      uri: ${REPORT_SERVICE_URL:http://localhost:8085}
+      predicates:
+          - Path=/api-docs/report-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: customer-service-api-docs
+      uri: ${CUSTOMER_SERVICE_URL:http://localhost:8087}
+      predicates:
+          - Path=/api-docs/customer-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: product-service-api-docs
+      uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+      predicates:
+          - Path=/api-docs/product-service
+      filters:
+          - SetPath=/v3/api-docs
+    - id: payment-service-api-docs
+      uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
+      predicates:
+          - Path=/api-docs/payment-service
+      filters:
+          - SetPath=/v3/api-docs
 springdoc:
-  api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
-  swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
-    path: /swagger-ui.html
-    disable-swagger-default-url: true
-    urls-primary-name: Authentication Service
-    urls:
-      - name: Authentication Service
-        url: /api-docs/authentication-service
-      - name: Inventory Service
-        url: /api-docs/inventory-service
-      - name: Order Service
-        url: /api-docs/order-service
-      - name: RAG Service
-        url: /api-docs/rag-service
-      - name: Report Service
-        url: /api-docs/report-service
-      - name: Customer Service
-        url: /api-docs/customer-service
-      - name: Product Service
-        url: /api-docs/product-service
-      - name: Payment Service
-        url: /api-docs/payment-service
+    api-docs:
+        enabled: ${SWAGGER_ENABLED:true}
+    swagger-ui:
+        enabled: ${SWAGGER_ENABLED:true}
+        path: /swagger-ui.html
+        disable-swagger-default-url: true
+        urls-primary-name: Authentication Service
+        urls:
+            - name: Authentication Service
+              url: /api-docs/authentication-service
+            - name: Product Service
+              url: /api-docs/product-service
+            - name: Inventory Service
+              url: /api-docs/inventory-service
+            - name: Order Service
+              url: /api-docs/order-service
+            - name: RAG Service
+              url: /api-docs/rag-service
+            - name: Report Service
+              url: /api-docs/report-service
+            - name: Customer Service
+              url: /api-docs/customer-service
+            - name: Payment Service
+              url: /api-docs/payment-service

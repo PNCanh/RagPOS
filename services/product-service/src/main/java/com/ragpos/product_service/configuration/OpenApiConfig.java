@@ -1,16 +1,17 @@
 package com.ragpos.product_service.configuration;
 
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-
-import java.util.List;
 
 /**
  * Configures OpenAPI 3 metadata and shared authentication schemes for product-service.
@@ -25,7 +26,7 @@ public class OpenApiConfig {
     public OpenAPI productOpenAPI(@Value("${ragpos.openapi.server-url:/}") String serverUrl) {
         return new OpenAPI()
                 .info(new Info()
-                        .title("Product Service API")
+                        .title("RagPOS Product Service API")
                         .version("v1")
                         .description("Quản lý sản phẩm và danh mục."))
                 .servers(List.of(new Server().url(serverUrl).description("Default Server")))

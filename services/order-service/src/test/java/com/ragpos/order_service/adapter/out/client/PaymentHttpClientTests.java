@@ -36,12 +36,16 @@ class PaymentHttpClientTests {
         var body = new AtomicReference<String>();
         var requestLine = new AtomicReference<String>();
         var authorization = new AtomicReference<String>();
+        var location = new AtomicReference<String>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/internal/payments/cash", exchange -> {
             try (exchange) {
                 requestLine.set(exchange.getRequestMethod() + " " + exchange.getRequestURI());
                 authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
                 body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                if (location.get() != null) {
+                    exchange.getResponseHeaders().set("Location", location.get());
+                }
                 byte[] response = reply.get().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status.get(), response.length);
@@ -75,6 +79,10 @@ class PaymentHttpClientTests {
             assertThrows(Unavailable.class, () -> client.lookupCash(tenant, order, operation));
             assertEquals("GET /internal/payments/cash/" + tenant + "/" + order + "/" + operation, requestLine.get());
             assertEquals("Bearer " + token, authorization.get());
+            status.set(302);
+            location.set("http://127.0.0.1:" + server.getAddress().getPort() + "/redirected");
+            assertThrows(Unavailable.class,
+                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
         } finally {
             server.stop(0);
         }
