@@ -1,7 +1,7 @@
 # Phase 1 · Product & Inventory (Frontend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái (Đợt 13):** *Implemented*, *Verified internally* (Node unit tests, Vitest component tests, TypeScript, ESLint, Next.js production build) & *Verified UI via mock* (`/inventory` Desktop `1280x800` & Mobile `390x844` qua mock test harness). FE–BE live với Postgres và Auth thật: *Blocked by environment* / *Pending external integration* (`XN-AUTH-01/02`, `XN-GATEWAY-01`, `XN-FE-SHELL`, `XN-FE-ALERTS`).
+> **Trạng thái (Đợt 14A):** *Implemented*, *Verified internally* (Node `35/35`, Vitest `45/45`, `tsc`, `eslint`, `next build`) & *Verified live FE–BE + PostgreSQL 17.10* (với Auth test double cô lập; Desktop `1280x800`, Tablet `768x1024`, Mobile `390x844` qua trình duyệt). *Pending external integration:* Auth thật (`XN-AUTH-01/02`), Gateway (`XN-GATEWAY-01`), `AppShell` (`XN-FE-SHELL`, `XN-FE-ALERTS`).
 > **Lưu ý Next.js 16 (`web/AGENTS.md`):** Trước khi viết bất kỳ code Next.js nào, đọc hướng dẫn liên quan trong `web/node_modules/next/dist/docs/`.
 
 **Goal:** Thay thế dữ liệu mẫu `DemoProvider` trong `/inventory` bằng giao diện thật kết nối Product Service và Inventory Service qua `api-gateway`, tách phần Sản phẩm và Tồn kho theo quyền thực tế từ Auth (`GET /api/auth/me`), đáp ứng `FR-PROD01–08`, `FR-INV01–03`, `FR-INV06`, `FR-INV07` (sổ S), `P01–P16`, `K01–K18`, phục hồi tồn đầu `0`/dương và máy trạng thái chống lặp `G3`.

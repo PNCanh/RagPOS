@@ -1,7 +1,7 @@
 # Phase 1 · Product Service (Backend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái (Đợt 13):** *Implemented* & *Verified internally* (`services/product-service` unit/MockMvc/OpenAPI tests đạt; migration `product_db/002–003` và PostgreSQL integration tests ở Đợt 13 *Blocked by environment* do thiếu DB test cô lập). *Pending external integration:* Auth quyền `product.*` (`XN-AUTH-01`), Gateway route `/api/products/**` & `/api/categories/**` (`XN-DB-01`), service-to-service auth (`XN-AUTH-03`).
+> **Trạng thái (Đợt 14A):** *Implemented* & *Verified internally + PostgreSQL 17.10* (`services/product-service` `61/61` pass, 0 skipped gồm `ProductFoundationPostgresIntegrationTest` [5] & `ProductPostgresIntegrationTest` [6]; migration `product_db/002–003` + `verify_product_002/003` + rerun đạt). *Pending external integration:* Auth quyền `product.*` (`XN-AUTH-01`), Gateway route `/api/products/**` & `/api/categories/**` (`XN-DB-01`), service-to-service auth (`XN-AUTH-03`).
 
 **Goal:** Xây dựng hoàn chỉnh `services/product-service` (Spring Boot 4.1.1 / Java 21) kết nối `product_db`, đáp ứng `FR-PROD01–08` (`P01–P16`), phục hồi đầy đủ khởi tạo tồn ban đầu (cả mức `0` lẫn mức dương), cung cấp API quản trị, xuất Excel, tra cứu trạng thái lệnh chống lặp, API nội bộ xác thực theo danh tính service và cấu hình route qua `api-gateway`.
 
