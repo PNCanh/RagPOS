@@ -68,13 +68,22 @@ function ReconciliationRow({
       onNotify("Lệnh kiểm tra lại trước đó đã hoàn tất.");
       await onSuccessRefresh();
     },
-    onRejected: async () => {
+    onRejected: async (err) => {
       onPendingChange();
+      onNotify(err.message);
       await onSuccessRefresh();
     },
   });
 
+  const eligibleToRecheck =
+    item.canManualRecheck &&
+    item.status === "ACTIVE" &&
+    item.priceVerificationStatus === "VERIFIED";
+
   async function handleRecheck() {
+    if (!eligibleToRecheck) {
+      return;
+    }
     const result = await recheckSub.submit(
       { reservationId: item.reservationId },
       `Kiểm tra lại giữ chỗ đơn ${item.orderId}`,
@@ -93,6 +102,9 @@ function ReconciliationRow({
       </td>
       <td>
         <Badge tone={item.status === "ACTIVE" ? "amber" : "gray"}>{item.status}</Badge>{" "}
+        {item.priceVerificationStatus === "PENDING_POST_CHECK" && (
+          <Badge tone="amber">Chờ P15</Badge>
+        )}{" "}
         {item.reconciliationAlertedAt && <Badge tone="red">Đã cảnh báo R15</Badge>}
       </td>
       <td>{new Date(item.expiresAt).toLocaleString("vi-VN")}</td>
@@ -102,6 +114,13 @@ function ReconciliationRow({
           {formatReconciliationOutcome(item.lastOutcome)}
           {item.lastDetail ? ` · ${item.lastDetail}` : ""}
         </div>
+        {!eligibleToRecheck && item.status === "ACTIVE" && (
+          <div className="subtle">
+            {item.priceVerificationStatus === "PENDING_POST_CHECK"
+              ? "Đang xác minh giá P15, chưa thể kiểm tra đóng thanh toán."
+              : "Chưa đến hạn 10 phút, không thể giải phóng giữ chỗ trước hạn."}
+          </div>
+        )}
         {(recheckSub.isLocked || recheckSub.refreshError || recheckSub.storageWarning) && (
           <div style={{ marginTop: 8 }}>
             <RecoveryBanner
@@ -125,7 +144,7 @@ function ReconciliationRow({
         <Button
           type="button"
           variant="secondary"
-          disabled={item.status !== "ACTIVE" || recheckSub.isBusy || recheckSub.isLocked}
+          disabled={!eligibleToRecheck || recheckSub.isBusy || recheckSub.isLocked}
           onClick={() => void handleRecheck()}
         >
           {recheckSub.isBusy ? "Đang kiểm tra..." : "Kiểm tra lại"}

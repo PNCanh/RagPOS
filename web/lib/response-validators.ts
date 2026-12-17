@@ -971,7 +971,8 @@ export function isReconciliationItemView(v: unknown): v is ReconciliationItemVie
     isNullableString(v.reconciliationAlertedAt) &&
     isNullableString(v.lastOutcome) &&
     isNullableString(v.lastDetail) &&
-    isNullableString(v.lastCheckedAt)
+    isNullableString(v.lastCheckedAt) &&
+    typeof v.canManualRecheck === "boolean"
   );
 }
 

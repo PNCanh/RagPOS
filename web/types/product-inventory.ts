@@ -552,6 +552,7 @@ export interface ReconciliationItemView {
   lastOutcome: string | null;
   lastDetail: string | null;
   lastCheckedAt: string | null;
+  canManualRecheck: boolean;
 }
 
 export interface ReconciliationQueuePage {
