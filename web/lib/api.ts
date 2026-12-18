@@ -49,10 +49,13 @@ async function refreshSession(): Promise<boolean> {
 
 async function parseError(response: Response): Promise<ApiError> {
   try {
-    const data = (await response.json()) as Partial<ApiError> & { detail?: string };
+    const data = (await response.json()) as Partial<ApiError> & {
+      code?: string;
+      detail?: string;
+    };
     return {
       status: response.status,
-      errorCode: data.errorCode ?? "HTTP_ERROR",
+      errorCode: data.errorCode ?? data.code ?? "HTTP_ERROR",
       message: data.message ?? data.detail ?? `Yêu cầu thất bại (${response.status}).`,
       fieldErrors: data.fieldErrors ?? {},
       timestamp: data.timestamp,
