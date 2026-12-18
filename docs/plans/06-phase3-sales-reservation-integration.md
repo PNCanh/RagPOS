@@ -1,7 +1,7 @@
 # Phase 3 · Sales Reservation, Issue & Reconciliation (BE + FE Kho) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Đợt 16.** Đã tích hợp Phase 2 và main trong faecde8. Bảng đợt 15 bên dưới là lịch sử. Trạng thái hiện tại theo biên bản đợt 16 cuối tài liệu. Chưa nghiệm thu độc lập hoặc rollout 005.
+> **Đợt 17.** Kết quả mới nhất ở cuối tài liệu. Các bảng đợt 15–16 lưu lịch sử. Đã thay key theo lượt và callback cũ. Chờ review độc lập đợt 17 và thử chung trước rollout.
 
 **Goal:** Triển khai đầy đủ nghiệp vụ giữ hàng (`FR-INV08`), xuất bán (`FR-INV09`), phối hợp chốt giá `P15` lúc giữ thành công (`F05`), theo dõi hết hạn/đối soát (`R01–R18`, gồm cảnh báo `RECONCILIATION_OVERDUE` `F06` và `LATE_PAYMENT_AFTER_RELEASE` `R17`), phát sự kiện `RESERVATION_EXPIRED` qua Outbox (`F03`), chi tiết `R` trên kho (`R18`) và tab Lịch sử giữ hàng (`FR-INV07`) trong `inventory-service` và `web/` (phạm vi kho).
 
@@ -402,3 +402,21 @@ Các tình huống tích hợp đã chạy
 5. Giá trước giữ sai. Smoke Product/Inventory trả 409 PRICE_CHANGED_BEFORE_RESERVE với currentSellingPrice, sau đó giữ thành công khi giá đúng và bỏ version.
 
 Chưa có bằng chứng runtime Order hoặc Payment thật. R17 giữ unique theo tenant, loại và reservation như Plan 06. Trạng thái PAID do issue mismatch vẫn phụ thuộc Order cung cấp chứng từ đúng. Chưa bật Plan 07.
+
+### Đợt 17 · Verification Plan 01–06
+
+Base 038dc6d. Code 9da38ea và e6a718f. [Contract và runbook năm ca](../sales-payment/TUAN_INVENTORY.md#runbook-chạy-chung-đợt-17). Kết quả dưới đây dùng PostgreSQL 17 cô lập, HTTP loopback và test double. Chưa chạy E2E Order/Payment.
+
+| Mục | Bằng chứng | Phần cần kiểm tra chung |
+|---|---|---|
+| D16-01 | ReconcileReservations dùng `close-unpaid:{reservationId}` cho scheduler và manual. ReservationPostgresIntegrationTest kiểm tra mất phản hồi, UNKNOWN, PAID, restart, lease, fence và checkpoint. HttpOrderPaymentReconciliationClientTest kiểm tra header, timeout và lỗi | Receiver hỏi lại Payment trên UNKNOWN, replay terminal và khóa cạnh tranh nguyên tử |
+| D16-02 | JdbcOutboxStore lấy created_at làm occurredAt. ReservationExpiredOutboxPublisherTest kiểm tra POST /internal/orders/events, envelope v1, 503, timeout sau nhận, body lỗi, 204 và cùng eventId. DispatchOutboxEventsTest kiểm tra retry, defer và publish | Xác nhận ACK, credential và lưu inbox bền vững |
+| D16-03 | PG kiểm tra đúng một event sau khi đóng, không có event khi issue thắng. OrderDouble kiểm tra đơn chờ đủ điều kiện, đã trả, đang thu, reservation thay thế và giao trùng | Kiểm tra CANCELLED và lý do RESERVATION_EXPIRED ở Order thật |
+| D16-04 | InternalReservationAuthWebTest, ReservationControllersTest và OrderReservationPostgresIntegrationTest kiểm tra hai cơ chế, header thiếu/sai/mâu thuẫn, quyền, tenant, guarantee và delayed release giữ S/R | Shared token chưa chứng minh riêng caller. Chỉ chạy trong mạng tin cậy |
+| D16-05 | PG kiểm tra tie-break, tenant, replay issue và ledger. MockMvc kiểm tra JSON COMMITTED. P15 từ chối giá sai hoặc version cũ cùng giá, trả currentSellingPrice, xác nhận lại thành công. HALF_UP nguyên VND giữ nguyên | Order cập nhật DTO, kiểm tra ACTIVE + VERIFIED còn hạn và guarantee trước thu |
+| D16-06 | Regression bên dưới. main 9a55133 và Phase 2 f7bd164 là tổ tiên của HEAD | GitHub API trả 404, chưa xác minh PR, Draft và CI. Chưa Ready hoặc triển khai Plan 07 |
+
+- JDK 22, Maven wrapper `./mvnw.cmd -o package` từng service với PRODUCT_TEST_JDBC_URL và INVENTORY_TEST_JDBC_URL. Product 61, Inventory 137, không skip, tổng 198. Trong đó 68 PG gồm Product 5 + 6, Inventory core 7, OrderReservation 14, Reservation 13, ReturnReceipt 8, StockCount 15.
+- Migration 005 trên clone sạch của template 004 (A), test_inventory_005_upgrade.ps1 (B–H), verify_inventory_005.psql đạt. Dùng lại cluster test đợt 16, không thay schema môi trường chung.
+- Web `node --test tests/*.test.mts` 35, `vitest run` 59, `tsc --noEmit`, `eslint .`, `npm run build` đạt. Smoke trình duyệt đợt 16 chưa chạy lại đợt này.
+- Giữ hai cờ client tắt mặc định. Với guarantee chưa có kết quả cuối, R có thể còn giữ lâu. R17 hiện chống trùng theo tenant, loại cảnh báo và reservation. Chưa phân biệt nhiều paymentId khác nhau trên cùng reservation.

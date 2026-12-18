@@ -1,6 +1,6 @@
 # Tổng quan Implementation Plan · Product Service & Inventory Service
 
-> **Đợt 16.** Phase 2 f7bd164 đã smoke với Auth double. Phase 3 tích hợp f7bd164 tại faecde8, giữ guarantee, một writer và scheduler. [Nghiệm thu nội bộ Plan 06](06-phase3-sales-reservation-integration.md) và [contract](../sales-payment/TUAN_INVENTORY.md). Chờ cập nhật DTO Order, xác minh close, replay, kênh outbox, CI, review độc lập, Gateway, Auth và rollout 005. Plan 07 chưa triển khai.
+> **Đợt 17.** Phase 2 f7bd164 đã tích hợp vào Phase 3. [Verification Plan 06](06-phase3-sales-reservation-integration.md) và [contract, runbook](../sales-payment/TUAN_INVENTORY.md). Đã chốt stable key và envelope HTTP. Chờ chạy chung Order/Payment, review độc lập, PR/CI, Gateway, Auth và rollout 005. Plan 07 chưa triển khai.
 > **Cơ sở:** Đối chiếu đặc tả [`docs/requirements/product-inventory-spec.md`](../requirements/product-inventory-spec.md) (bản review 14/12/2026, 92 quyết định nghiệp vụ: `P01–P16`, `SC01–SC25` kiểm kê, `K01–K18`, `R01–R18`, `T01–T15`), kiến trúc tại [`docs/conventions-and-architecture.md`](../conventions-and-architecture.md), CSDL tại [`docs/database.md`](../database.md) và mã nguồn tại `cdfb204`.
 > **Phạm vi sở hữu:** Product Service (BE + FE) và Inventory Service (BE + FE). Không tự quyết định hoặc sửa mã của nhóm Auth, Order/POS, Payment, Reporting, RAG hoặc shared layout ngoài phạm vi được duyệt.
 
