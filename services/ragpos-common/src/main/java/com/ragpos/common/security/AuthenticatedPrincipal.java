@@ -22,6 +22,12 @@ public record AuthenticatedPrincipal(
         return internal || (permissions != null && permissions.contains(permissionCode));
     }
 
+    public void requireService(String expected) {
+        if (!internal || !expected.equals(sourceService)) {
+            throw DomainExceptionSupport.forbidden("SERVICE_FORBIDDEN", "Dịch vụ không có quyền truy cập.");
+        }
+    }
+
     public boolean isSystemAdmin() {
         return "SYSTEM_ADMIN".equals(role);
     }

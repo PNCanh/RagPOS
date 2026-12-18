@@ -41,8 +41,10 @@ class InternalRefundController {
 
     /** Declared before {@code /{id}} on purpose; literal paths win in Spring MVC. Answers for every tenant. */
     @GetMapping("/succeeded")
-    Refunds.Page succeeded(@RequestParam(required = false) Instant since, @RequestParam(required = false) Integer page,
+    Refunds.Page succeeded(AuthenticatedPrincipal principal, @RequestParam(required = false) Instant since,
+                           @RequestParam(required = false) Integer page,
                            @RequestParam(required = false) Integer size) {
+        principal.requireService("report-service");
         return refunds.succeededSince(since, page, size);
     }
 

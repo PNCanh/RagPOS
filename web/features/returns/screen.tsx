@@ -86,6 +86,7 @@ export function ReturnsScreen() {
   const [deciding, setDeciding] = useState<{ request: ReturnRequest; mode: "approve" | "reject" } | null>(null);
   const [receiving, setReceiving] = useState<ReturnRequest | null>(null);
   const [viewing, setViewing] = useState<ReturnRequest | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -105,6 +106,24 @@ export function ReturnsScreen() {
       cancelled = true;
     };
   }, [status, page, reloadKey]);
+
+  async function retryRefund(returnId: string) {
+    setRetrying(returnId);
+    setError("");
+    try {
+      const updated = await returnApi.retryRefund(returnId);
+      replace(updated);
+      if (updated.refundStatus === "FAILED") {
+        setError("Hoàn tiền vẫn thất bại. Kiểm tra giao dịch gốc trước khi thử lại. " + (updated.refundErrorCode ?? ""));
+      } else {
+        notify(REFUND_STATUS_LABELS[updated.refundStatus]);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRetrying(null);
+    }
+  }
 
   function replace(updated: ReturnRequest) {
     setResult((current) =>
@@ -209,6 +228,11 @@ export function ReturnsScreen() {
                             <button onClick={() => setDeciding({ request, mode: "approve" })}>Duyệt</button>
                             <button onClick={() => setDeciding({ request, mode: "reject" })}>Từ chối</button>
                           </>
+                        )}
+                        {canApprove && request.status === "APPROVED" && request.refundStatus === "FAILED" && (
+                          <button disabled={retrying !== null} onClick={() => retryRefund(request.returnId)}>
+                            {retrying === request.returnId ? "Đang gửi…" : "Thử lại hoàn tiền"}
+                          </button>
                         )}
                         {canReceive && receivable(request) && <button onClick={() => setReceiving(request)}>Nhận hàng về kho</button>}
                       </div>
@@ -356,7 +380,7 @@ function OrderLookup({ onSelect }: { onSelect: (order: OrderSummary) => void }) 
 }
 
 /** Lines of the order with what is still returnable; the server is the judge, the form only helps. */
-function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSummary; onClose: () => void; onCreated: (request: ReturnRequest) => void }) {
+export function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSummary; onClose: () => void; onCreated: (request: ReturnRequest) => void }) {
   const [order, setOrder] = useState<Order | null>(null);
   const keyFor = useIdempotencyKey();
   const [claimed, setClaimed] = useState<Record<string, number> | null>(null);

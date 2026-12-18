@@ -258,14 +258,16 @@ public class JdbcReservationStore implements ReservationStore {
 
 	@Override
 	@Transactional
-	public boolean expireIfDue(UUID tenantId, UUID reservationId) {
+	public boolean expireIfDue(ExpiryCandidate candidate) {
+		UUID tenantId = candidate.tenantId();
+		UUID reservationId = candidate.reservationId();
 		Optional<LockedReservation> lockedOpt = lockReservation(tenantId, reservationId);
 		if (lockedOpt.isEmpty()) {
 			return false;
 		}
 		LockedReservation locked = lockedOpt.get();
 		if (!STATUS_ACTIVE.equals(locked.status()) || !locked.due() || locked.requiresReconciliation()
-				|| isGuaranteed(tenantId, reservationId)) {
+				|| !locked.orderId().equals(candidate.orderId()) || protectedSinceCheck(candidate)) {
 			return false;
 		}
 		free(tenantId, locked, STATUS_EXPIRED, "EXPIRE", null, SELF, "Hết thời gian giữ hàng");
@@ -275,18 +277,15 @@ public class JdbcReservationStore implements ReservationStore {
 	@Override
 	public List<ExpiryCandidate> findExpiryCandidates(int limit) {
 		return jdbc.sql("""
-				SELECT r.tenant_id, r.reservation_id, r.order_id
+				SELECT r.tenant_id, r.reservation_id, r.order_id, g.updated_at AS qr_version
 				FROM stock_reservations r
+				LEFT JOIN operation_requests g ON g.tenant_id = r.tenant_id
+				    AND g.operation_type = 'GUARANTEE_RESERVATION'
+				    AND g.request_key = r.reservation_id::text AND g.status = 'SUCCEEDED'
 				WHERE r.status = 'ACTIVE'
 				  AND r.requires_reconciliation = false
 				  AND r.expires_at <= now()
-				  AND NOT EXISTS (
-				      SELECT 1 FROM operation_requests o
-				      WHERE o.tenant_id = r.tenant_id
-				        AND o.operation_type = 'GUARANTEE_RESERVATION'
-				        AND o.request_key = r.reservation_id::text
-				        AND o.status = 'SUCCEEDED'
-				  )
+				  AND (g.operation_id IS NULL OR g.source_service = 'order-service')
 				ORDER BY r.updated_at ASC
 				LIMIT :limit
 				""")
@@ -294,7 +293,8 @@ public class JdbcReservationStore implements ReservationStore {
 				.query((rs, rowNum) -> new ExpiryCandidate(
 						rs.getObject("tenant_id", UUID.class),
 						rs.getObject("reservation_id", UUID.class),
-						rs.getObject("order_id", UUID.class)))
+						rs.getObject("order_id", UUID.class),
+						toInstant(rs.getTimestamp("qr_version"))))
 				.list();
 	}
 
@@ -340,28 +340,29 @@ public class JdbcReservationStore implements ReservationStore {
 	@Override
 	@Transactional
 	public ReservationView guarantee(GuaranteeCommand cmd) {
-		ReservationView current = find(cmd.tenantId(), cmd.reservationId()).orElseThrow(JdbcReservationStore::notFound);
-		requireSameOrder(current.orderId(), cmd.orderId());
+		LockedReservation locked = lockReservation(cmd.tenantId(), cmd.reservationId()).orElseThrow(JdbcReservationStore::notFound);
+		requireSameOrder(locked.orderId(), cmd.orderId());
+		if (!STATUS_ACTIVE.equals(locked.status())) {
+			throw notActive(locked.status());
+		}
 		IdempotentRequest request = new IdempotentRequest(cmd.tenantId(), OP_GUARANTEE, cmd.reservationId().toString(),
 				idempotency.hash(null, new GuaranteeHash(cmd.reservationId(), cmd.orderId())),
 				cmd.actorUserId(), cmd.sourceService());
-		idempotency.execute(request, GuaranteeRecord.class, operationId -> {
-			LockedReservation locked = lockReservation(cmd.tenantId(), cmd.reservationId())
-					.orElseThrow(JdbcReservationStore::notFound);
-			if (!STATUS_ACTIVE.equals(locked.status())) {
-				throw notActive(locked.status());
-			}
-			return new GuaranteeRecord(cmd.reservationId(), cmd.orderId(), cmd.operationId(), Instant.now());
-		});
-		ReservationView view = find(cmd.tenantId(), cmd.reservationId()).orElseThrow();
-		if (STATUS_RELEASED.equals(view.status()) || STATUS_EXPIRED.equals(view.status())) {
-			// A replayed guarantee must not report success for a hold that no longer exists.
-			throw notActive(view.status());
-		}
-		return view;
+		idempotency.execute(request, GuaranteeRecord.class, operationId ->
+				new GuaranteeRecord(cmd.reservationId(), cmd.orderId(), cmd.operationId(), Instant.now()));
+		// Every replay also invalidates a scheduler snapshot. Cash protection may replace QR, never vice versa.
+		jdbc.sql("""
+				UPDATE operation_requests
+				SET updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond'),
+				    source_service = :source
+				WHERE tenant_id = :tenant AND operation_type = 'GUARANTEE_RESERVATION'
+				  AND request_key = :key AND source_service = 'order-service'
+				""").param("source", cmd.sourceService()).param("tenant", cmd.tenantId())
+				.param("key", cmd.reservationId().toString()).update();
+		return find(cmd.tenantId(), cmd.reservationId()).orElseThrow();
 	}
 
-	private boolean isGuaranteed(UUID tenantId, UUID reservationId) {
+	private boolean protectedSinceCheck(ExpiryCandidate candidate) {
 		return Boolean.TRUE.equals(jdbc.sql("""
 				SELECT EXISTS (
 				    SELECT 1 FROM operation_requests
@@ -369,10 +370,13 @@ public class JdbcReservationStore implements ReservationStore {
 				      AND operation_type = 'GUARANTEE_RESERVATION'
 				      AND request_key = :requestKey
 				      AND status = 'SUCCEEDED'
+				      AND (source_service IS DISTINCT FROM 'order-service'
+				           OR updated_at IS DISTINCT FROM CAST(:version AS timestamptz))
 				)
 				""")
-				.param("tenantId", tenantId)
-				.param("requestKey", reservationId.toString())
+				.param("tenantId", candidate.tenantId())
+				.param("requestKey", candidate.reservationId().toString())
+				.param("version", candidate.qrGuaranteeVersion() == null ? null : Timestamp.from(candidate.qrGuaranteeVersion()))
 				.query(Boolean.class)
 				.single());
 	}

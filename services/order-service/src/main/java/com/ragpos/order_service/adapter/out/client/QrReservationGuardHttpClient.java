@@ -16,8 +16,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Guarantees the order's hold before a QR is opened (handoff 09 §2.4, open issue 3): a guaranteed hold is never
- * expired by Inventory's scheduler, so a QR paid near the hold deadline can still be committed.
+ * Protects a QR hold until Order confirms that no payment is in flight.
  * 200 = true; 409 or 404 = false (hold not ACTIVE / missing); anything else throws.
  */
 @Component

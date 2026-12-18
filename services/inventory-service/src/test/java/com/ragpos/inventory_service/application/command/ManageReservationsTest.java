@@ -103,14 +103,14 @@ class ManageReservationsTest {
 		when(orders.paymentState(tenant, pending.orderId())).thenReturn(new Found("AWAITING_PAYMENT", "PENDING"));
 		when(orders.paymentState(tenant, down.orderId())).thenReturn(new Unreachable("timeout"));
 		when(orders.paymentState(tenant, unknown.orderId())).thenReturn(new NotFound());
-		when(store.expireIfDue(tenant, expire.reservationId())).thenReturn(true);
+		when(store.expireIfDue(expire)).thenReturn(true);
 
 		assertEquals(1, manage.expireOverdue(50));
 
-		verify(store).expireIfDue(tenant, expire.reservationId());
-		verify(store, never()).expireIfDue(tenant, pending.reservationId());
-		verify(store, never()).expireIfDue(tenant, down.reservationId());
-		verify(store, never()).expireIfDue(tenant, unknown.reservationId());
+		verify(store).expireIfDue(expire);
+		verify(store, never()).expireIfDue(pending);
+		verify(store, never()).expireIfDue(down);
+		verify(store, never()).expireIfDue(unknown);
 		verify(store).markChecked(tenant, pending.reservationId(), false);
 		verify(store).markChecked(tenant, down.reservationId(), false);
 		verify(store).markChecked(tenant, unknown.reservationId(), true);

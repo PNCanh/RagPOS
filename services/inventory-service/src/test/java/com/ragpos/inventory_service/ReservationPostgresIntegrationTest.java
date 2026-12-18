@@ -344,6 +344,44 @@ class ReservationPostgresIntegrationTest {
 	}
 
 	@Test
+	void abandonedQrExpiresOnlyAfterOrderConfirmsNoPaymentAndNoNewGuarantee() {
+		UUID tenant = UUID.randomUUID();
+		UUID product = balance(tenant, "10", 0);
+		UUID order = UUID.randomUUID();
+		UUID id = manage.reserve(tenant, null, SOURCE, "qr", request(order, product, "2")).reservationId();
+		manage.guarantee(tenant, null, SOURCE, id, order, UUID.randomUUID());
+		makeOverdue(tenant, id);
+		when(orderPaymentState.paymentState(tenant, order)).thenReturn(new Found("AWAITING_PAYMENT", "PENDING"));
+		assertFalse(manage.processExpiryCandidate(candidate(id)));
+		ExpiryCandidate old = candidate(id);
+		when(orderPaymentState.paymentState(tenant, order)).thenReturn(new Found("AWAITING_PAYMENT", "NONE"));
+		manage.guarantee(tenant, null, SOURCE, id, order, UUID.randomUUID());
+		assertFalse(manage.processExpiryCandidate(old));
+		assertTrue(manage.processExpiryCandidate(candidate(id)));
+		assertEquals("EXPIRED", manage.get(tenant, id).status());
+	}
+
+	@Test
+	void cashAfterQrProtectsHoldEvenWhenAnOlderExpiryCheckSawNoPayment() {
+		UUID tenant = UUID.randomUUID();
+		UUID product = balance(tenant, "10", 0);
+		UUID order = UUID.randomUUID();
+		UUID id = manage.reserve(tenant, null, SOURCE, "qr-cash", request(order, product, "2")).reservationId();
+		manage.guarantee(tenant, null, SOURCE, id, order, UUID.randomUUID());
+		makeOverdue(tenant, id);
+		ExpiryCandidate old = candidate(id);
+		manage.guarantee(tenant, null, "payment-service", id, order, UUID.randomUUID());
+		when(orderPaymentState.paymentState(tenant, order)).thenReturn(new Found("AWAITING_PAYMENT", "NONE"));
+		assertFalse(manage.processExpiryCandidate(old));
+		assertFalse(store.findExpiryCandidates(10_000).stream().anyMatch(c -> c.reservationId().equals(id)));
+		assertEquals("ACTIVE", manage.get(tenant, id).status());
+	}
+
+	private ExpiryCandidate candidate(UUID id) {
+		return store.findExpiryCandidates(10_000).stream().filter(c -> c.reservationId().equals(id)).findFirst().orElseThrow();
+	}
+
+	@Test
 	void guaranteeOfReleasedHoldIs409() {
 		UUID tenant = UUID.randomUUID();
 		UUID product = balance(tenant, "10", 0);

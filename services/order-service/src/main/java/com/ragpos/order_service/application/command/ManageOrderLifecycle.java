@@ -112,6 +112,12 @@ public class ManageOrderLifecycle {
         }
     }
 
+    public static class PaymentPending extends Conflict {
+        public PaymentPending() {
+            super("PAYMENT_PENDING");
+        }
+    }
+
     public static class Unavailable extends RuntimeException {
         public Unavailable(String message) {
             super(message);

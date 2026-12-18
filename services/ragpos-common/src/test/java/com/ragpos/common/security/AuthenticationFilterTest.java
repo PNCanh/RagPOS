@@ -77,6 +77,17 @@ class AuthenticationFilterTest {
     }
 
     @Test
+    void nonCanonicalInternalPathsNeverReachUnprotectedHandlers() throws Exception {
+        for (String path : List.of("/internal;v=1/events", "/%69nternal/events")) {
+            MockHttpServletRequest request = get(path);
+            request.addHeader("Authorization", "Bearer " + validToken());
+            Result result = run(filter(properties(List.of("/internal/**"), INTERNAL_SECRET), null), request);
+            assertThat(result.passed()).isFalse();
+            assertThat(result.response().getStatus()).isIn(400, 401);
+        }
+    }
+
+    @Test
     void skipsPathsOutsideIncludePaths() throws Exception {
         Result result = run(filter(properties(List.of("/api/new/**"), INTERNAL_SECRET), null), get("/api/legacy/items"));
 

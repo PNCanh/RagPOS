@@ -110,7 +110,7 @@ public class ManageReservations {
 	public boolean processExpiryCandidate(ExpiryCandidate candidate) {
 		PaymentStateResult state = orderPaymentState.paymentState(candidate.tenantId(), candidate.orderId());
 		if (state instanceof Found found && mayExpire(found)) {
-			return store.expireIfDue(candidate.tenantId(), candidate.reservationId());
+			return store.expireIfDue(candidate);
 		}
 		if (state instanceof NotFound) {
 			log.warn("Order {} of overdue reservation {} is unknown to order-service; flagged for reconciliation",

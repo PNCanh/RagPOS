@@ -1,6 +1,7 @@
 package com.ragpos.order_service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,6 +25,7 @@ import java.util.concurrent.Future;
 import com.ragpos.common.security.AuthenticationFilter;
 import com.ragpos.order_service.adapter.in.scheduler.PendingStockRetryScheduler;
 import com.ragpos.order_service.adapter.out.client.StubServer;
+import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
@@ -118,6 +120,7 @@ class QrCheckoutIntegrationTests {
     @Autowired EditDraftOrder editDraftOrder;
     @Autowired ManageOrderLifecycle lifecycle;
     @Autowired QrCheckout checkout;
+    @Autowired CompleteCashOrder cash;
     @Autowired QrCheckout.Store store;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext web;
@@ -197,6 +200,20 @@ class QrCheckoutIntegrationTests {
         createQr(tenant, order, "key-2").andExpect(jsonPath("$.paymentId").value(payment.toString()));
         assertEquals(creates, paymentCreates());
         assertEquals(1, attempts(tenant));
+    }
+
+    @Test
+    void pendingQrDoesNotLeaveCashInFlightOrBlockAnotherQrAfterCancellation() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = awaitingOrder(tenant);
+        createdQr(tenant, order);
+        var conflict = assertThrows(ManageOrderLifecycle.Conflict.class,
+                () -> cash.execute(tenant, ACTOR, order, "cash", new BigDecimal("40000")));
+        assertEquals("PAYMENT_PENDING", conflict.getMessage());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM operation_requests WHERE tenant_id = ? "
+                + "AND operation_type = 'CASH_CHECKOUT'", Integer.class, tenant));
+        checkout.cancel(tenant, ACTOR, order);
+        createQr(tenant, order, "next").andExpect(status().isCreated());
     }
 
     @Test
