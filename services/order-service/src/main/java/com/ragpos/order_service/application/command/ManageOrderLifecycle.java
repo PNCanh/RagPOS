@@ -76,6 +76,8 @@ public class ManageOrderLifecycle {
         // True means the order is unpaid and further payment attempts for it have been durably blocked.
         boolean closeUnpaidOrder(UUID tenantId, UUID orderId, UUID actorId);
 
+        VerifyAndCloseUnpaid.Result verifyAndCloseUnpaid(UUID tenantId, UUID orderId);
+
         // Serialize new collections with closeUnpaidOrder. Verify the reservation before collecting.
         // Replay a recorded outcome even after the reservation expires. Empty means definitely not collected.
         Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID actorId, UUID reservationId,

@@ -18,7 +18,8 @@ ragpos:
     internal-secret: ${INTERNAL_AUTH_SECRET:}
     auth-base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
     include-paths: /api/orders/*/customer,/api/orders/*/payments/qr,/api/orders/*/payments/qr/**,/api/orders/*/payment-status,/api/returns,/api/returns/**,/internal/orders/**,/internal/returns/**
-    public-paths: /actuator/**,/error,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html
+    # The close endpoint authenticates Inventory with its dedicated service credential in the controller.
+    public-paths: /actuator/**,/error,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html,/internal/orders/*/verify-and-close-unpaid,/internal/orders/events
   outbox:
     # Relay of outbox_events (OrderCompleted) to Report. Off unless ORDER_OUTBOX_ENABLED=true and REPORT_EVENTS_URL is set.
     enabled: ${ORDER_OUTBOX_ENABLED:false}

@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
+import com.ragpos.order_service.application.command.VerifyAndCloseUnpaid.Outcome;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,7 @@ class PaymentHttpClientTests {
         var authorization = new AtomicReference<String>();
         var location = new AtomicReference<String>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/internal/payments/cash", exchange -> {
+        server.createContext("/internal/payments/", exchange -> {
             try (exchange) {
                 requestLine.set(exchange.getRequestMethod() + " " + exchange.getRequestURI());
                 authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
@@ -83,6 +84,15 @@ class PaymentHttpClientTests {
             location.set("http://127.0.0.1:" + server.getAddress().getPort() + "/redirected");
             assertThrows(Unavailable.class,
                     () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
+            location.set(null);
+            status.set(200);
+            reply.set("{\"outcome\":\"CLOSED_UNPAID\"}");
+            assertEquals(Outcome.CLOSED_UNPAID, client.verifyAndCloseUnpaid(tenant, order).outcome());
+            assertEquals("POST /internal/payments/verify-and-close-unpaid", requestLine.get());
+            assertTrue(body.get().contains("\"orderId\":\"" + order + "\""));
+            assertEquals("Bearer " + token, authorization.get());
+            reply.set("{\"outcome\":\"PAID\"}");
+            assertThrows(Unavailable.class, () -> client.verifyAndCloseUnpaid(tenant, order));
         } finally {
             server.stop(0);
         }

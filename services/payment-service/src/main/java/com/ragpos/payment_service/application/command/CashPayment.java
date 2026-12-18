@@ -39,6 +39,15 @@ public class CashPayment {
         return store.closeUnpaid(tenantId, orderId, actorId);
     }
 
+    public CloseResult verifyAndCloseUnpaid(UUID tenantId, UUID orderId) {
+        return store.verifyAndCloseUnpaid(tenantId, orderId);
+    }
+
+    public enum CloseOutcome { PAID, CLOSED_UNPAID, UNKNOWN }
+
+    public record CloseResult(CloseOutcome outcome, UUID paymentId, Instant paidAt) {
+    }
+
     public interface Inventory {
         // False is a definitive refusal. Failures with an unknown outcome must throw.
         boolean guarantee(UUID tenantId, UUID orderId, UUID reservationId, UUID operationId);
@@ -49,6 +58,7 @@ public class CashPayment {
         Result begin(Request request, boolean inventoryAvailable);
         Result finish(Request request, boolean guaranteed);
         boolean closeUnpaid(UUID tenantId, UUID orderId, UUID actorId);
+        CloseResult verifyAndCloseUnpaid(UUID tenantId, UUID orderId);
     }
 
     public record Request(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, UUID operationId,

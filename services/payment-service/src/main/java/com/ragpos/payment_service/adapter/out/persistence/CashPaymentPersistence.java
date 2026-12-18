@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ragpos.payment_service.application.command.CashPayment;
+import com.ragpos.payment_service.application.command.CashPayment.CloseOutcome;
+import com.ragpos.payment_service.application.command.CashPayment.CloseResult;
 import com.ragpos.payment_service.application.command.CashPayment.Outcome;
 import com.ragpos.payment_service.application.command.CashPayment.Request;
 import com.ragpos.payment_service.application.command.CashPayment.Result;
@@ -35,7 +37,7 @@ class CashPaymentPersistence implements CashPayment.Store {
             return new Result(Outcome.ALREADY_PAID);
         }
         boolean closed = isClosed(request.tenantId(), request.orderId());
-        if (!closed && hasPending(request.tenantId(), request.orderId())) {
+        if (!closed && hasPending(request.tenantId(), request.orderId(), false)) {
             return new Result(Outcome.PAYMENT_PENDING);
         }
         if (!closed && !inventoryAvailable) {
@@ -94,9 +96,34 @@ class CashPaymentPersistence implements CashPayment.Store {
     @Transactional
     public boolean closeUnpaid(UUID tenantId, UUID orderId, UUID actorId) {
         lockOrder(tenantId, orderId);
-        if (wasPaid(tenantId, orderId) || hasPending(tenantId, orderId)) {
+        if (wasPaid(tenantId, orderId) || hasPending(tenantId, orderId, false)) {
             return false;
         }
+        markClosed(tenantId, orderId, actorId);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public CloseResult verifyAndCloseUnpaid(UUID tenantId, UUID orderId) {
+        lockOrder(tenantId, orderId);
+        var paid = orderSql("""
+                SELECT payment_id, paid_at FROM payments
+                WHERE tenant_id = :tenant AND order_id = :orderId AND paid_at IS NOT NULL
+                """, tenantId, orderId)
+                .query((row, index) -> new CloseResult(CloseOutcome.PAID, row.getObject("payment_id", UUID.class),
+                        row.getObject("paid_at", OffsetDateTime.class).toInstant())).optional();
+        if (paid.isPresent()) {
+            return paid.get();
+        }
+        if (hasPending(tenantId, orderId, true)) {
+            return new CloseResult(CloseOutcome.UNKNOWN, null, null);
+        }
+        markClosed(tenantId, orderId, null);
+        return new CloseResult(CloseOutcome.CLOSED_UNPAID, null, null);
+    }
+
+    private void markClosed(UUID tenantId, UUID orderId, UUID actorId) {
         orderSql("""
                 INSERT INTO operation_requests (tenant_id, operation_type, request_key, request_hash,
                     actor_user_id, status)
@@ -104,7 +131,6 @@ class CashPaymentPersistence implements CashPayment.Store {
                     encode(sha256(convert_to(CAST(:orderId AS text), 'UTF8')), 'hex'), :actor, 'SUCCEEDED')
                 ON CONFLICT (tenant_id, operation_type, request_key) DO NOTHING
                 """, tenantId, orderId).param("actor", actorId).update();
-        return true;
     }
 
     private void lockOrder(UUID tenantId, UUID orderId) {
@@ -121,7 +147,7 @@ class CashPaymentPersistence implements CashPayment.Store {
                 """, tenantId, orderId).query(Boolean.class).single();
     }
 
-    private boolean hasPending(UUID tenantId, UUID orderId) {
+    private boolean hasPending(UUID tenantId, UUID orderId, boolean includeOverdueQr) {
         return orderSql("""
                 SELECT EXISTS (SELECT 1 FROM operation_requests
                     WHERE tenant_id = :tenant AND operation_type = 'COLLECT_CASH'
@@ -129,8 +155,8 @@ class CashPaymentPersistence implements CashPayment.Store {
                       AND result_data ->> 'order_id' = CAST(:orderId AS text))
                     OR EXISTS (SELECT 1 FROM payments
                     WHERE tenant_id = :tenant AND order_id = :orderId AND method = 'QR'
-                      AND status = 'PENDING' AND expires_at > now())
-                """, tenantId, orderId).query(Boolean.class).single();
+                      AND status = 'PENDING' AND (:includeOverdueQr OR expires_at > now()))
+                """, tenantId, orderId).param("includeOverdueQr", includeOverdueQr).query(Boolean.class).single();
     }
 
     private boolean isClosed(UUID tenantId, UUID orderId) {
