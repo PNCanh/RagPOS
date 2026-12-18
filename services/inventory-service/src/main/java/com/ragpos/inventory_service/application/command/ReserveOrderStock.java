@@ -256,7 +256,8 @@ public class ReserveOrderStock {
 			if (line.quantityScale() != 0 && line.quantityScale() != 3) {
 				throw InventoryException.badRequest("INVALID_QUANTITY_SCALE", "quantityScale chỉ hỗ trợ 0 hoặc 3.");
 			}
-			if (line.expectedUnitPrice() == null || line.expectedUnitPrice().compareTo(BigDecimal.ZERO) < 0) {
+			if (line.expectedUnitPrice() == null || line.expectedUnitPrice().signum() <= 0
+					|| line.expectedUnitPrice().stripTrailingZeros().scale() > 0) {
 				throw InventoryException.badRequest("EXPECTED_PRICE_REQUIRED", "Giá bán kỳ vọng không hợp lệ ở dòng " + (i + 1));
 			}
 			InventoryRules.validatePositiveQuantity(

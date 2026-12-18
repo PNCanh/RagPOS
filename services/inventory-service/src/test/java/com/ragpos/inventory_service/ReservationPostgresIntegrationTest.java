@@ -493,8 +493,19 @@ class ReservationPostgresIntegrationTest {
 		assertEquals(1, outboxCount);
 
 		// R17 late payment after expiry -> exact 1 LATE_PAYMENT_AFTER_RELEASE alert, S and R untouched
-		UUID r17Alert = reconcileReservations.recordLatePaymentAfterRelease(new LatePaymentCommand(
-				tenant, rActive.reservationId(), ordRec, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
+		var late = new LatePaymentCommand(tenant, rActive.reservationId(), ordRec, UUID.randomUUID(),
+				TestClockConfig.NOW.get(), "Late QR", "payment-service");
+		UUID r17Alert = reconcileReservations.recordLatePaymentAfterRelease(late);
+		assertEquals(r17Alert, reconcileReservations.recordLatePaymentAfterRelease(late));
+		assertEquals(1, jdbc.queryForObject("""
+				SELECT count(*) FROM reservation_reconciliations
+				WHERE tenant_id=? AND reservation_id=? AND trigger_type='LATE_PAYMENT'
+				""", Integer.class, tenant, rActive.reservationId()));
+		assertEquals(1, jdbc.queryForObject("""
+				SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_id=?
+				  AND schema_version=1 AND event_type='RESERVATION_EXPIRED'
+				  AND payload->>'tenantId'=tenant_id::text AND event_id IS NOT NULL
+				""", Integer.class, tenant, rActive.reservationId()));
 		assertNotNull(r17Alert);
 		assertEquals(0, new BigDecimal("10").compareTo(onHandOf(tenant, prod)));
 		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prod)));

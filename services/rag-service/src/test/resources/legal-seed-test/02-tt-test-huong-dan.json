@@ -1,0 +1,23 @@
+{
+  "document": {
+    "docNumber": "02/2099/TT-TEST",
+    "title": "Thông tư thử nghiệm hướng dẫn kê khai lệ phí môn bài của hộ kinh doanh",
+    "docType": "THONG_TU",
+    "field": "THUE",
+    "issuer": "Bộ Tài chính (dữ liệu kiểm thử)",
+    "issuedDate": "2099-04-10",
+    "effectiveDate": "2099-06-01",
+    "effectiveStatus": "CON_HIEU_LUC",
+    "sourceUrl": "https://example.test/tt-02-2099",
+    "summary": "Văn bản giả lập hướng dẫn Nghị định 01/2099/NĐ-TEST."
+  },
+  "nodes": [
+    { "key": "d2", "parent": null, "level": "DIEU", "label": "Điều 2", "heading": "Thời hạn nộp lệ phí môn bài", "content": "Hộ kinh doanh nộp lệ phí môn bài chậm nhất ngày 30 tháng 01 hằng năm." },
+    { "key": "d2.k1", "parent": "d2", "level": "KHOAN", "label": "Khoản 1", "heading": null, "content": "Thời hạn nộp chậm nhất là ngày 30 tháng 01 hằng năm." },
+    { "key": "d3", "parent": null, "level": "DIEU", "label": "Điều 3", "heading": "Sổ kế toán", "content": "Hộ kinh doanh ghi sổ doanh thu bán hàng theo mẫu đơn giản." }
+  ],
+  "relations": [
+    { "fromKey": "d2", "type": "GUIDES", "toDocNumber": "01/2099/NĐ-TEST", "toKey": "d4", "note": "Hướng dẫn thời hạn nộp." },
+    { "fromKey": "d3", "type": "GUIDES", "toDocNumber": "99/2098/NĐ-TEST", "toKey": "d1", "note": "Đích không có trong seed." }
+  ]
+}

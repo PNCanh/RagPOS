@@ -29,6 +29,7 @@ class HttpOrderPaymentReconciliationClientTest {
 				var body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
 				if (!exchange.getRequestMethod().equals("POST") || !body.contains(tenant.toString())
 						|| !body.contains(reservation.toString()) || !body.contains(order.toString())
+						|| !tenant.toString().equals(headers.getFirst("X-Tenant-Id"))
 						|| !credential.equals(headers.getFirst("X-Internal-Service-Credential"))) return;
 				keys.add(headers.getFirst("Idempotency-Key"));
 				int n = calls.incrementAndGet();

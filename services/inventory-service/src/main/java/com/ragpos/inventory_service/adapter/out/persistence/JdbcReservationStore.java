@@ -32,7 +32,7 @@ import tools.jackson.databind.ObjectMapper;
  * expiry reconciliation, R15/R17 owner alerts, and reservation history queries.
  */
 @Repository
-public class JdbcReservationStore implements ReservationStore {
+public class JdbcReservationStore implements ReservationStore, ReservationStore.OrderAccess {
 
 	private static final String DEFAULT_SOURCE_SERVICE = "order-service";
 	private static final String OWNER_SOURCE_SERVICE = "inventory-service";
@@ -132,6 +132,16 @@ public class JdbcReservationStore implements ReservationStore {
 				cmd.requestHash(), cmd.callerService(), cmd.orderId());
 		if (!claim.claimed()) {
 			throw InventoryException.inProgress("Thao tác giữ hàng đang được xử lý đồng thời.");
+		}
+
+		jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(CAST(:key AS text), 0))")
+				.param("key", "inventory-reservation:" + cmd.tenantId() + ":" + cmd.orderId())
+				.query(Integer.class).single();
+		if (jdbc.sql("""
+				SELECT EXISTS (SELECT FROM stock_reservations
+				  WHERE tenant_id=:tenant AND order_id=:orderId AND status='COMMITTED')
+				""").param("tenant", cmd.tenantId()).param("orderId", cmd.orderId()).query(Boolean.class).single()) {
+			throw InventoryException.conflict("ORDER_ALREADY_COMMITTED", "Đơn đã xuất kho.");
 		}
 
 		// Lock balances in productId ASC order before checking active reservation or locks
@@ -502,7 +512,8 @@ public class JdbcReservationStore implements ReservationStore {
 			if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
 				throw InventoryException.conflict("RESERVATION_PAID", "Đã nhận thanh toán, cần hoàn tất xuất kho.");
 			}
-			if (row.reconciliationLockToken() != null || "UNKNOWN".equals(row.lastReconciliationOutcome())) {
+			if (row.reconciliationLockToken() != null || "UNKNOWN".equals(row.lastReconciliationOutcome())
+					|| find(cmd.tenantId(), cmd.reservationId()).orElseThrow().guaranteed()) {
 				throw InventoryException.conflict("PAYMENT_UNRESOLVED", "Đang đối soát thanh toán, chưa thể giải phóng.");
 			}
 		}
@@ -673,20 +684,20 @@ public class JdbcReservationStore implements ReservationStore {
 			String reasonText = "Xuất bán đơn hàng " + cmd.orderId();
 			insertReservationHistory(
 					cmd.tenantId(), cmd.reservationId(), item.productId(), "COMMIT",
-					item.quantity().negate(), rBefore, rAfter, null, cmd.callerService(), reasonText, cmd.now());
+					item.quantity().negate(), rBefore, rAfter, cmd.actorUserId(), cmd.callerService(), reasonText, cmd.now());
 
 			UUID txId = jdbc.sql("""
 					INSERT INTO stock_transactions (
 					    tenant_id, product_id, movement_type, quantity_delta,
 					    on_hand_before, on_hand_after, reserved_before, reserved_after,
 					    order_id, order_item_id, reservation_id, operation_id,
-					    source_service, reason, occurred_at
+					    actor_user_id, source_service, reason, occurred_at
 					)
 					VALUES (
 					    :tenantId, :productId, 'SALE_OUT', :delta,
 					    :sBefore, :sAfter, :rBefore, :rAfter,
 					    :orderId, :orderItemId, :reservationId, :operationId,
-					    :sourceService, :reason, :now
+					    :actor, :sourceService, :reason, :now
 					)
 					RETURNING transaction_id
 					""")
@@ -701,6 +712,7 @@ public class JdbcReservationStore implements ReservationStore {
 					.param("orderItemId", item.orderItemId())
 					.param("reservationId", cmd.reservationId())
 					.param("operationId", claim.operationId())
+					.param("actor", cmd.actorUserId())
 					.param("sourceService", cmd.callerService())
 					.param("reason", reasonText)
 					.param("now", Timestamp.from(cmd.now()))
@@ -1165,7 +1177,7 @@ public class JdbcReservationStore implements ReservationStore {
 					reqRec = true;
 				}
 				default -> {
-					boolean overdueOver5m = effectiveNow.isAfter(row.expiresAt().plus(Duration.ofMinutes(5)));
+					boolean overdueOver5m = !effectiveNow.isBefore(row.expiresAt().plus(Duration.ofMinutes(5)));
 					Instant nextAttempt = overdueOver5m ? effectiveNow.plus(Duration.ofMinutes(5)) : effectiveNow.plusSeconds(30);
 					recId = recordUnknownLocked(
 							tenantId, row, "MANUAL_RECHECK", actorUserId, effectiveNow, nextAttempt, detail,
@@ -1277,7 +1289,7 @@ public class JdbcReservationStore implements ReservationStore {
 				       reconciliation_fence_version, last_reconciliation_outcome, reconciliation_attempts
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND order_id = :orderId
-				ORDER BY created_at DESC
+				ORDER BY created_at DESC, reservation_id DESC
 				LIMIT 1
 				""")
 				.param("tenantId", tenantId)
@@ -1289,10 +1301,21 @@ public class JdbcReservationStore implements ReservationStore {
 		}
 		ReservationRow row = rowOpt.get();
 		List<ReservationItemView> items = loadItemsOrdered(tenantId, row.reservationId());
+		List<SaleTransaction> sales = row.status() == ReservationStatus.COMMITTED
+				? jdbc.sql("""
+						SELECT operation_id, order_item_id, product_id, transaction_id
+						FROM stock_transactions
+						WHERE tenant_id=:tenant AND reservation_id=:id AND movement_type='SALE_OUT'
+						ORDER BY order_item_id
+						""").param("tenant", tenantId).param("id", row.reservationId())
+						.query((rs, n) -> new SaleTransaction(rs.getObject(1, UUID.class),
+								rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class))).list()
+				: List.of();
 		return Optional.of(new OrderReservationLookupView(
 				row.reservationId(), row.orderId(), row.status(), row.priceVerificationStatus(),
 				row.requiresReconciliation(), row.expiresAt(), row.committedAt(), row.releasedAt(),
-				row.releaseReasonCode(), row.releaseReason(), items));
+				row.releaseReasonCode(), row.releaseReason(), items,
+				sales.isEmpty() ? null : sales.getFirst().stockOperationId(), sales));
 	}
 
 	@Override
@@ -1554,6 +1577,7 @@ public class JdbcReservationStore implements ReservationStore {
 		UUID recId = insertReconciliationRow(
 				tenantId, row.reservationId(), row.orderId(), triggerType, "CLOSED_UNPAID", detail, requestedBy, now);
 		String outboxJson = objectMapper.writeValueAsString(Map.of(
+				"tenantId", tenantId,
 				"reservationId", row.reservationId(),
 				"orderId", row.orderId(),
 				"expiredAt", now.toString(),
@@ -2179,5 +2203,76 @@ public class JdbcReservationStore implements ReservationStore {
 			String errorCode,
 			String rejectionClass,
 			List<LineError> lineErrors) {
+	}
+
+	@Override
+	public Optional<ReservationView> find(UUID tenantId, UUID reservationId) {
+		Optional<ReservationView> header = jdbc.sql("""
+				SELECT r.reservation_id, r.order_id, r.status, r.expires_at, r.requires_reconciliation,
+				       r.created_at, r.committed_at, r.released_at, r.release_reason,
+				       EXISTS (
+				           SELECT 1 FROM operation_requests o
+				           WHERE o.tenant_id = r.tenant_id
+				             AND o.operation_type = 'GUARANTEE_RESERVATION'
+				             AND o.request_key = r.reservation_id::text
+				             AND o.status = 'SUCCEEDED'
+				       ) AS guaranteed
+				FROM stock_reservations r
+				WHERE r.tenant_id = :tenantId AND r.reservation_id = :reservationId
+				""")
+				.param("tenantId", tenantId)
+				.param("reservationId", reservationId)
+				.query((rs, rowNum) -> new ReservationView(
+						rs.getObject("reservation_id", UUID.class),
+						rs.getObject("order_id", UUID.class),
+						rs.getString("status"),
+						toInstant(rs.getTimestamp("expires_at")),
+						rs.getBoolean("guaranteed"),
+						rs.getBoolean("requires_reconciliation"),
+						toInstant(rs.getTimestamp("created_at")),
+						toInstant(rs.getTimestamp("committed_at")),
+						toInstant(rs.getTimestamp("released_at")),
+						rs.getString("release_reason"),
+						List.of()))
+				.optional();
+		return header.map(h -> new ReservationView(
+				h.reservationId(), h.orderId(), h.status(), h.expiresAt(), h.guaranteed(), h.requiresReconciliation(),
+				h.createdAt(), h.committedAt(), h.releasedAt(), h.releaseReason(), loadItemsOrdered(tenantId, reservationId).stream()
+						.map(i -> new ReservationLine(i.orderItemId(), i.productId(), i.quantity(), null, null, null, null)).toList()));
+	}
+
+	@Override
+	@Transactional
+	public ReservationView guarantee(GuaranteeCommand cmd) {
+		var row = lockReservation(cmd.tenantId(), cmd.reservationId())
+				.orElseThrow(() -> InventoryException.notFound("RESERVATION_NOT_FOUND", "Không tìm thấy giữ hàng."));
+		if (!row.orderId().equals(cmd.orderId())) {
+			throw InventoryException.conflict("ORDER_MISMATCH", "Giữ hàng thuộc đơn khác.");
+		}
+		if (row.status() != ReservationStatus.ACTIVE || row.priceVerificationStatus() != PriceVerificationStatus.VERIFIED
+				|| !clock.instant().isBefore(row.expiresAt()) || row.requiresReconciliation()
+				|| row.reconciliationLockToken() != null || row.lastReconciliationOutcome() != null) {
+			throw InventoryException.conflict("RESERVATION_NOT_ACTIVE", "Giữ hàng không đủ điều kiện thu tiền.");
+		}
+		// A cash claim supersedes QR. A stale QR retry must not downgrade cash protection.
+		int written = jdbc.sql("""
+				INSERT INTO operation_requests AS o
+				    (tenant_id, operation_type, request_key, request_hash, actor_user_id, source_service, status, result_data)
+				VALUES (:tenant, 'GUARANTEE_RESERVATION', :key,
+				    encode(sha256(convert_to(:key, 'UTF8')), 'hex'), :actor, :source, 'SUCCEEDED', CAST(:data AS jsonb))
+				ON CONFLICT (tenant_id, operation_type, request_key) DO UPDATE
+				SET source_service=excluded.source_service, result_data=excluded.result_data,
+				    actor_user_id=excluded.actor_user_id, updated_at=clock_timestamp()
+				WHERE o.status='SUCCEEDED' AND o.source_service='order-service'
+				""").param("tenant", cmd.tenantId()).param("key", cmd.reservationId().toString())
+				.param("actor", cmd.actorUserId()).param("source", cmd.sourceService())
+				.param("data", objectMapper.writeValueAsString(Map.of("reservationId", cmd.reservationId(),
+						"orderId", cmd.orderId(), "paymentOperationId", cmd.operationId(), "guaranteedAt", clock.instant())))
+				.update();
+		var view = find(cmd.tenantId(), cmd.reservationId()).orElseThrow();
+		if (!view.guaranteed() || (written == 0 && !"payment-service".equals(cmd.sourceService()))) {
+			throw InventoryException.conflict("GUARANTEE_CONFLICT", "Đã có lượt thu tiền khác.");
+		}
+		return view;
 	}
 }

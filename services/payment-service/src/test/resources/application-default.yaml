@@ -1,0 +1,9 @@
+# Test-only defaults (loaded when no profile is active, including contexts started inside a test).
+ragpos:
+  security:
+    jwt-secret: payment-test-jwt-secret-0123456789abcdef
+    session-check: local
+    internal-secret: payment-test-internal-secret
+  payment:
+    qr-expiry:
+      enabled: false

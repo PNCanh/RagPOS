@@ -1,471 +1,279 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Field,
-  Icon,
-  Modal,
-  PageHeading,
-  SearchInput,
-} from "@/components/ui";
-import { useDemo } from "@/features/demo/provider";
-import { DEMO_TODAY } from "@/features/demo/data";
-import { formatMoney, normalizeText } from "@/lib/format";
-import type { Order, OrderLine, Product } from "@/types/ragpos";
-type Draft = {
-  id: number;
-  lines: OrderLine[];
-  discount: number;
-  note: string;
-  customer: string;
-};
-export function SalesScreen() {
-  const { products, setProducts, orders, setOrders, storeId, notify } =
-    useDemo();
-  const [drafts, setDrafts] = useState<Draft[]>([
-    {
-      id: 1,
-      lines: [
-        {
-          productId: "p1",
-          name: "Sản phẩm A",
-          sku: "SKU-001",
-          price: 150000,
-          quantity: 2,
-        },
-      ],
-      discount: 0,
-      note: "",
-      customer: "",
-    },
-    { id: 2, lines: [], discount: 0, note: "", customer: "" },
-  ]);
-  const [active, setActive] = useState(1);
-  const [counter, setCounter] = useState(3);
-  const [picker, setPicker] = useState(false);
-  const [search, setSearch] = useState("");
-  const [checkout, setCheckout] = useState(false);
-  const [method, setMethod] = useState<"cash" | "qr">("cash");
-  const [cash, setCash] = useState("");
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
+import { customerApi } from "@/features/customers/api";
+import { useSession } from "@/features/session/provider";
+import { ApiRequestError, errorMessage, newIdempotencyKey } from "@/lib/api";
+import { formatMoney } from "@/lib/format";
+import type { Customer } from "@/types/customer";
+import { ORDER_STATUS_LABELS, type Order, type OrderItem } from "@/types/order";
+import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
+
+export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnabled?: boolean }) {
+  const router = useRouter();
+  const { user, hasPermission } = useSession();
+  const [order, setOrder] = useState<Order>();
+  const [customer, setCustomer] = useState<string>();
+  const [payment, setPayment] = useState<PaymentStatus>();
+  const [picker, setPicker] = useState<"product" | "customer">();
+  const [editing, setEditing] = useState<OrderItem>();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState<Order | null>(null);
-  const draft = drafts.find((item) => item.id === active)!;
-  const subtotal = draft.lines.reduce(
-    (sum, line) => sum + line.price * line.quantity,
-    0,
-  );
-  const total = Math.max(0, subtotal - draft.discount);
-  function updateDraft(values: Partial<Draft>) {
-    setDrafts((items) =>
-      items.map((item) => (item.id === active ? { ...item, ...values } : item)),
-    );
-  }
-  function updateQuantity(id: string, quantity: number) {
-    if (!Number.isFinite(quantity) || quantity < 1) return;
-    const product = products.find((item) => item.id === id);
-    if (!product || quantity > product.stock - product.reserved) {
-      notify("Số lượng vượt quá tồn khả dụng.");
-      return;
+  const [revision, setRevision] = useState(0);
+  const lock = useRef(false);
+  const generation = useRef(0);
+  const createKey = useRef("");
+  const qrKey = useRef("");
+  const refresh = () => setRevision(v => v + 1);
+
+  useEffect(() => {
+    if (!id) return;
+    let stopped = false;
+    const version = generation.current;
+    const obsolete = () => stopped || version !== generation.current;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load(orderId: string) {
+      try {
+        const data = await orderApi.get(orderId);
+        if (obsolete()) return;
+        setOrder(data);
+        if (data.status === "COMPLETED") {
+          sessionStorage.removeItem("cash:" + data.createdBy + ":" + data.orderId);
+          setError("");
+        }
+        if (data.status === "AWAITING_PAYMENT" || data.status === "PAID_PENDING_STOCK") {
+          const state = await pos.status(orderId);
+          if (obsolete()) return;
+          if (state.orderStatus !== data.status) {
+            refresh();
+            return;
+          }
+          setPayment(state);
+          if (state.status === "PENDING" || data.status === "PAID_PENDING_STOCK") {
+            timer = setTimeout(() => load(orderId), 3000);
+          }
+        }
+      } catch (err) {
+        if (!obsolete()) {
+          setError(errorMessage(err));
+          setOrder(undefined);
+        }
+      } finally {
+        if (!obsolete()) {
+          lock.current = false;
+          setBusy(false);
+        }
+      }
     }
-    updateDraft({
-      lines: draft.lines.map((line) =>
-        line.productId === id
-          ? { ...line, quantity: Math.floor(quantity) }
-          : line,
-      ),
-    });
-  }
-  function addProduct(product: Product) {
-    const existing = draft.lines.find((line) => line.productId === product.id);
-    if (existing) updateQuantity(product.id, existing.quantity + 1);
-    else if (product.stock - product.reserved > 0)
-      updateDraft({
-        lines: [
-          ...draft.lines,
-          {
-            productId: product.id,
-            name: product.name,
-            sku: product.sku,
-            price: product.price,
-            quantity: 1,
-          },
-        ],
-      });
-    setPicker(false);
-    setSearch("");
-  }
-  function finish(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft.lines.length || draft.discount > subtotal || total <= 0) {
-      setError(
-        "Đơn hàng cần có sản phẩm và tổng tiền lớn hơn 0; giảm giá không được vượt tiền hàng.",
-      );
-      return;
-    }
-    if (method === "cash" && Number(cash) < total) {
-      setError("Số tiền khách đưa chưa đủ.");
-      return;
-    }
-    if (
-      draft.lines.some((line) => {
-        const product = products.find((item) => item.id === line.productId);
-        return !product || line.quantity > product.stock - product.reserved;
-      })
-    ) {
-      setError("Tồn kho vừa thay đổi. Vui lòng kiểm tra lại số lượng.");
-      return;
-    }
-    const next =
-      Math.max(
-        120,
-        ...orders.map((item) => Number(item.code.replace(/\D/g, "")) || 0),
-      ) + 1;
-    const order: Order = {
-      id: `demo-${next}`,
-      code: `ĐH-${String(next).padStart(4, "0")}`,
-      date: `${DEMO_TODAY}T15:00:00`,
-      customer: draft.customer.trim() || "Khách vãng lai",
-      storeId,
-      lines: draft.lines.map((line) => ({ ...line })),
-      discount: draft.discount,
-      total,
-      method,
-      status: "completed",
-      note: draft.note,
-    };
-    setOrders((items) => [order, ...items]);
-    setProducts((items) =>
-      items.map((product) => ({
-        ...product,
-        stock:
-          product.stock -
-          (draft.lines.find((line) => line.productId === product.id)
-            ?.quantity ?? 0),
-      })),
-    );
-    updateDraft({ lines: [], discount: 0, note: "", customer: "" });
-    setCheckout(false);
-    setSuccess(order);
+    void load(id);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [id, revision]);
+
+  useEffect(() => {
+    if (!id) return;
+    let stopped = false;
+    pos.customer(id).then(async ({ customerId }) => {
+      const name = customerId ? (await customerApi.get(customerId)).fullName : "Khách vãng lai";
+      if (!stopped) setCustomer(name);
+    }).catch(() => { if (!stopped) setCustomer("Chưa tải được khách hàng"); });
+    return () => { stopped = true; };
+  }, [id, revision]);
+
+  async function run(action: () => Promise<unknown>) {
+    if (lock.current) return;
+    generation.current++;
+    lock.current = true;
+    setBusy(true);
     setError("");
+    setPicker(undefined);
+    setEditing(undefined);
+    try {
+      await action();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPayment(undefined);
+      refresh();
+    }
   }
-  const matching = products.filter((item) =>
-    normalizeText(`${item.name} ${item.sku}`).includes(normalizeText(search)),
-  );
-  return (
-    <>
-      <PageHeading
-        title="Bán lẻ"
-        description="Tạo đơn hàng mới, thêm sản phẩm và thanh toán nhanh chóng."
-      />
-      <div className="order-tabs">
-        {drafts.map((item) => (
-          <button
-            key={item.id}
-            className={`order-tab ${active === item.id ? "active" : ""}`}
-            onClick={() => setActive(item.id)}
-          >
-            Đơn hàng {item.id}
-          </button>
-        ))}
-        <button
-          className="order-tab row"
-          onClick={() => {
-            setDrafts((items) => [
-              ...items,
-              { id: counter, lines: [], discount: 0, note: "", customer: "" },
-            ]);
-            setActive(counter);
-            setCounter(counter + 1);
-          }}
-        >
-          <Icon name="plus" size={16} />
-          Đơn hàng mới
-        </button>
-      </div>
-      <div className="sales-layout">
-        <div className="stack">
-          <div className="row">
-            <SearchInput
-              placeholder="Nhập tên hoặc mã sản phẩm..."
-              value={search}
-              onChange={(value) => {
-                setSearch(value);
-                setPicker(true);
-              }}
-            />
-            <Button variant="secondary" onClick={() => setPicker(true)}>
-              <Icon name="plus" size={16} />
-              Thêm sản phẩm
-            </Button>
-          </div>
-          <section className="panel">
-            <div className="panel-heading">
-              <h2>Sản phẩm trong đơn</h2>
-            </div>
-            {draft.lines.length ? (
-              draft.lines.map((line) => (
-                <div className="order-item" key={line.productId}>
-                  <div className="product-symbol">
-                    <Icon name="product" size={22} />
-                  </div>
-                  <div className="item-description">
-                    <strong>{line.name}</strong>
-                    <p className="subtle">
-                      {line.sku} · {formatMoney(line.price)}
-                    </p>
-                  </div>
-                  <div className="quantity-control">
-                    <button
-                      aria-label={`Giảm số lượng ${line.name}`}
-                      disabled={line.quantity <= 1}
-                      onClick={() =>
-                        updateQuantity(line.productId, line.quantity - 1)
-                      }
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      aria-label={`Số lượng ${line.name}`}
-                      min="1"
-                      value={line.quantity}
-                      onChange={(e) =>
-                        updateQuantity(line.productId, Number(e.target.value))
-                      }
-                    />
-                    <button
-                      aria-label={`Tăng số lượng ${line.name}`}
-                      onClick={() =>
-                        updateQuantity(line.productId, line.quantity + 1)
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
-                  <strong>{formatMoney(line.price * line.quantity)}</strong>
-                  <button
-                    className="icon-button"
-                    aria-label={`Xóa ${line.name} khỏi đơn`}
-                    onClick={() =>
-                      updateDraft({
-                        lines: draft.lines.filter(
-                          (item) => item.productId !== line.productId,
-                        ),
-                      })
-                    }
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
-                </div>
-              ))
-            ) : (
-              <EmptyState
-                text="Chưa có sản phẩm trong đơn."
-                action={
-                  <Button variant="secondary" onClick={() => setPicker(true)}>
-                    Chọn sản phẩm
-                  </Button>
-                }
-              />
-            )}
-          </section>
+
+  async function create() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      createKey.current ||= newIdempotencyKey();
+      const draft = await pos.create(createKey.current);
+      router.push("/sales?orderId=" + draft.orderId);
+    } catch (err) {
+      setError(errorMessage(err));
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  const draft = order?.status === "DRAFT";
+  const editable = order?.createdBy === user?.userId;
+  const awaiting = order?.status === "AWAITING_PAYMENT";
+  const pending = payment?.status === "PENDING";
+  const stock = order?.status === "PAID_PENDING_STOCK";
+
+  return <>
+    <PageHeading title="Bán lẻ" description={order ? order.orderNumber + " · " + ORDER_STATUS_LABELS[order.status] : "Tạo đơn hoặc tiếp tục một đơn đã lưu."}
+      actions={<Link className="button button-secondary" href="/invoices">Danh sách hóa đơn</Link>} />
+    {error && <div role="alert" className="form-error">{error} {id && <Button variant="secondary" disabled={busy} onClick={() => { setError(""); refresh(); }}>Tải lại đơn</Button>}</div>}
+    {!id && <section className="panel panel-body stack">
+      <Button disabled={busy} onClick={create}>Tạo đơn hàng mới</Button>
+      <Link className="text-link" href="/invoices?status=DRAFT">Mở đơn nháp</Link>
+      <Link className="text-link" href="/invoices?status=AWAITING_PAYMENT">Xem đơn chờ thanh toán</Link>
+    </section>}
+    {id && !order && !error && <p>Đang tải đơn hàng…</p>}
+    {order && id && <div className="sales-layout">
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Sản phẩm trong đơn</h2>
+          {draft && editable && <Button disabled={busy} onClick={() => setPicker("product")}>Thêm sản phẩm</Button>}
         </div>
-        <section className="panel summary-panel">
-          <div className="row between">
-            <h2>Tóm tắt hóa đơn</h2>
-            <Badge tone="gray">{draft.lines.length} sản phẩm</Badge>
+        {!order.items.length && <EmptyState text="Chưa có sản phẩm trong đơn." />}
+        {order.items.map(line => <div className="order-item" key={line.productId}>
+          <div className="item-description">
+            <strong>{line.name}</strong>
+            <p className="subtle">{line.sku} · {line.quantity} {line.unit} × {formatMoney(line.unitPrice)}</p>
+            {line.discountAmount > 0 && <p>Giảm {formatMoney(line.discountAmount)}</p>}
           </div>
-          <Field
-            label="Khách hàng"
-            placeholder="Khách vãng lai"
-            value={draft.customer}
-            onChange={(e) => updateDraft({ customer: e.target.value })}
-          />
-          <label className="field">
-            Ghi chú
-            <textarea
-              placeholder="Thêm ghi chú cho đơn hàng..."
-              value={draft.note}
-              onChange={(e) => updateDraft({ note: e.target.value })}
-            />
-          </label>
-          <div className="summary-lines">
-            <div className="row between">
-              <span className="muted">Tạm tính</span>
-              <strong>{formatMoney(subtotal)}</strong>
-            </div>
-            <div className="row between">
-              <label htmlFor="order-discount" className="muted">
-                Giảm giá
-              </label>
-              <input
-                id="order-discount"
-                style={{ width: 120 }}
-                type="number"
-                min="0"
-                max={subtotal}
-                step="1000"
-                value={draft.discount}
-                onChange={(e) =>
-                  updateDraft({
-                    discount: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-            </div>
-            <div className="row between total-line">
-              <strong>Tổng</strong>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-          </div>
-          {draft.discount > subtotal && (
-            <p className="form-error">Giảm giá vượt tiền hàng.</p>
-          )}
-          <Button
-            className="button-full"
-            disabled={
-              !draft.lines.length || draft.discount > subtotal || total <= 0
-            }
-            onClick={() => {
-              setCash(String(total));
-              setError("");
-              setCheckout(true);
-            }}
-          >
-            <Icon name="payment" />
-            Thanh toán
-          </Button>
-        </section>
-      </div>
-      {picker && (
-        <Modal
-          title="Chọn sản phẩm"
-          onClose={() => {
-            setPicker(false);
-            setSearch("");
-          }}
-          wide
-        >
-          <SearchInput
-            placeholder="Tìm sản phẩm hoặc mã SKU"
-            value={search}
-            onChange={setSearch}
-          />
-          <div className="product-picker-list">
-            {matching.map((product) => (
-              <button
-                key={product.id}
-                disabled={product.stock - product.reserved <= 0}
-                onClick={() => addProduct(product)}
-              >
-                <span>
-                  <strong>{product.name}</strong>
-                  <small className="muted" style={{ display: "block" }}>
-                    {product.sku} · Khả dụng: {product.stock - product.reserved}
-                  </small>
-                </span>
-                <strong>{formatMoney(product.price)}</strong>
-              </button>
-            ))}
-            {!matching.length && <EmptyState />}
-          </div>
-        </Modal>
-      )}
-      {checkout && (
-        <Modal title="Thanh toán đơn hàng" onClose={() => setCheckout(false)}>
-          <form className="stack" onSubmit={finish}>
-            <div className="row between total-line">
-              <span>Tổng thanh toán</span>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-            <div className="row">
-              <label className="row">
-                <input
-                  type="radio"
-                  name="method"
-                  checked={method === "cash"}
-                  onChange={() => setMethod("cash")}
-                />
-                Tiền mặt
-              </label>
-              <label className="row">
-                <input
-                  type="radio"
-                  name="method"
-                  checked={method === "qr"}
-                  onChange={() => setMethod("qr")}
-                />
-                QR
-              </label>
-            </div>
-            {method === "cash" ? (
-              <>
-                <Field
-                  label="Tiền khách đưa"
-                  type="number"
-                  min={total}
-                  step="1000"
-                  value={cash}
-                  onChange={(e) => setCash(e.target.value)}
-                  required
-                />
-                <div className="row between">
-                  <span className="muted">Tiền thừa</span>
-                  <strong>
-                    {formatMoney(Math.max(0, Number(cash) - total))}
-                  </strong>
-                </div>
-              </>
-            ) : (
-              <p className="form-note">
-                Đang xem thử phương thức QR. Mã QR và xác nhận thanh toán thật
-                sẽ được Payment Service cung cấp.
-              </p>
-            )}
-            <p className="form-note">
-              Thao tác này chỉ tạo hóa đơn mẫu và cập nhật tồn kho trong bộ nhớ
-              trình duyệt.
-            </p>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="form-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setCheckout(false)}
-              >
-                Hủy
-              </Button>
-              <Button>Hoàn tất đơn mẫu</Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {success && (
-        <Modal title="Đã tạo hóa đơn mẫu" onClose={() => setSuccess(null)}>
-          <div className="stack">
-            <p>
-              {success.code} · {formatMoney(success.total)}
-            </p>
-            <Link
-              className="button button-primary"
-              href={`/invoices/${success.id}`}
-              onClick={() => setSuccess(null)}
-            >
-              Xem chi tiết hóa đơn
-            </Link>
-            <Button variant="secondary" onClick={() => setSuccess(null)}>
-              Tiếp tục bán hàng
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
+          <strong>{formatMoney(line.totalAmount)}</strong>
+          {draft && editable && <>
+            <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
+          </>}
+        </div>)}
+      </section>
+      <section className="panel summary-panel">
+        <h2>Tóm tắt hóa đơn</h2>
+        <div className="row between"><span>{customer ?? "Đang tải khách hàng…"}</span>
+          {draft && editable && <Button variant="ghost" disabled={busy} onClick={() => setPicker("customer")}>Chọn khách</Button>}
+        </div>
+        <div className="row between">Tiền hàng <strong>{formatMoney(order.grossAmount)}</strong></div>
+        <div className="row between">Giảm giá <strong>{formatMoney(order.discountAmount)}</strong></div>
+        <div className="row between total-line">Tổng <strong>{formatMoney(order.totalAmount)}</strong></div>
+        {draft && editable && <Button disabled={busy || !order.items.length} onClick={() => run(() => pos.confirm(id))}>Xác nhận và giữ hàng</Button>}
+        {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
+        {editable && payment && (awaiting || stock) && <>
+          {pending && <div className="stack">
+            <strong>QR mô phỏng · Không chuyển tiền thật</strong>
+            {payment.qrPayload && <QRCodeSVG value={payment.qrPayload} size={208} marginSize={4} />}
+            <p>Chờ xác nhận từ Payment {payment.expiresAt && "đến " + new Date(payment.expiresAt).toLocaleTimeString("vi-VN")}</p>
+            {mockEnabled && awaiting && payment.paymentId && <Button disabled={busy}
+              onClick={() => run(() => pos.simulate(payment.paymentId!))}>Mô phỏng ngân hàng xác nhận</Button>}
+            {awaiting && <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await pos.cancelQr(id); qrKey.current = ""; })}>Hủy QR</Button>}
+          </div>}
+          {awaiting && !pending && payment.status !== "SUCCEEDED" && <>
+            {["EXPIRED","FAILED"].includes(payment.status) && <p>QR trước đã hết hạn hoặc không thành công.</p>}
+            <CashForm order={order} busy={busy} run={run} />
+            {!sessionStorage.getItem("cash:" + order.createdBy + ":" + id) &&
+            <Button variant="secondary" disabled={busy || order.totalAmount <= 0} onClick={() => run(async () => {
+              qrKey.current ||= newIdempotencyKey();
+              await pos.qr(id, qrKey.current);
+              qrKey.current = "";
+            })}>Tạo mã QR mô phỏng</Button>}
+          </>}
+          {!pending && payment.status !== "SUCCEEDED" && <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.recover(id))}>Kiểm tra và hoàn tất đơn tiền mặt</Button>}
+        </>}
+        {editable && (draft || awaiting) && !pending && hasPermission("sales.order.cancel") &&
+          <Button variant="danger" disabled={busy || (awaiting && !payment)} onClick={() => {
+            const reason = window.prompt("Lý do hủy đơn")?.trim();
+            if (reason) void run(() => pos.cancel(id, reason));
+          }}>Hủy đơn</Button>}
+        {order.status === "COMPLETED" && <strong role="status">Thanh toán thành công</strong>}
+        <Link className="text-link" href={"/invoices/" + id}>{order.status === "COMPLETED" ? "Xem và in biên nhận" : "Chi tiết đơn"}</Link>
+        <Link className="text-link" href="/sales">Đơn hàng mới</Link>
+      </section>
+      {picker && <Picker mode={picker} close={() => setPicker(undefined)}
+        choose={value => run(() => {
+          if (picker === "customer") return pos.link(id, value);
+          const line = order.items.find(item => item.productId === value);
+          return line ? pos.quantity(id, value!, line.quantity + 1) : pos.add(id, value!);
+        })} />}
+      {editing && <Modal title={editing.name} onClose={() => setEditing(undefined)}>
+        <form className="stack" onSubmit={event => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const quantity = Number(data.get("quantity"));
+          const discount = Number(data.get("discount"));
+          void run(async () => {
+            if (quantity !== editing.quantity) await pos.quantity(id, editing.productId, quantity);
+            if (data.has("discount") && discount !== editing.discountAmount) await pos.discount(id, editing.productId, discount);
+          });
+        }}>
+          <Field label="Số lượng" name="quantity" type="number" min="0.001" step="any" required defaultValue={editing.quantity} />
+          {hasPermission("sales.discount.manage") && <Field label="Giảm cho cả dòng (đ)" name="discount" type="number" min="0" required defaultValue={editing.discountAmount} />}
+          <Button>Lưu thay đổi</Button>
+        </form>
+      </Modal>}
+    </div>}
+  </>;
+}
+
+function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {
+  const storage = "cash:" + order.createdBy + ":" + order.orderId;
+  const [saved] = useState(() => sessionStorage.getItem(storage));
+  const [cash, setCash] = useState(saved?.split(":")[0] ?? String(order.totalAmount));
+  return <form className="stack" onSubmit={event => {
+    event.preventDefault();
+    void run(async () => {
+      const key = saved?.split(":")[1] ?? newIdempotencyKey();
+      sessionStorage.setItem(storage, cash + ":" + key);
+      try {
+        await pos.cash(order.orderId, Number(cash), key);
+        sessionStorage.removeItem(storage);
+      } catch (err) {
+        if (err instanceof ApiRequestError && (err.error.status === 400 || err.error.errorCode === "PAYMENT_PENDING" ||
+          (err.error.status === 409 && err.message === "Cash payment was refused"))) sessionStorage.removeItem(storage);
+        throw err;
+      }
+    });
+  }}>
+    <Field label="Tiền khách đưa (đ)" type="number" required min={order.totalAmount} step="0.01" value={cash} readOnly={!!saved || order.totalAmount === 0} onChange={event => setCash(event.target.value)} />
+    <p>Tiền thừa {formatMoney(Math.max(0, Number(cash) - order.totalAmount))}</p>
+    {saved && <p role="alert">Chưa rõ kết quả thu tiền. Kiểm tra đơn trước khi thử lại cùng giao dịch.</p>}
+    <Button disabled={busy}>{saved ? "Thử lại cùng giao dịch" : "Thu tiền mặt"}</Button>
+  </form>;
+}
+
+function Picker({ mode, choose, close }: { mode: "product" | "customer"; choose: (value: string | null) => void; close: () => void }) {
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState<(ProductMatch | Customer)[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let stopped = false;
+    const timer = setTimeout(async () => {
+      try {
+        const result = mode === "product" ? await pos.products(query.trim()) :
+          (await customerApi.search({ q: query.trim() || undefined, status: "ACTIVE", size: 30 })).items;
+        if (!stopped) setItems(result);
+      } catch (err) {
+        if (!stopped) setError(errorMessage(err));
+      }
+    }, 250);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [query, mode]);
+  return <Modal title={mode === "product" ? "Chọn sản phẩm" : "Chọn khách hàng"} onClose={close}>
+    <SearchInput placeholder={mode === "product" ? "Tên hoặc mã SKU" : "Tên hoặc số điện thoại"} value={query}
+      onChange={value => { setItems(undefined); setError(""); setQuery(value); }} />
+    {error && <p role="alert" className="form-error">{error}</p>}
+    {!items && !error && <p>Đang tìm…</p>}
+    <div className="product-picker-list">
+      {mode === "customer" && <button onClick={() => choose(null)}>Khách vãng lai</button>}
+      {items?.map(item => "productId" in item ?
+        <button key={item.productId} onClick={() => choose(item.productId)}>
+          <strong>{item.productName}</strong><span>{item.sku} · {formatMoney(item.sellingPrice)}/{item.unitCode}</span>
+        </button> :
+        <button key={item.customerId} onClick={() => choose(item.customerId)}>{item.fullName} · {item.phone}</button>)}
+    </div>
+    {items?.length === 0 && <EmptyState text="Không tìm thấy kết quả." />}
+  </Modal>;
 }

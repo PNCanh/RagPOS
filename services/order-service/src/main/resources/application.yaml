@@ -9,6 +9,28 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+ragpos:
+  security:
+    # ragpos-common filter guards only the new paths; existing /api/orders/** keep AuthProfileClient (/api/auth/me).
+    enabled: true
+    jwt-secret: ${JWT_SECRET}
+    jwt-issuer: ${JWT_ISSUER:ragpos-auth}
+    internal-secret: ${INTERNAL_AUTH_SECRET:}
+    auth-base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
+    include-paths: /api/orders/*/customer,/api/orders/*/payments/qr,/api/orders/*/payments/qr/**,/api/orders/*/payment-status,/api/returns,/api/returns/**,/internal/orders/**,/internal/returns/**
+    public-paths: /actuator/**,/error,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html
+  outbox:
+    # Relay of outbox_events (OrderCompleted) to Report. Off unless ORDER_OUTBOX_ENABLED=true and REPORT_EVENTS_URL is set.
+    enabled: ${ORDER_OUTBOX_ENABLED:false}
+    target-url: ${REPORT_EVENTS_URL:}
+    source-service: order-service
+order:
+  clients:
+    # Blank URL = client bean not created (old behaviour: Inventory/ProductCatalog/Customers unavailable).
+    inventory-url: ${INVENTORY_SERVICE_URL:}
+    product-url: ${PRODUCT_SERVICE_URL:}
+    product-credential: ${ORDER_PRODUCT_CREDENTIAL:}
+    customer-url: ${CUSTOMER_SERVICE_URL:}
 server:
   port: ${SERVER_PORT:8083}
 management:

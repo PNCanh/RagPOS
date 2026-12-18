@@ -131,7 +131,7 @@ class ReservationControllersTest {
 		when(reservationStore.findByOrderId(tenantId, orderId)).thenReturn(Optional.of(
 				new OrderReservationLookupView(
 						resId, orderId, ReservationStatus.ACTIVE, PriceVerificationStatus.VERIFIED,
-						false, NOW.plusSeconds(600), null, null, null, null, List.of())));
+						false, NOW.plusSeconds(600), null, null, null, null, List.of(), null, List.of())));
 		when(operationLookup.findInternalOrderOp(any(), any(), any())).thenAnswer(inv -> {
 			String opType = inv.getArgument(1, String.class);
 			String key = inv.getArgument(2, String.class);

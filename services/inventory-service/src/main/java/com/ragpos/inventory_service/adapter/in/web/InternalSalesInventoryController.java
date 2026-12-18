@@ -36,7 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Internal Sales/Payment reservation APIs protected by InternalServiceAuthInterceptor (Plan 06 Tasks 1-5).
  */
 @RestController
-@RequestMapping("/internal/inventory/reservations")
+@RequestMapping(value = "/internal/inventory/reservations", headers = "!X-Internal-Token")
 public class InternalSalesInventoryController {
 
 	private final ReserveOrderStock reserveOrderStock;

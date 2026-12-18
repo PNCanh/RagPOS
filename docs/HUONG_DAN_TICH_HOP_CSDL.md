@@ -55,7 +55,7 @@ Tại thư mục gốc `RagPOS`, chạy:
 .\scripts\start-local.ps1
 ```
 
-Script tạo `.env.local-db` khi chưa có. Mật khẩu PostgreSQL quản trị, mật khẩu riêng của các service, Neo4j và JWT được tạo trên máy bạn. Không cần tài khoản Neon/Aura để kiểm tra bộ local. `.env` cloud cũ không bị dùng thay cho file local.
+Script tạo `.env.local-db` khi chưa có. Mật khẩu PostgreSQL quản trị, mật khẩu riêng của các service, bí mật JWT và bí mật nội bộ được tạo trên máy bạn. Không cần tài khoản Neon để kiểm tra bộ local. `.env` cloud cũ không bị dùng thay cho file local.
 
 Lần đầu cần tải image và thư viện nên có thể lâu hơn các lần sau. Khi hoàn tất, mở <http://localhost:3000>. `APP_ENV=test` hiển thị dashboard trạng thái sáu backend; các backend SQL dùng database riêng.
 
@@ -136,7 +136,7 @@ docker compose --env-file .env.local-db -f compose.local.yaml logs --tail=150 po
 
 Các bước tạo SQL chỉ được PostgreSQL entrypoint tự chạy khi volume trống. Bootstrap có dấu phiên bản để chạy lại phần chưa hoàn thành; schema không rỗng nhưng không đúng baseline sẽ bị từ chối. Giữ dữ liệu, đọc lỗi và lập migration phù hợp; không xóa volume để bỏ qua lỗi không tương thích.
 
-Thay mật khẩu trong `.env.local-db` không tự đổi mật khẩu đã lưu trong PostgreSQL/Neo4j của volume cũ. Khi cần đổi mật khẩu, thực hiện đổi trong hệ quản trị tương ứng rồi cập nhật file cấu hình cùng lúc.
+Thay mật khẩu trong `.env.local-db` không tự đổi mật khẩu đã lưu trong PostgreSQL của volume cũ. Khi cần đổi mật khẩu, thực hiện đổi trong hệ quản trị tương ứng rồi cập nhật file cấu hình cùng lúc.
 
 ### Sửa file tạo bảng nhưng database không đổi
 
@@ -172,4 +172,4 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 
 Lệnh này giữ dữ liệu. Mở lại bằng `up -d --wait` với đúng hai cờ file môi trường và Compose. Không dùng `down -v` trừ khi chủ động xóa dữ liệu và đã có bản sao cần thiết.
 
-Sau khi chạy và kiểm tra xong, làm theo [HUONG_DAN_PUSH_GITHUB.md](HUONG_DAN_PUSH_GITHUB.md) để commit và push vào repository cũ. Mã được lưu trong thư mục clone và GitHub; dữ liệu PostgreSQL/Neo4j nằm trong Docker volume hoặc dịch vụ cloud tương ứng.
+Sau khi chạy và kiểm tra xong, làm theo [HUONG_DAN_PUSH_GITHUB.md](HUONG_DAN_PUSH_GITHUB.md) để commit và push vào repository cũ. Mã được lưu trong thư mục clone và GitHub; dữ liệu PostgreSQL nằm trong Docker volume hoặc dịch vụ cloud tương ứng.

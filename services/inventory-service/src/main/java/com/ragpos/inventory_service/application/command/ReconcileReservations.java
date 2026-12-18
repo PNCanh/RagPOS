@@ -118,7 +118,7 @@ public class ReconcileReservations {
 					}
 				}
 				case UNKNOWN, INDETERMINATE -> {
-					boolean overdueOver5Min = decisionNow.isAfter(due.expiresAt().plus(OVERDUE_ALERT_THRESHOLD));
+					boolean overdueOver5Min = !decisionNow.isBefore(due.expiresAt().plus(OVERDUE_ALERT_THRESHOLD));
 					Instant nextAttempt = overdueOver5Min
 							? decisionNow.plus(OVERDUE_RECHECK_BACKOFF)
 							: decisionNow.plus(SHORT_RECHECK_BACKOFF);

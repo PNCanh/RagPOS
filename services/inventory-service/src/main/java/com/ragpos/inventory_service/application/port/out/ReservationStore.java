@@ -314,7 +314,7 @@ public interface ReservationStore {
 			String callerService,
 			UUID paymentId,
 			Instant paidAt,
-			List<IssueLineInput> items,
+			List<IssueLineInput> items, UUID actorUserId,
 			Instant now) {
 	}
 
@@ -402,6 +402,8 @@ public interface ReservationStore {
 			String callerService) {
 	}
 
+	record SaleTransaction(UUID stockOperationId, UUID orderItemId, UUID productId, UUID saleTransactionId) {}
+
 	record OrderReservationLookupView(
 			UUID reservationId,
 			UUID orderId,
@@ -413,7 +415,9 @@ public interface ReservationStore {
 			Instant releasedAt,
 			ReleaseReasonCode releaseReasonCode,
 			String releaseReason,
-			List<ReservationItemView> items) {
+			List<ReservationItemView> items,
+			UUID stockOperationId,
+			List<SaleTransaction> lineTransactions) {
 	}
 
 	record ActiveReservationLine(
@@ -502,5 +506,42 @@ public interface ReservationStore {
 			int size,
 			long totalElements,
 			int totalPages) {
+	}
+	record ReservationLine(UUID orderItemId, UUID productId, BigDecimal quantity, String unitCode, Integer quantityScale, BigDecimal expectedUnitPrice, Long expectedProductVersion) {
+	}
+
+	record GuaranteeCommand(
+			UUID tenantId,
+			UUID actorUserId,
+			String sourceService,
+			UUID reservationId,
+			UUID orderId,
+			UUID operationId) {
+	}
+
+	record ReservationView(
+			UUID reservationId,
+			UUID orderId,
+			String status,
+			Instant expiresAt,
+			boolean guaranteed,
+			boolean requiresReconciliation,
+			Instant createdAt,
+			Instant committedAt,
+			Instant releasedAt,
+			String releaseReason,
+			List<ReservationLine> lines) {
+	}
+
+	record CommitLine(UUID orderItemId, UUID productId, UUID transactionId) {
+	}
+
+	record CommitResult(UUID reservationId, UUID orderId, UUID stockOperationId, List<CommitLine> lines) {
+	}
+
+
+	interface OrderAccess {
+		Optional<ReservationView> find(UUID tenantId, UUID reservationId);
+		ReservationView guarantee(GuaranteeCommand command);
 	}
 }

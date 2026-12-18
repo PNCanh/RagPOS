@@ -83,7 +83,7 @@ public class IssueOrderStock {
 				cmd.callerService(),
 				cmd.paymentId(),
 				cmd.paidAt(),
-				cmd.items(),
+				cmd.items(), cmd.actorUserId(),
 				clock.instant()));
 
 		if (outcome instanceof IssueOutcome.Committed committed) {
@@ -104,6 +104,10 @@ public class IssueOrderStock {
 			String callerService,
 			UUID paymentId,
 			Instant paidAt,
-			List<IssueLineInput> items) {
+			List<IssueLineInput> items, UUID actorUserId) {
+		public IssueOrderCommand(UUID tenantId, UUID reservationId, UUID orderId, UUID operationId,
+				String caller, UUID paymentId, Instant paidAt, List<IssueLineInput> items) {
+			this(tenantId, reservationId, orderId, operationId, caller, paymentId, paidAt, items, null);
+		}
 	}
 }

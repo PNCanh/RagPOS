@@ -3,7 +3,7 @@
 name: ragpos_local
 services:
   postgres:
-    image: postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
@@ -82,6 +82,8 @@ services:
       ORDER_SERVICE_URL: http://order-service:8083
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
+      CUSTOMER_SERVICE_URL: http://customer-service:8087
+      PAYMENT_SERVICE_URL: http://payment-service:8088
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
@@ -97,9 +99,12 @@ services:
       context: services/authentication-service
       dockerfile: Dockerfile
     environment:
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
       SERVER_PORT: 8081
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: ragpos_auth_app
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env.local-db}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local-db}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
@@ -117,9 +122,23 @@ services:
 
   inventory-service:
     build:
-      context: services/inventory-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: inventory-service
     environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SECURITY_SESSIONCHECK: remote
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+      PRODUCT_SERVICE_URL: http://product-service:8086
+      ORDER_SERVICE_URL: http://order-service:8083
+      RESERVATION_HOLD_MINUTES: "15"
+      RAGPOS_OUTBOX_ENABLED: "false"
+      INVENTORY_INTERNAL_SERVICE_CREDENTIAL: ${INVENTORY_INTERNAL_SERVICE_CREDENTIAL:?Set INVENTORY_INTERNAL_SERVICE_CREDENTIAL}
+      PRODUCT_INTERNAL_SERVICE_CREDENTIAL: ${PRODUCT_INTERNAL_SERVICE_CREDENTIAL:?Set PRODUCT_INTERNAL_SERVICE_CREDENTIAL}
+      SPRING_APPLICATION_JSON: '{"inventory.internal-auth.credentials":{"product-service":"$${PRODUCT_INTERNAL_SERVICE_CREDENTIAL}"}}'
       SERVER_PORT: 8082
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_db
       SPRING_DATASOURCE_USERNAME: ragpos_inventory_app
@@ -138,19 +157,87 @@ services:
       retries: 36
       start_period: 30s
 
-  order-service:
+  product-service:
     build:
-      context: services/order-service
+      context: services/product-service
       dockerfile: Dockerfile
     environment:
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      PRODUCT_INTERNAL_SERVICE_CREDENTIAL: ${PRODUCT_INTERNAL_SERVICE_CREDENTIAL:?Set PRODUCT_INTERNAL_SERVICE_CREDENTIAL}
+      ORDER_PRODUCT_CREDENTIAL: ${ORDER_PRODUCT_CREDENTIAL:?Set ORDER_PRODUCT_CREDENTIAL}
+      INVENTORY_INTERNAL_SERVICE_CREDENTIAL: ${INVENTORY_INTERNAL_SERVICE_CREDENTIAL:?Set INVENTORY_INTERNAL_SERVICE_CREDENTIAL}
+      SPRING_APPLICATION_JSON: '{"product.internal-auth.credentials":{"order-service":"$${ORDER_PRODUCT_CREDENTIAL}","inventory-service":"$${INVENTORY_INTERNAL_SERVICE_CREDENTIAL}"}}'
+      SERVER_PORT: 8086
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/product_db
+      SPRING_DATASOURCE_USERNAME: ragpos_product_app
+      SPRING_DATASOURCE_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env.local-db}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+    ports:
+      - "127.0.0.1:${PRODUCT_PORT:-8086}:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 30s
+
+  customer-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: customer-service
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SESSION_CHECK: remote
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+      SERVER_PORT: 8087
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/customer_db
+      SPRING_DATASOURCE_USERNAME: ragpos_customer_app
+      SPRING_DATASOURCE_PASSWORD: ${CUSTOMER_DB_PASSWORD:?Set CUSTOMER_DB_PASSWORD in .env.local-db}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+    ports:
+      - "127.0.0.1:${CUSTOMER_PORT:-8087}:8087"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8087/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 30s
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: order-service
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SECURITY_SESSIONCHECK: remote
+      PRODUCT_SERVICE_URL: http://product-service:8086
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      CUSTOMER_SERVICE_URL: http://customer-service:8087
+      REPORT_EVENTS_URL: http://report-service:8085/internal/events
+      ORDER_OUTBOX_ENABLED: "true"
+      ORDER_PRODUCT_CREDENTIAL: ${ORDER_PRODUCT_CREDENTIAL:?Set ORDER_PRODUCT_CREDENTIAL}
+      ORDER_QR_RETRY_ENABLED: "true"
+      ORDER_RETURNS_REFUND_RETRY_ENABLED: "true"
       SERVER_PORT: 8083
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
-      PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:8086}
-      ORDER_PRODUCT_CREDENTIAL: ${ORDER_PRODUCT_CREDENTIAL:-}
-      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL:-http://inventory-service:8082}
       ORDER_INVENTORY_CREDENTIAL: ${ORDER_INVENTORY_CREDENTIAL:-}
-      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-false}
-      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
+      PAYMENT_SERVICE_URL: http://payment-service:8088
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:?Set PAYMENT_INTERNAL_TOKEN}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}
@@ -168,21 +255,35 @@ services:
       start_period: 30s
 
   payment-service:
-    profiles: ["payments"]
     build:
-      context: services/payment-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: payment-service
     environment:
-      SERVER_PORT: 8086
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SECURITY_SESSIONCHECK: remote
+      ORDER_SERVICE_URL: http://order-service:8083
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      AUTH_SERVICE_URL: http://authentication-service:8081
+      REPORT_EVENTS_URL: http://report-service:8085/internal/events
+      RAGPOS_OUTBOX_ENABLED: "true"
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET}
+      PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
+      PAYMENT_QR_EXPIRY_MINUTES: "10"
+      SERVER_PORT: 8088
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db
       SPRING_DATASOURCE_USERNAME: ragpos_payment_app
       SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env.local-db}
-      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:-}
+      PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:?Set PAYMENT_INTERNAL_TOKEN}
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8088/actuator/health/readiness || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 36
@@ -190,17 +291,26 @@ services:
 
   rag-service:
     build:
-      context: services/rag-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: rag-service
     environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SESSION_CHECK: remote
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       SERVER_PORT: 8084
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/knowledge_db
       SPRING_DATASOURCE_USERNAME: ragpos_knowledge_app
       SPRING_DATASOURCE_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:?Set KNOWLEDGE_DB_PASSWORD in .env.local-db}
-      SPRING_NEO4J_URI: bolt://neo4j:7687
-      SPRING_NEO4J_AUTHENTICATION_USERNAME: neo4j
-      SPRING_NEO4J_AUTHENTICATION_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env.local-db}
-      SPRING_NEO4J_DATABASE: neo4j
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com}
+      LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-gpt-4o-mini}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_EMBEDDINGS_PATH: ${LLM_EMBEDDINGS_PATH:-/v1/embeddings}
+      LLM_CHAT_PATH: ${LLM_CHAT_PATH:-/v1/chat/completions}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     ports:
       - "127.0.0.1:${RAG_PORT:-8084}:8084"
@@ -218,9 +328,18 @@ services:
 
   report-service:
     build:
-      context: services/report-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_NAME: report-service
     environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
+      INTERNAL_AUTH_SECRET: ${INTERNAL_AUTH_SECRET:?Set INTERNAL_AUTH_SECRET}
+      RAGPOS_SESSION_CHECK: remote
+      AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
+      ORDER_SERVICE_URL: http://order-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8088
       SERVER_PORT: 8085
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reporting_db
       SPRING_DATASOURCE_USERNAME: ragpos_report_app
@@ -244,7 +363,7 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      APP_ENV: ${APP_ENV:-test}
+      APP_ENV: ${APP_ENV:-local}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
       API_BASE_URL: http://api-gateway:8080
       API_GATEWAY_URL: http://api-gateway:8080
@@ -254,6 +373,10 @@ services:
       ORDER_SERVICE_URL: http://order-service:8083
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
+      CUSTOMER_SERVICE_URL: http://customer-service:8087
+      AUTH_SERVICE_URL: http://authentication-service:8081
+      PAYMENT_SERVICE_URL: http://payment-service:8088
+      PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

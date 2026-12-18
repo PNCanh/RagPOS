@@ -106,7 +106,7 @@ SELECT 'auth_db: 11 tables and Word column definitions OK' AS result;
 \connect product_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 2 THEN RAISE EXCEPTION 'product_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 7 THEN RAISE EXCEPTION 'product_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='categories') <> 6 THEN RAISE EXCEPTION 'product_db.categories: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='categories' AND column_name='category_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.categories.category_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='categories' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.categories.tenant_id: type/nullability mismatch'; END IF;
@@ -114,7 +114,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='categories' AND column_name='status' AND data_type='character varying' AND character_maximum_length=15 AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.categories.status: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='categories' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.categories.created_at: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='categories' AND column_name='updated_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.categories.updated_at: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='products') <> 14 THEN RAISE EXCEPTION 'product_db.products: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='products') <> 16 THEN RAISE EXCEPTION 'product_db.products: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='products' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.products.product_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='products' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'product_db.products.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='products' AND column_name='category_id' AND data_type='uuid') THEN RAISE EXCEPTION 'product_db.products.category_id: type/nullability mismatch'; END IF;
@@ -132,7 +132,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') THEN RAISE EXCEPTION 'Missing baseline version'; END IF;
 END;
 $verify$;
-SELECT 'product_db: 2 tables and Word column definitions OK' AS result;
+SELECT 'product_db: 7 tables and Word column definitions OK' AS result;
 \connect customer_db
 DO $verify$
 BEGIN
@@ -364,7 +364,7 @@ SELECT 'payment_db: 6 tables and Word column definitions OK' AS result;
 \connect inventory_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 11 THEN RAISE EXCEPTION 'inventory_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 15 THEN RAISE EXCEPTION 'inventory_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances') <> 11 THEN RAISE EXCEPTION 'inventory_db.inventory_balances: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.inventory_balances.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.inventory_balances.product_id: type/nullability mismatch'; END IF;
@@ -411,7 +411,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='reservation_history' AND column_name='source_service' AND data_type='character varying' AND character_maximum_length=50) THEN RAISE EXCEPTION 'inventory_db.reservation_history.source_service: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='reservation_history' AND column_name='reason' AND data_type='text') THEN RAISE EXCEPTION 'inventory_db.reservation_history.reason: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='reservation_history' AND column_name='occurred_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.reservation_history.occurred_at: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts') <> 12 THEN RAISE EXCEPTION 'inventory_db.stock_counts: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts') <> 16 THEN RAISE EXCEPTION 'inventory_db.stock_counts: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='count_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_counts.count_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_counts.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_counts.product_id: type/nullability mismatch'; END IF;
@@ -424,7 +424,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='counted_by' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_counts.counted_by: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='note' AND data_type='text') THEN RAISE EXCEPTION 'inventory_db.stock_counts.note: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_counts' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_counts.created_at: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_adjustment_requests') <> 12 THEN RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_adjustment_requests') <> 14 THEN RAISE EXCEPTION 'inventory_db.stock_adjustment_requests: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_adjustment_requests' AND column_name='adjustment_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_adjustment_requests.adjustment_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_adjustment_requests' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_adjustment_requests.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_adjustment_requests' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_adjustment_requests.product_id: type/nullability mismatch'; END IF;
@@ -461,7 +461,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='damaged_quantity' AND data_type='numeric' AND numeric_precision=18 AND numeric_scale=3 AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.damaged_quantity: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='condition_note' AND data_type='text') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.condition_note: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.created_at: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_transactions') <> 19 THEN RAISE EXCEPTION 'inventory_db.stock_transactions: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_transactions') <> 24 THEN RAISE EXCEPTION 'inventory_db.stock_transactions: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_transactions' AND column_name='transaction_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_transactions.transaction_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_transactions' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_transactions.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='stock_transactions' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.stock_transactions.product_id: type/nullability mismatch'; END IF;
@@ -510,7 +510,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') THEN RAISE EXCEPTION 'Missing baseline version'; END IF;
 END;
 $verify$;
-SELECT 'inventory_db: 11 tables and Word column definitions OK' AS result;
+SELECT 'inventory_db: 15 tables and Word column definitions OK' AS result;
 \connect reporting_db
 DO $verify$
 BEGIN
@@ -658,7 +658,7 @@ SELECT 'reporting_db: 11 tables and Word column definitions OK' AS result;
 \connect knowledge_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 2 THEN RAISE EXCEPTION 'knowledge_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 5 THEN RAISE EXCEPTION 'knowledge_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations') <> 7 THEN RAISE EXCEPTION 'knowledge_db.conversations: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations' AND column_name='conversation_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversations.conversation_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversations.tenant_id: type/nullability mismatch'; END IF;
@@ -677,10 +677,28 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='citations' AND data_type='jsonb') THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.citations: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='answer_status' AND data_type='character varying' AND character_maximum_length=20) THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.answer_status: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.created_at: type/nullability mismatch'; END IF;
+ -- Migration 002_legal_graph (SRS 3.5 / 5.5): legal knowledge graph on pgvector.
+ IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') THEN RAISE EXCEPTION 'knowledge_db: extension vector missing'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname='unaccent') THEN RAISE EXCEPTION 'knowledge_db: extension unaccent missing'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname='vi') THEN RAISE EXCEPTION 'knowledge_db: text search configuration vi missing'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents') <> 15 THEN RAISE EXCEPTION 'knowledge_db.legal_documents: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='doc_number' AND data_type='character varying' AND character_maximum_length=60 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.doc_number: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='effective_status' AND data_type='character varying' AND character_maximum_length=20 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.effective_status: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='source_version' AND data_type='integer' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.source_version: type/nullability mismatch'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes') <> 14 THEN RAISE EXCEPTION 'knowledge_db.legal_nodes: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='document_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.document_id: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='parent_id' AND data_type='uuid' AND is_nullable='YES') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.parent_id: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='level' AND data_type='character varying' AND character_maximum_length=10 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.level: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='tsv' AND data_type='tsvector' AND is_generated='ALWAYS') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.tsv: type/generation mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='embedding' AND udt_name='vector') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.embedding: type mismatch'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_relations') <> 5 THEN RAISE EXCEPTION 'knowledge_db.legal_relations: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_relations' AND column_name='relation_type' AND data_type='character varying' AND character_maximum_length=10 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_relations.relation_type: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='legal_nodes' AND indexdef ILIKE '%USING hnsw%') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes: hnsw index missing'; END IF;
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') THEN RAISE EXCEPTION 'Missing baseline version'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='002_legal_graph') THEN RAISE EXCEPTION 'knowledge_db: migration 002_legal_graph missing'; END IF;
 END;
 $verify$;
-SELECT 'knowledge_db: 2 tables and Word column definitions OK' AS result;
+SELECT 'knowledge_db: 5 tables (2 Word + 3 legal graph) and column definitions OK' AS result;
 \connect postgres
 DO $isolation$
 DECLARE r TEXT; d TEXT; own_db TEXT;
@@ -699,4 +717,10 @@ BEGIN
  END LOOP;
 END;
 $isolation$;
-SELECT 'PASS: 8 databases, 44 business + 7 infrastructure = 51 public tables' AS result;
+\connect auth_db
+\ir verify_auth_003.psql
+\connect product_db
+\ir verify_product_003.psql
+\connect inventory_db
+\ir verify_inventory_004.psql
+SELECT 'PASS: 8 databases, 63 public tables after migrations' AS result;

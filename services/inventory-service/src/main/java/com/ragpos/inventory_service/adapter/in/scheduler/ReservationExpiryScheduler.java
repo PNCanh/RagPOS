@@ -25,7 +25,7 @@ public class ReservationExpiryScheduler {
 		this.clock = clock;
 	}
 
-	@Scheduled(fixedDelayString = "${inventory.reservation.expiry-poll-ms:30000}")
+	@Scheduled(initialDelayString = "${inventory.reservation.expiry-poll-ms:30000}", fixedDelayString = "${inventory.reservation.expiry-poll-ms:30000}")
 	public void pollDueReservations() {
 		int processed = reconcileReservations.processDueReservations(clock.instant());
 		if (processed > 0) {

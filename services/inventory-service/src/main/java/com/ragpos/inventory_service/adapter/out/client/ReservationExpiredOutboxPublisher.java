@@ -34,9 +34,10 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, 
 	@Autowired
 	public ReservationExpiredOutboxPublisher(
 			@Value("${inventory.order.base-url:}") String orderBaseUrl,
-			@Value("${inventory.product.service-credential:}") String serviceCredential,
+			@Value("${inventory.order.service-credential:}") String serviceCredential,
+			@Value("${inventory.order.expiry-callback-enabled:false}") boolean enabled,
 			ObjectMapper objectMapper) {
-		this(orderBaseUrl, serviceCredential, objectMapper, Duration.ofSeconds(2), Duration.ofSeconds(3));
+		this(enabled ? orderBaseUrl : "", serviceCredential, objectMapper, Duration.ofSeconds(2), Duration.ofSeconds(3));
 	}
 
 	public ReservationExpiredOutboxPublisher(
@@ -63,7 +64,7 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, 
 
 	@Override
 	public boolean isConfigured() {
-		return restClient != null;
+		return restClient != null && !serviceCredential.isBlank();
 	}
 
 	@Override
@@ -92,17 +93,21 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, 
 			UUID reservationId,
 			UUID orderId,
 			Instant expiredAt) {
-		if (restClient == null) {
+		if (!isConfigured()) {
 			throw new IllegalStateException("Order service base URL is not configured.");
 		}
 		RestClient.RequestBodySpec req = restClient.post()
 				.uri("/internal/orders/{orderId}/reservation-expired", orderId)
+				.header("X-Tenant-Id", tenantId.toString())
+				.header("Idempotency-Key", eventId.toString())
 				.contentType(MediaType.APPLICATION_JSON);
 		if (!serviceCredential.isBlank()) {
 			req = req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
 		}
 		req.body(Map.of(
 				"eventId", eventId,
+				"eventType", EVENT_TYPE,
+				"schemaVersion", 1,
 				"tenantId", tenantId,
 				"reservationId", reservationId,
 				"orderId", orderId,

@@ -66,6 +66,7 @@ public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconci
 		try {
 			RestClient.RequestBodySpec req = restClient.post()
 					.uri("/internal/orders/{orderId}/verify-and-close-unpaid", orderId)
+					.header("X-Tenant-Id", tenantId.toString())
 					.header("Idempotency-Key", attemptId.toString())
 					.contentType(MediaType.APPLICATION_JSON);
 			req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
