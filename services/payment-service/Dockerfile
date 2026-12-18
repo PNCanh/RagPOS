@@ -31,5 +31,5 @@ RUN --mount=type=cache,id=ragpos-maven,target=/root/.m2,sharing=locked \
 FROM eclipse-temurin:21-jre-alpine AS runner
 WORKDIR /app
 COPY --from=builder /workspace/target/*.jar ./app.jar
-EXPOSE 8086
+EXPOSE 8088
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

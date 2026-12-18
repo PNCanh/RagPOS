@@ -73,7 +73,7 @@ class PaymentHttpClientTests {
             assertThrows(Conflict.class,
                     () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
             reply.set("{\"code\":\"PAYMENT_PENDING\"}");
-            assertThrows(Unavailable.class,
+            assertThrows(Conflict.class,
                     () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
             status.set(404);
             assertThrows(Unavailable.class, () -> client.lookupCash(tenant, order, operation));

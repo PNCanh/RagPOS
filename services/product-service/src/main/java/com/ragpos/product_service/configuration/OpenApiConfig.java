@@ -1,16 +1,17 @@
 package com.ragpos.product_service.configuration;
 
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-
-import java.util.List;
 
 /**
  * Configures OpenAPI 3 metadata and shared authentication schemes for product-service.
@@ -27,9 +28,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RagPOS Product Service API")
                         .version("v1")
-                        .description("""
-                                API quản lý danh mục sản phẩm, SKU, đơn vị tính và khởi tạo tồn kho ban đầu.
-                                Hỗ trợ xác thực qua HttpOnly cookie `ragpos_access_token` hoặc header `Authorization: Bearer <JWT>`."""))
+                        .description("Quản lý sản phẩm và danh mục."))
                 .servers(List.of(new Server().url(serverUrl).description("Default Server")))
                 .components(new Components()
                         .addSecuritySchemes(COOKIE_AUTH_SCHEME, new SecurityScheme()

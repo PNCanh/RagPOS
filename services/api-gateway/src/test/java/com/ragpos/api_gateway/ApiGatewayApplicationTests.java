@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 
 import com.sun.net.httpserver.HttpServer;
@@ -21,15 +22,15 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
 
-	private static HttpServer orderService;
+	private static HttpServer upstream;
 
 	@LocalServerPort
 	int port;
 
 	@DynamicPropertySource
 	static void configureDownstream(DynamicPropertyRegistry registry) throws IOException {
-		orderService = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-		orderService.createContext("/api/orders", exchange -> {
+		upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		upstream.createContext("/", exchange -> {
 			try (exchange) {
 				String response = String.join("|", exchange.getRequestMethod(), exchange.getRequestURI().toString(),
 						String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")),
@@ -39,19 +40,38 @@ class ApiGatewayApplicationTests {
 				exchange.getResponseBody().write(body);
 			}
 		});
-		orderService.start();
-		registry.add("ORDER_SERVICE_URL", () -> "http://127.0.0.1:" + orderService.getAddress().getPort());
+		upstream.start();
+		for (String service : List.of("ORDER", "CUSTOMER", "PRODUCT", "PAYMENT", "REPORT")) {
+			registry.add(service + "_SERVICE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
+		}
 	}
 
 	@AfterAll
 	static void stopDownstream() {
-		if (orderService != null) {
-			orderService.stop(0);
+		if (upstream != null) {
+			upstream.stop(0);
 		}
 	}
 
 	@Test
-	void contextLoads() {
+	void forwardsPublicPathsAndKeepsInternalPathsPrivate() throws Exception {
+		try (HttpClient client = HttpClient.newHttpClient()) {
+			for (String resource : List.of("customers", "products", "categories", "payments", "returns", "reports")) {
+				for (String suffix : List.of("", "/123")) {
+					String path = "/api/" + resource + suffix;
+					var response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+							HttpResponse.BodyHandlers.ofString());
+					assertEquals(200, response.statusCode(), path);
+					assertEquals("GET|" + path + "|null|null", response.body());
+				}
+			}
+			var docs = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api-docs/customer-service")).build(),
+					HttpResponse.BodyHandlers.ofString());
+			assertEquals("GET|/v3/api-docs|null|null", docs.body());
+			var internal = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/events")).build(),
+					HttpResponse.BodyHandlers.ofString());
+			assertEquals(404, internal.statusCode());
+		}
 	}
 
 	@Test

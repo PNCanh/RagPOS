@@ -78,7 +78,7 @@ public class FindOrder {
     public record OrderPage(List<Summary> items, int page, int size, boolean hasNext) {
     }
 
-    public record Item(UUID productId, String sku, String name, String unit, BigDecimal quantity,
+    public record Item(UUID orderItemId, UUID productId, String sku, String name, String unit, BigDecimal quantity,
                        BigDecimal unitPrice, BigDecimal grossAmount, BigDecimal discountAmount,
                        BigDecimal totalAmount) {
     }

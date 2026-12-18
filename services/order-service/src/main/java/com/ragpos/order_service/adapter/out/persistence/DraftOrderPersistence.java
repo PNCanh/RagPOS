@@ -85,14 +85,15 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
 
     private List<FindOrder.Item> findItems(UUID tenantId, UUID orderId) {
         return jdbc.sql("""
-                SELECT product_id, sku_snapshot, product_name_snapshot, unit_snapshot, quantity, unit_price,
+                SELECT order_item_id, product_id, sku_snapshot, product_name_snapshot, unit_snapshot, quantity, unit_price,
                        gross_line_amount, line_discount_amount, line_total_amount FROM order_items
                 WHERE tenant_id = :tenantId AND order_id = :orderId
                 ORDER BY created_at, order_item_id
                 """)
                 .param("tenantId", tenantId)
                 .param("orderId", orderId)
-                .query((row, index) -> new FindOrder.Item(row.getObject("product_id", UUID.class),
+                .query((row, index) -> new FindOrder.Item(row.getObject("order_item_id", UUID.class),
+                        row.getObject("product_id", UUID.class),
                         row.getString("sku_snapshot"), row.getString("product_name_snapshot"),
                         row.getString("unit_snapshot"), row.getBigDecimal("quantity"),
                         row.getBigDecimal("unit_price"), row.getBigDecimal("gross_line_amount"),

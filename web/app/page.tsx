@@ -33,6 +33,18 @@ const serviceEndpoints = [
     name: "Report service",
     url: process.env.REPORT_SERVICE_URL ?? "http://localhost:8085",
   },
+  {
+    name: "Product service",
+    url: process.env.PRODUCT_SERVICE_URL ?? "http://localhost:8086",
+  },
+  {
+    name: "Customer service",
+    url: process.env.CUSTOMER_SERVICE_URL ?? "http://localhost:8087",
+  },
+  {
+    name: "Payment service",
+    url: process.env.PAYMENT_SERVICE_URL ?? "http://localhost:8088",
+  },
 ];
 
 async function getReadinessStatus(

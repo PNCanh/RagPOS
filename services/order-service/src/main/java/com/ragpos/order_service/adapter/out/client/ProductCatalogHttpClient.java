@@ -6,23 +6,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
+
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.ragpos.order_service.application.command.EditDraftOrder.CatalogUnavailable;
 import com.ragpos.order_service.application.command.EditDraftOrder.Product;
 import com.ragpos.order_service.application.command.EditDraftOrder.ProductCatalog;
 import com.ragpos.order_service.application.command.EditDraftOrder.ProductMatch;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClientException;
 
 @Component
 public class ProductCatalogHttpClient implements ProductCatalog {
 
     private final InternalServiceClient service;
 
-    public ProductCatalogHttpClient(@Value("${PRODUCT_SERVICE_URL:}") String url,
-                                    @Value("${ORDER_PRODUCT_CREDENTIAL:}") String credential) {
+    public ProductCatalogHttpClient(@Value("${order.clients.product-url:}") String url,
+                                    @Value("${order.clients.product-credential:}") String credential) {
         service = new InternalServiceClient(url, credential);
     }
 

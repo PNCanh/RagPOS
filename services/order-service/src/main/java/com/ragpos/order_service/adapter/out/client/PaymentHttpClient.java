@@ -10,6 +10,7 @@ import java.util.UUID;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.CashPayment;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Payment;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.PaymentPending;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -85,6 +86,9 @@ public class PaymentHttpClient implements Payment {
             return Optional.of(new CashPayment(receipt.paymentId(), receipt.paidAt()));
         } catch (RestClientResponseException exception) {
             String code = conflictCode(exception);
+            if ("PAYMENT_PENDING".equals(code)) {
+                throw new PaymentPending();
+            }
             if ("CASH_REFUSED".equals(code)) {
                 return Optional.empty();
             }

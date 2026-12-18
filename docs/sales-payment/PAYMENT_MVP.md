@@ -42,7 +42,7 @@ Mục tiêu đầu tiên là thu một đơn 45.000 đ qua Order, ghi nhận đ�
 
 ## Chạy Payment local
 
-Payment dùng `payment_db` đã được bootstrap và role `ragpos_payment_app`. Khi chạy Compose local, đặt một `PAYMENT_INTERNAL_TOKEN` ngẫu nhiên trong cấu hình môi trường riêng và đặt `PAYMENT_SERVICE_URL=http://payment-service:8086` cho Order. Từ thư mục gốc chạy `docker compose --env-file .env.local-db -f compose.local.yaml --profile payments up -d --build payment-service order-service`. Payment chỉ có cổng nội bộ. Readiness tại `/actuator/health/readiness` kiểm tra kết nối DB.
+Payment dùng `payment_db` đã được bootstrap và role `ragpos_payment_app`. Khi chạy Compose local, đặt một `PAYMENT_INTERNAL_TOKEN` ngẫu nhiên trong cấu hình môi trường riêng và đặt `PAYMENT_SERVICE_URL=http://payment-service:8088` cho Order. Từ thư mục gốc chạy `docker compose --env-file .env.local-db -f compose.local.yaml --profile payments up -d --build payment-service order-service`. Payment chỉ có cổng nội bộ. Readiness tại `/actuator/health/readiness` kiểm tra kết nối DB.
 
 Khi chạy kiểm thử, đặt `PAYMENT_TEST_JDBC_URL` cho module Payment và `SALES_TEST_JDBC_URL` cho module Order. Dùng PostgreSQL dành riêng cho kiểm thử. Chạy `./mvnw.cmd -B verify` tại từng module. Bộ Payment sử dụng PostgreSQL thật và giả lập bảo đảm giữ hàng của Inventory. Module chạy thực tế chỉ thu khoản mới khi có adapter Inventory cung cấp cam kết giữ hàng. API đóng đơn chưa thu và phát lại kết quả đã lưu hoạt động độc lập với Inventory.
 

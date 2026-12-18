@@ -127,6 +127,9 @@ class CashPaymentPersistence implements CashPayment.Store {
                     WHERE tenant_id = :tenant AND operation_type = 'COLLECT_CASH'
                       AND status IN ('PROCESSING', 'NEEDS_RECONCILIATION')
                       AND result_data ->> 'order_id' = CAST(:orderId AS text))
+                    OR EXISTS (SELECT 1 FROM payments
+                    WHERE tenant_id = :tenant AND order_id = :orderId AND method = 'QR'
+                      AND status = 'PENDING' AND expires_at > now())
                 """, tenantId, orderId).query(Boolean.class).single();
     }
 

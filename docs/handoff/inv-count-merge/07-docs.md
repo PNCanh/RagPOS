@@ -1,0 +1,24 @@
+# 07 - Tài liệu: viết lại theo code thực tế
+
+Chỉ sửa `docs/*.md` và `README.md` (không đụng index/HEAD, web, scripts). Phần luật (rag-service) của api-contracts, decisions, traceability giữ nguyên vì đã đúng.
+
+## Theo file
+
+| File | Thay đổi | Căn cứ |
+|---|---|---|
+| `docs/api-contracts.md` | Viết lại toàn bộ trừ hai mục luật: bảng xác thực (JWT + verify-session, `/auth/me` cho controller cũ, `X-Internal-Token`, credential map, Bearer cash, `X-Internal-Secret`), bảng endpoint công khai theo service, reserve/release/guarantee/commit (`/internal/inventory/reservations`, giữ 15 phút), gắn khách, tiền mặt/QR/webhook/mock, trả hàng + máy trạng thái + refund + nhận hàng trả (một bước, không có `/confirm`), outbox/ingest/đối soát, kiểm kê theo phiên, báo cáo. Bỏ: `/internal/payments {method}`, `/internal/payments/{id}/refunds`, `/api/inventory/counts` kiểu cũ, `POST /api/orders/{id}/payments {method}`, `/api/discounts`. | `services/*/adapter/in/web/*Controller.java`; handoff swagger-merge 06–16, 18, 19 |
+| `docs/decisions.md` | Viết lại các dòng: giao tiếp/outbox, xác thực nội bộ (4 cơ chế, không `@InternalCaller`), xác thực người dùng, idempotency, QR/webhook, giảm giá (chỉ giảm cố định theo dòng, không policy), hold hết hạn/guarantee, QR thành công muộn, quyền theo vai trò (seed 002 + 003), hủy QR, thất bại QR, `OrderCompleted`, hủy đơn, trả hàng, nhận hàng trả, ingest báo cáo (JdbcTemplate, múi giờ mặc định), e2e, kiểm kê theo phiên, khách hàng (JPA). Thêm dòng "Persistence theo service". Xóa "Gia hạn dịch vụ" (không có endpoint extend) và "Một OWNER mỗi tenant" (`01_auth.sql:62`: không có unique index). "Nợ kỹ thuật" thay bằng F1–F9, F18 của 19-review (kiểm lại: `AuthenticationFilter` vẫn dùng `getRequestURI()`, `FindOrder` chưa có `orderItemId`, compose chưa có `BOOTSTRAP_ADMIN_PASSWORD`). | `01_auth.sql`, `migrations/auth_db/002,003`, `application.yaml`, pom/`grep` JPA/JdbcClient |
+| `docs/traceability.md` | Viết lại: mỗi FR ánh xạ controller, test trong `services/*/src/test`, bước `e2e_flow.py` ([n.m] theo 18-e2e.md). Đánh số: FR-PROD/INV theo `docs/requirements/product-inventory-spec.md`, FR-POS theo bảng ở `BAO_CAO_KIEM_THU.md` (POS04 giảm giá dòng, POS05 gắn khách), FR-REP/KG/FR01–04 theo SRS. Đánh dấu "Service" cho phần e2e chưa phủ (kiểm kê, PIN, luật, FR-REP06, FR-POS04/09). Ghi rõ không có chính sách giảm giá. | tên lớp test trong `git ls-files services` |
+| `docs/database.md` | Bảng đếm lại: baseline 51 (44 nghiệp vụ + 7 hạ tầng) + migration 12 (product 5, inventory 4, knowledge 3) = **63**; theo DB 11/7/1/15/7/6/11/5. Giải thích một lần ở đây. Câu JPA đổi thành mô tả persistence thật theo service. | `checks/verify.psql` (các `unexpected table count`), đếm `CREATE TABLE` ở `sql/*`, `sql/common/*`, `migrations/*` |
+| `README.md` | Đếm bảng (51 + 12 = 63); proxy web (rewrite thẳng tới `*_SERVICE_URL`, không qua Gateway, không có `/api/payments`); mô tả service; `PAYMENT_MOCK_ENABLED`, `INTERNAL_AUTH_SECRET`; bỏ `API_BASE_URL` ở phần dev; mục seed/e2e-smoke thay bằng placeholder `TODO(coordinator)` (giữ thêm đoạn ngắn về `scripts/e2e.sh`); bỏ đoạn tài khoản demo và câu CI job `e2e` chạy `e2e-smoke.mjs` (thuộc mô tả script cũ). | `web/proxy.ts`, `compose.local.yaml` |
+| `docs/HUONG_DAN_DEPLOY_VERCEL.md` | Bỏ khẳng định "web chạy ở chế độ demo, dữ liệu trong bộ nhớ" cho mọi route; thay `NEXT_PUBLIC_API_BASE_URL` bằng các biến `web/proxy.ts` đọc. | `web/proxy.ts`; grep: không có mã web dùng `API_BASE_URL`/`NEXT_PUBLIC_API_BASE_URL` |
+| `docs/environment.md` | Sửa hai dòng `API_BASE_URL` (web không đọc). Chưa động tới phần neo4j. | `web/proxy.ts` |
+
+## Câu hỏi mở / phát hiện cần PM hoặc agent khác
+
+1. **Bug cấu hình web trong container** (ngoài phạm vi docs): `web/proxy.ts` đọc `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `CUSTOMER_SERVICE_URL`, nhưng `compose.local.yaml`/`compose.yaml` chỉ đặt `AUTHENTICATION_SERVICE_URL` và không đặt hai biến kia, nên trong container proxy rơi về `127.0.0.1`. Cần agent web/infra sửa; docs đã ghi đúng hiện trạng.
+2. Compose vẫn chưa truyền `BOOTSTRAP_ADMIN_PASSWORD` (B3/F8) nhưng README hướng dẫn đăng nhập admin bằng biến này; README đã thêm lưu ý, cần sửa compose.
+3. `docs/BAO_CAO_KIEM_THU.md` (lịch sử 13/11 và 14/12) còn Neo4j, "51 bảng", "FR-POS05/POS07 QR/POS11 chưa triển khai": đã lỗi thời, chưa sửa (ngoài danh sách). `docs/SALES_POS_INTEGRATION.md`, `docs/sales-payment/*`, `docs/environment.md` (job `neo4j-init`), `docs/HUONG_DAN_TICH_HOP_CSDL.md` chưa rà.
+4. `docs/database.md` còn đoạn "Giao diện hiện dùng DemoProvider..." chưa xác minh với web hiện tại.
+5. Điều kiện bảng `product.read` chưa cấp cho SALES_STAFF/WAREHOUSE_STAFF (F9) được ghi là chờ PM.
+6. Chưa chạy lại test; chỉ đọc code và handoff. Một số mã lỗi lấy từ handoff 09–16 (không đọc lại từng DTO), nên nên đối chiếu Swagger khi cần.

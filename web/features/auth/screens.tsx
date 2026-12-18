@@ -1,11 +1,26 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Brand, Button, Field, Icon } from "@/components/ui";
-import { useDemo } from "@/features/demo/provider";
-import { DEMO_TODAY, ROLE_LABELS } from "@/features/demo/data";
-import type { Role } from "@/types/ragpos";
+import { useSession } from "@/features/session/provider";
+import { api, errorMessage, fieldErrors } from "@/lib/api";
+import {
+  homeFor,
+  ROLE_LABELS,
+  type AuthSessionResponse,
+  type MessageResponse,
+  type PosStaff,
+  type RegisterResponse,
+  type UserProfile,
+} from "@/types/auth";
 
 function AuthFrame({
   title,
@@ -38,16 +53,19 @@ function AuthFrame({
     </main>
   );
 }
+
 function PasswordField({
   label = "Mật khẩu",
   name = "password",
   autoComplete = "current-password",
   minLength,
+  error,
 }: {
   label?: string;
   name?: string;
   autoComplete?: string;
   minLength?: number;
+  error?: string;
 }) {
   const [visible, setVisible] = useState(false);
   const id = useId();
@@ -63,49 +81,76 @@ function PasswordField({
           required
           minLength={minLength}
           autoComplete={autoComplete}
+          aria-invalid={Boolean(error)}
         />
         <button
           type="button"
           className="icon-button"
-          aria-label={
-            visible
-              ? `Ẩn ${label.toLowerCase()}`
-              : `Hiện ${label.toLowerCase()}`
-          }
+          aria-label={visible ? `Ẩn ${label.toLowerCase()}` : `Hiện ${label.toLowerCase()}`}
           aria-pressed={visible}
           onClick={() => setVisible(!visible)}
         >
           <Icon name="eye" />
         </button>
       </div>
+      {error && <span className="field-error">{error}</span>}
     </div>
   );
 }
+
+/** Where to send a user right after a session is established. */
+function nextRouteFor(user: UserProfile): string {
+  if (user.mustChangePassword) return "/account/change-password";
+  if (user.mustSetupPin) return "/setup-pin";
+  const next = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
+  if (next && next.startsWith("/") && !next.startsWith("//")) return next;
+  return homeFor(user.role);
+}
+
 export function LoginScreen() {
   const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const { setUser } = useSession();
+  const router = useRouter();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const login = String(data.get("login") ?? "").trim();
-    if (!/^\S+@\S+\.\S+$/.test(login) && !/^\+?[\d\s]{9,15}$/.test(login)) {
+    const identifier = String(data.get("login") ?? "").trim();
+    if (!/^\S+@\S+\.\S+$/.test(identifier) && !/^\+?[\d\s]{9,15}$/.test(identifier)) {
       setError("Vui lòng nhập email hoặc số điện thoại hợp lệ.");
       return;
     }
-    setError(
-      "Biểu mẫu đã hợp lệ. Xác thực tài khoản sẽ hoạt động khi kết nối backend; bạn có thể chọn Xem thử giao diện bên dưới.",
-    );
+    setBusy(true);
+    setError("");
+    setFields({});
+    try {
+      const tenantCode = String(data.get("tenant") ?? "").trim();
+      const result = await api.post<AuthSessionResponse>("/api/auth/login", {
+        tenantCode: tenantCode || null,
+        identifier,
+        password: String(data.get("password") ?? ""),
+      });
+      setUser(result.user);
+      router.replace(nextRouteFor(result.user));
+    } catch (err) {
+      setError(errorMessage(err));
+      setFields(fieldErrors(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
-    <AuthFrame
-      title="Đăng nhập vào RagPOS"
-      description="Quản lý kinh doanh trong một không gian."
-    >
+    <AuthFrame title="Đăng nhập vào RagPOS" description="Quản lý kinh doanh trong một không gian.">
       <form className="auth-form" onSubmit={submit}>
         <Field
-          label="Mã Hộ Kinh Doanh (nếu có)"
+          label="Mã số thuế hộ kinh doanh (nếu có)"
           name="tenant"
-          placeholder="Nhập mã hộ kinh doanh"
+          placeholder="Bỏ trống nếu đăng nhập bằng email/SĐT duy nhất"
           autoComplete="organization"
+          error={fields.tenantCode}
         />
         <Field
           label="Email hoặc số điện thoại"
@@ -113,19 +158,22 @@ export function LoginScreen() {
           placeholder="Nhập địa chỉ email hoặc số điện thoại"
           autoComplete="username"
           required
+          error={fields.identifier}
         />
-        <PasswordField />
+        <PasswordField error={fields.password} />
         <div className="auth-helper">
           <Link className="text-link" href="/forgot-password">
             Quên mật khẩu?
           </Link>
         </div>
         {error && (
-          <p role="alert" className="form-note">
+          <p role="alert" className="form-error">
             {error}
           </p>
         )}
-        <Button className="button-full">Đăng nhập</Button>
+        <Button className="button-full" disabled={busy}>
+          {busy ? "Đang đăng nhập…" : "Đăng nhập"}
+        </Button>
       </form>
       <div className="row security-note">
         <Icon name="lock" size={16} />
@@ -135,54 +183,71 @@ export function LoginScreen() {
         <Link className="text-link" href="/register">
           Chưa có tài khoản? Đăng ký mở gian hàng
         </Link>
-        <Link className="text-link muted" href="/demo">
-          Xem thử giao diện với dữ liệu mẫu →
+        <Link className="text-link muted" href="/pin">
+          Đăng nhập nhanh bằng mã PIN tại quầy →
         </Link>
       </div>
     </AuthFrame>
   );
 }
+
 export function RegisterScreen() {
-  const { setTenants } = useDemo();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<RegisterResponse | null>(null);
   const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const phone = String(data.get("phone"));
-    const tax = String(data.get("tax"));
+    const taxCode = String(data.get("tax"));
     if (!/^\+?[\d\s]{9,15}$/.test(phone)) {
       setError("Số điện thoại chưa hợp lệ.");
       return;
     }
-    if (!/^\d{10}(?:-?\d{3})?$/.test(tax)) {
+    if (!/^\d{10}(?:-?\d{3})?$/.test(taxCode)) {
       setError("Mã số thuế cần có 10 hoặc 13 chữ số.");
       return;
     }
-    setTenants((items) => [
-      ...items,
-      {
-        id: `HKD-${items.length + 1}`,
-        name: String(data.get("storeName")).trim(),
-        owner: String(data.get("owner")).trim(),
-        joined: DEMO_TODAY,
-        status: "pending",
-      },
-    ]);
-    setDone(true);
+    if (data.get("password") !== data.get("confirmPassword")) {
+      setError("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+    setBusy(true);
     setError("");
+    setFields({});
+    try {
+      const result = await api.post<RegisterResponse>("/api/auth/register", {
+        businessName: String(data.get("storeName")).trim(),
+        fullName: String(data.get("owner")).trim(),
+        phone,
+        email: String(data.get("email")).trim(),
+        taxCode,
+        address: String(data.get("address")).trim(),
+        password: String(data.get("password")),
+        confirmPassword: String(data.get("confirmPassword")),
+      });
+      setDone(result);
+    } catch (err) {
+      setError(errorMessage(err));
+      setFields(fieldErrors(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
     <AuthFrame
       title="RagPOS - Mở gian hàng"
-      description="Đăng ký tài khoản để quản lý hộ kinh doanh."
+      description="Đăng ký tài khoản Chủ hộ và khởi tạo hộ kinh doanh."
       wide
     >
       {done ? (
         <div className="stack">
           <p role="status" className="form-success">
-            Đã tạo yêu cầu đăng ký mẫu ở trạng thái chờ Admin phê duyệt. Tài
-            khoản thật sẽ được tạo khi tích hợp backend.
+            {done.message} Hộ kinh doanh <strong>{done.businessName}</strong> (MST {done.taxCode}) đang ở
+            trạng thái {done.status === "PENDING" ? "chờ Admin hệ thống phê duyệt" : done.status}.
           </p>
           <Link className="button button-primary" href="/login">
             Quay lại đăng nhập
@@ -191,10 +256,11 @@ export function RegisterScreen() {
       ) : (
         <form className="auth-form" onSubmit={submit}>
           <Field
-            label="Tên gian hàng / Thương hiệu"
+            label="Tên hộ kinh doanh / Thương hiệu"
             name="storeName"
-            placeholder="Nhập tên gian hàng / thương hiệu"
+            placeholder="Nhập tên hộ kinh doanh"
             required
+            error={fields.businessName}
           />
           <Field
             label="Họ và tên Chủ hộ"
@@ -202,6 +268,7 @@ export function RegisterScreen() {
             placeholder="Nhập họ và tên Chủ hộ"
             autoComplete="name"
             required
+            error={fields.fullName}
           />
           <div className="form-grid">
             <Field
@@ -211,6 +278,7 @@ export function RegisterScreen() {
               placeholder="Nhập số điện thoại"
               autoComplete="tel"
               required
+              error={fields.phone}
             />
             <Field
               label="Email"
@@ -219,15 +287,26 @@ export function RegisterScreen() {
               placeholder="Nhập email"
               autoComplete="email"
               required
+              error={fields.email}
             />
           </div>
-          <PasswordField autoComplete="new-password" minLength={8} />
+          <div className="form-grid">
+            <PasswordField autoComplete="new-password" minLength={8} error={fields.password} />
+            <PasswordField
+              label="Xác nhận mật khẩu"
+              name="confirmPassword"
+              autoComplete="new-password"
+              minLength={8}
+              error={fields.confirmPassword}
+            />
+          </div>
           <Field
             label="Mã số thuế"
             name="tax"
             placeholder="Nhập mã số thuế hộ kinh doanh"
             inputMode="numeric"
             required
+            error={fields.taxCode}
           />
           <Field
             label="Địa chỉ hộ kinh doanh"
@@ -235,15 +314,18 @@ export function RegisterScreen() {
             placeholder="Nhập địa chỉ đầy đủ"
             autoComplete="street-address"
             required
+            error={fields.address}
           />
           {error && (
             <p role="alert" className="form-error">
               {error}
             </p>
           )}
-          <Button className="button-full">Đăng ký hệ thống</Button>
+          <Button className="button-full" disabled={busy}>
+            {busy ? "Đang gửi…" : "Đăng ký hệ thống"}
+          </Button>
           <p className="subtle">
-            Đây là biểu mẫu xem thử. Dữ liệu chưa được gửi tới máy chủ.
+            Sau khi đăng ký, hộ kinh doanh chờ Admin hệ thống phê duyệt trước khi hoạt động.
           </p>
         </form>
       )}
@@ -253,30 +335,50 @@ export function RegisterScreen() {
     </AuthFrame>
   );
 }
+
 export function ForgotPasswordScreen() {
   const router = useRouter();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const identifier = String(new FormData(event.currentTarget).get("login") ?? "").trim();
+    setBusy(true);
+    setError("");
+    try {
+      await api.post<MessageResponse>("/api/auth/password/forgot", { identifier });
+      router.push(`/reset-password?identifier=${encodeURIComponent(identifier)}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <AuthFrame
       title="Quên mật khẩu"
-      description="Nhập email hoặc số điện thoại đã đăng ký để khôi phục tài khoản."
+      description="Nhập email hoặc số điện thoại đã đăng ký của Chủ hộ để nhận mã OTP."
     >
-      <form
-        className="auth-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          router.push("/reset-password");
-        }}
-      >
+      <form className="auth-form" onSubmit={submit}>
         <Field
           label="Email hoặc số điện thoại"
           name="login"
           placeholder="Nhập email hoặc số điện thoại"
           required
         />
-        <Button className="button-full">Gửi yêu cầu</Button>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <Button className="button-full" disabled={busy}>
+          {busy ? "Đang gửi…" : "Gửi yêu cầu"}
+        </Button>
         <p className="form-note">
-          Bản giao diện chỉ mô phỏng chuyển bước, chưa gửi OTP qua email hoặc
-          SMS. Nhân viên cần liên hệ Chủ hộ hoặc Quản lý để được hỗ trợ.
+          Mã OTP dùng một lần và có thời hạn. Nhân viên và Quản lý quên mật khẩu cần liên hệ Chủ hộ hoặc
+          Quản lý để được cấp lại.
         </p>
       </form>
       <Link href="/login" className="text-link auth-bottom">
@@ -285,24 +387,67 @@ export function ForgotPasswordScreen() {
     </AuthFrame>
   );
 }
+
 export function ResetPasswordScreen() {
+  return (
+    <Suspense fallback={null}>
+      <ResetPasswordForm />
+    </Suspense>
+  );
+}
+
+function ResetPasswordForm() {
+  const params = useSearchParams();
+  const [identifier, setIdentifier] = useState(() => params.get("identifier") ?? "");
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
-  const { notify } = useDemo();
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [done, setDone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { notify } = useSession();
+
+  async function resend() {
+    if (!identifier) {
+      setError("Vui lòng nhập email hoặc số điện thoại trước khi gửi lại mã.");
+      return;
+    }
+    try {
+      const res = await api.post<MessageResponse>("/api/auth/password/forgot", { identifier });
+      notify(res.message);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     if (!/^\d{6}$/.test(String(data.get("otp")))) {
-      setError("Mã OTP trong bản mẫu gồm 6 chữ số.");
+      setError("Mã OTP gồm 6 chữ số.");
       return;
     }
     if (data.get("password") !== data.get("confirmation")) {
       setError("Mật khẩu xác nhận không khớp.");
       return;
     }
-    setDone(true);
+    setBusy(true);
     setError("");
+    setFields({});
+    try {
+      const res = await api.post<MessageResponse>("/api/auth/password/reset", {
+        identifier,
+        otp: String(data.get("otp")),
+        newPassword: String(data.get("password")),
+        confirmNewPassword: String(data.get("confirmation")),
+      });
+      setDone(res.message);
+    } catch (err) {
+      setError(errorMessage(err));
+      setFields(fieldErrors(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
     <AuthFrame
       title="Xác thực và đặt lại mật khẩu"
@@ -311,8 +456,7 @@ export function ResetPasswordScreen() {
       {done ? (
         <div className="stack">
           <p className="form-success" role="status">
-            Biểu mẫu đã hợp lệ. Chưa có mật khẩu nào được thay đổi vì chưa kết
-            nối Auth Service.
+            {done}
           </p>
           <Link href="/login" className="button button-primary">
             Quay lại đăng nhập
@@ -321,6 +465,14 @@ export function ResetPasswordScreen() {
       ) : (
         <form className="auth-form" onSubmit={submit}>
           <Field
+            label="Email hoặc số điện thoại"
+            name="identifier"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            required
+            error={fields.identifier}
+          />
+          <Field
             label="Mã OTP"
             name="otp"
             placeholder="Nhập mã xác thực"
@@ -328,28 +480,23 @@ export function ResetPasswordScreen() {
             maxLength={6}
             autoComplete="one-time-code"
             required
+            error={fields.otp}
           />
-          <button
-            type="button"
-            className="text-link auth-helper"
-            onClick={() =>
-              notify(
-                "Bản mẫu chưa gửi OTP. Chức năng gửi lại sẽ kết nối Auth Service.",
-              )
-            }
-          >
+          <button type="button" className="text-link auth-helper" onClick={resend}>
             Chưa nhận được mã? Gửi lại mã
           </button>
           <PasswordField
             label="Mật khẩu mới"
             autoComplete="new-password"
             minLength={8}
+            error={fields.newPassword}
           />
           <PasswordField
             label="Xác nhận mật khẩu mới"
             name="confirmation"
             autoComplete="new-password"
             minLength={8}
+            error={fields.confirmNewPassword}
           />
           {error && (
             <p className="form-error" role="alert">
@@ -357,30 +504,88 @@ export function ResetPasswordScreen() {
             </p>
           )}
           <p className="subtle">
-            Bản mẫu kiểm tra mật khẩu tối thiểu 8 ký tự; chính sách chính thức
-            do Auth Service cung cấp.
+            Mật khẩu mới phải đạt chính sách bảo mật của hệ thống và không trùng mật khẩu đã dùng gần đây.
           </p>
-          <Button className="button-full">Xác nhận đặt lại mật khẩu</Button>
+          <Button className="button-full" disabled={busy}>
+            {busy ? "Đang xử lý…" : "Xác nhận đặt lại mật khẩu"}
+          </Button>
         </form>
       )}
     </AuthFrame>
   );
 }
+
+const PIN_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Xóa", "0", "⌫"];
+
 export function PinScreen({ setup = false }: { setup?: boolean }) {
-  const { staff, setRole } = useDemo();
-  const [selected, setSelected] = useState(staff[0].id);
+  const { user, setUser, loading } = useSession();
+  const [staff, setStaff] = useState<PosStaff[]>([]);
+  const [selected, setSelected] = useState("");
   const [pin, setPin] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const router = useRouter();
-  function submit(event: FormEvent<HTMLFormElement>) {
+
+  useEffect(() => {
+    if (setup || loading || !user) return;
+    api
+      .get<PosStaff[]>("/api/auth/pos/staff")
+      .then((list) => {
+        setStaff(list);
+        if (list.length && !selected) setSelected(list[0].userId);
+      })
+      .catch((err) => setError(errorMessage(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setup, loading, user]);
+
+  async function savePin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMessage(
-      pin !== confirmation
-        ? "Hai mã PIN không khớp."
-        : "Biểu mẫu PIN đã hợp lệ. Chức năng lưu PIN sẽ kết nối Auth Service; bản mẫu không lưu mã PIN.",
-    );
+    if (pin !== confirmation) {
+      setError("Hai mã PIN không khớp.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.post<{ message: string; user: UserProfile }>("/api/auth/pin/setup", {
+        pin,
+        confirmPin: confirmation,
+      });
+      setUser(res.user);
+      setMessage(res.message);
+      router.replace(homeFor(res.user.role));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
+  async function unlock() {
+    const person = staff.find((item) => item.userId === selected);
+    if (!person || !user?.tenantId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.post<AuthSessionResponse>("/api/auth/login/pin", {
+        tenantId: user.tenantId,
+        userId: person.userId,
+        pin,
+      });
+      setUser(result.user);
+      router.replace(nextRouteFor(result.user));
+    } catch (err) {
+      setError(errorMessage(err));
+      setPin("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selectedStaff = staff.find((item) => item.userId === selected);
+
   return (
     <AuthFrame
       title={setup ? "Thiết lập mã PIN cá nhân" : "Đăng nhập nhanh POS"}
@@ -391,7 +596,7 @@ export function PinScreen({ setup = false }: { setup?: boolean }) {
       }
     >
       {setup ? (
-        <form className="auth-form" onSubmit={submit}>
+        <form className="auth-form" onSubmit={savePin}>
           <Field
             label="Mã PIN cá nhân"
             type="password"
@@ -412,8 +617,25 @@ export function PinScreen({ setup = false }: { setup?: boolean }) {
             onChange={(e) => setConfirmation(e.target.value.replace(/\D/g, ""))}
             required
           />
-          <Button className="button-full">Lưu mã PIN</Button>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button className="button-full" disabled={busy || pin.length !== 6}>
+            {busy ? "Đang lưu…" : "Lưu mã PIN"}
+          </Button>
         </form>
+      ) : !user && !loading ? (
+        <div className="stack">
+          <p className="form-note">
+            Đăng nhập nhanh bằng PIN chỉ dùng để chuyển ca trên máy đã có phiên làm việc. Vui lòng đăng
+            nhập bằng mật khẩu trước.
+          </p>
+          <Link href="/login" className="button button-primary">
+            Đăng nhập bằng mật khẩu
+          </Link>
+        </div>
       ) : (
         <div className="stack">
           <label className="field">
@@ -423,24 +645,22 @@ export function PinScreen({ setup = false }: { setup?: boolean }) {
               onChange={(e) => {
                 setSelected(e.target.value);
                 setPin("");
-                setMessage("");
+                setError("");
               }}
             >
-              {staff
-                .filter((person) => person.active)
-                .map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name} · {ROLE_LABELS[person.role]}
-                  </option>
-                ))}
+              {staff.map((person) => (
+                <option key={person.userId} value={person.userId}>
+                  {person.fullName} · {ROLE_LABELS[person.role]}
+                  {person.pinLocked ? " · PIN bị khóa" : !person.pinConfigured ? " · chưa có PIN" : ""}
+                </option>
+              ))}
             </select>
           </label>
+          {selectedStaff && !selectedStaff.pinConfigured && (
+            <p className="form-note">Tài khoản này chưa thiết lập PIN. Đăng nhập bằng mật khẩu rồi vào Thiết lập PIN.</p>
+          )}
           <span className="subtle">Nhập mã PIN cá nhân</span>
-          <div
-            className="pin-dots"
-            role="status"
-            aria-label={`Đã nhập ${pin.length} trên 6 chữ số`}
-          >
+          <div className="pin-dots" role="status" aria-label={`Đã nhập ${pin.length} trên 6 chữ số`}>
             {Array.from({ length: 6 }, (_, i) => (
               <i key={i} className={i < pin.length ? "filled" : ""} />
             ))}
@@ -450,50 +670,31 @@ export function PinScreen({ setup = false }: { setup?: boolean }) {
             aria-label="Mã PIN"
             inputMode="numeric"
             value={pin}
-            onChange={(e) =>
-              setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-            }
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
           />
           <div className="numpad">
-            {["1", "2", "3", "4", "5", "6", "7", "8", "9", "Xóa", "0", "⌫"].map(
-              (key) => (
-                <button
-                  key={key}
-                  aria-label={key === "⌫" ? "Xóa ký tự cuối" : key}
-                  onClick={() =>
-                    setPin((value) =>
-                      key === "Xóa"
-                        ? ""
-                        : key === "⌫"
-                          ? value.slice(0, -1)
-                          : (value + key).slice(0, 6),
-                    )
-                  }
-                >
-                  {key}
-                </button>
-              ),
-            )}
+            {PIN_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-label={key === "⌫" ? "Xóa ký tự cuối" : key}
+                onClick={() =>
+                  setPin((value) =>
+                    key === "Xóa" ? "" : key === "⌫" ? value.slice(0, -1) : (value + key).slice(0, 6),
+                  )
+                }
+              >
+                {key}
+              </button>
+            ))}
           </div>
-          <Button
-            disabled={pin.length !== 6}
-            onClick={() =>
-              setMessage(
-                "Đã nhập đủ 6 chữ số. Xác thực PIN thật sẽ hoạt động khi có Auth Service.",
-              )
-            }
-          >
-            Mở khóa
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              const person = staff.find((item) => item.id === selected);
-              setRole(person?.role ?? "cashier");
-              router.push(person?.role === "stock" ? "/inventory" : "/sales");
-            }}
-          >
-            Xem thử giao diện theo tài khoản
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button disabled={busy || pin.length !== 6 || !selected} onClick={unlock}>
+            {busy ? "Đang xác thực…" : "Mở khóa"}
           </Button>
         </div>
       )}
@@ -508,61 +709,15 @@ export function PinScreen({ setup = false }: { setup?: boolean }) {
     </AuthFrame>
   );
 }
-export function DemoScreen() {
-  const { setRole } = useDemo();
-  const router = useRouter();
-  const roles: Role[] = ["owner", "manager", "cashier", "stock", "admin"];
-  return (
-    <AuthFrame
-      title="Khám phá RagPOS"
-      description="Chọn vai trò để xem thử giao diện với dữ liệu mẫu."
-      wide
-    >
-      <div className="demo-grid">
-        {roles.map((role) => (
-          <button
-            key={role}
-            onClick={() => {
-              setRole(role);
-              router.push(
-                role === "admin"
-                  ? "/admin"
-                  : role === "cashier"
-                    ? "/sales"
-                    : role === "stock"
-                      ? "/inventory"
-                      : "/overview",
-              );
-            }}
-          >
-            <strong>{ROLE_LABELS[role]}</strong>
-            <small>
-              {role === "admin"
-                ? "Quản lý hộ kinh doanh"
-                : role === "cashier"
-                  ? "Bán hàng và hóa đơn"
-                  : role === "stock"
-                    ? "Quản lý tồn kho"
-                    : "Tổng quan và quản lý kinh doanh"}
-            </small>
-          </button>
-        ))}
-      </div>
-      <p className="form-note">
-        Đây là bản xem thử giao diện, không xác thực tài khoản và không tạo giao
-        dịch thật. Dữ liệu thay đổi trong bộ nhớ sẽ trở về mẫu khi tải lại
-        trang.
-      </p>
-      <Link href="/login" className="text-link auth-bottom">
-        ← Về đăng nhập
-      </Link>
-    </AuthFrame>
-  );
-}
+
 export function ChangePasswordScreen() {
   const [error, setError] = useState("");
-  const { notify } = useDemo();
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const { user, setUser, notify } = useSession();
+  const router = useRouter();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     if (data.get("current") === data.get("password")) {
@@ -573,40 +728,62 @@ export function ChangePasswordScreen() {
       setError("Mật khẩu xác nhận không khớp.");
       return;
     }
+    setBusy(true);
     setError("");
-    event.currentTarget.reset();
-    notify(
-      "Biểu mẫu hợp lệ. Thay đổi mật khẩu và thu hồi phiên sẽ được Auth Service xử lý khi tích hợp.",
-    );
+    setFields({});
+    try {
+      const res = await api.post<MessageResponse>(
+        "/api/auth/password/change",
+        {
+          currentPassword: String(data.get("current")),
+          newPassword: String(data.get("password")),
+          confirmNewPassword: String(data.get("confirmation")),
+        },
+        { noRefresh: true },
+      );
+      notify(res.message);
+      setUser(null);
+      router.replace("/login");
+    } catch (err) {
+      setError(errorMessage(err));
+      setFields(fieldErrors(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
     <section className="panel" style={{ maxWidth: 640 }}>
       <div className="panel-heading">
         <h2>Đổi mật khẩu</h2>
       </div>
       <form className="panel-body auth-form" onSubmit={submit}>
-        <PasswordField label="Mật khẩu hiện tại" name="current" />
+        {user?.mustChangePassword && (
+          <p className="form-note" role="status">
+            Bạn đang dùng mật khẩu được cấp. Hãy đổi mật khẩu trước khi vào các chức năng nghiệp vụ.
+          </p>
+        )}
+        <PasswordField label="Mật khẩu hiện tại" name="current" error={fields.currentPassword} />
         <PasswordField
           label="Mật khẩu mới"
           minLength={8}
           autoComplete="new-password"
+          error={fields.newPassword}
         />
         <PasswordField
           label="Xác nhận mật khẩu mới"
           name="confirmation"
           minLength={8}
           autoComplete="new-password"
+          error={fields.confirmNewPassword}
         />
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
-        <p className="form-note">
-          Khi kết nối hệ thống thật, đổi mật khẩu thành công sẽ đăng xuất các
-          phiên đang hoạt động.
-        </p>
-        <Button>Xác nhận đổi mật khẩu</Button>
+        <p className="form-note">Đổi mật khẩu thành công sẽ đăng xuất mọi phiên đang hoạt động.</p>
+        <Button disabled={busy}>{busy ? "Đang xử lý…" : "Xác nhận đổi mật khẩu"}</Button>
       </form>
     </section>
   );

@@ -53,10 +53,18 @@ public class CompleteCashOrder {
             if (payments == null) {
                 throw new Unavailable("Payment integration is unavailable");
             }
-            Optional<CashPayment> collected = lookupOnly
-                    ? payments.lookupCash(tenantId, orderId, order.operationId())
-                    : payments.collectCash(tenantId, orderId, actorId, order.reservationId(),
+            Optional<CashPayment> collected;
+            if (lookupOnly) {
+                collected = payments.lookupCash(tenantId, orderId, order.operationId());
+            } else {
+                try {
+                    collected = payments.collectCash(tenantId, orderId, actorId, order.reservationId(),
                             order.operationId(), order.total(), order.currency(), order.cashReceived());
+                } catch (ManageOrderLifecycle.PaymentPending pending) {
+                    store.recordRefusal(tenantId, orderId, order.operationId());
+                    throw pending;
+                }
+            }
             if (collected.isEmpty()) {
                 store.recordRefusal(tenantId, orderId, order.operationId());
                 throw new Conflict("Cash payment was refused");

@@ -1,0 +1,13 @@
+\set ON_ERROR_STOP on
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version = '003_customer_product_permissions')
+        OR (SELECT count(*) FROM permissions
+            WHERE (permission_code, service_name) IN (('product.read', 'product'), ('product.manage', 'product'),
+                ('product.export', 'product'), ('customer.manage', 'customer'))) <> 4
+        OR (SELECT count(*) FROM role_permissions WHERE role_code IN ('OWNER', 'MANAGER')
+            AND permission_code IN ('product.read', 'product.manage', 'product.export', 'customer.manage')) <> 8
+    THEN
+        RAISE EXCEPTION 'auth_db: thiếu phiên bản 003, quyền hoặc ánh xạ vai trò';
+    END IF;
+END $$;

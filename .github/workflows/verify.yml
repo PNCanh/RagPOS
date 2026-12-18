@@ -18,6 +18,12 @@ jobs:
       PAYMENT_DB_PASSWORD: ci-only-payment-password-32-chars
       REPORT_DB_PASSWORD: ci-only-report-password-32-characters
       KNOWLEDGE_DB_PASSWORD: ci-only-knowledge-password-32-chars
+      INTERNAL_AUTH_SECRET: ci-only-internal-auth-secret
+      PAYMENT_INTERNAL_TOKEN: ci-only-payment-internal-token
+      PAYMENT_WEBHOOK_SECRET: ci-only-payment-webhook-secret
+      INVENTORY_INTERNAL_SERVICE_CREDENTIAL: ci-only-inventory-internal-service-credential
+      PRODUCT_INTERNAL_SERVICE_CREDENTIAL: ci-only-product-internal-service-credential
+      ORDER_PRODUCT_CREDENTIAL: ci-only-order-product-credential
       NEO4J_PASSWORD: ci-only-neo4j-password-32-characters
       JWT_SECRET: ci-only-jwt-secret-not-used-for-authentication
     steps:
@@ -29,7 +35,9 @@ jobs:
           docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
           docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/smoke.psql
       - name: Verify repeated bootstrap
-        run: docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/bootstrap.psql
+        run: |
+          docker compose --env-file .env.example -f compose.local.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-ragpos.sh
+          docker compose --env-file .env.example -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
       - name: Show logs on failure
         if: failure()
         run: docker compose --env-file .env.example -f compose.local.yaml logs postgres
@@ -41,10 +49,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api-gateway, authentication-service, inventory-service, order-service, payment-service, rag-service, report-service]
+        service: [api-gateway, authentication-service, customer-service, inventory-service, order-service, payment-service, rag-service, report-service]
     services:
       postgres:
-        image: ${{ (matrix.service == 'order-service' || matrix.service == 'payment-service') && 'postgres:16-alpine' || '' }}
+        image: ${{ contains(fromJSON('["order-service","payment-service","report-service","customer-service","inventory-service"]'), matrix.service) && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_PASSWORD: ci-only-test
         ports:
@@ -60,17 +68,40 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Install ragpos-common
+        if: contains(fromJSON('["customer-service","inventory-service","order-service","payment-service","report-service","rag-service"]'), matrix.service)
+        working-directory: services/ragpos-common
+        run: bash ./mvnw -B install
+      - name: Prepare customer or inventory database
+        if: matrix.service == 'customer-service' || matrix.service == 'inventory-service'
+        working-directory: infra/postgres
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ci-only-test
+        run: |
+          psql -d postgres -v ON_ERROR_STOP=1 -f bootstrap.psql
+          if [[ "${{ matrix.service }}" == inventory-service ]]; then
+            for migration in migrations/inventory_db/*.sql; do
+              psql -d inventory_db -v ON_ERROR_STOP=1 -f "$migration"
+            done
+          fi
       - name: Build and test service
         env:
+          REPORT_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
+          CUSTOMER_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/customer_db
+          CUSTOMER_TEST_DB_PASSWORD: ci-only-test
+          INVENTORY_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/inventory_db
+          INVENTORY_TEST_DB_PASSWORD: ci-only-test
           SALES_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
           PAYMENT_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=ci-only-test
         run: bash ./mvnw -B verify
       - name: Require PostgreSQL integration tests
-        if: matrix.service == 'order-service' || matrix.service == 'payment-service'
+        if: contains(fromJSON('["order-service","payment-service","report-service","customer-service","inventory-service","rag-service"]'), matrix.service)
         run: |
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
-          reports = glob.glob("target/surefire-reports/TEST-*IntegrationTests.xml")
+          reports = glob.glob("target/surefire-reports/TEST-*IntegrationTest.xml") + glob.glob("target/surefire-reports/TEST-*IntegrationTests.xml")
           if not reports:
               raise SystemExit("No PostgreSQL integration report found")
           for report in reports:

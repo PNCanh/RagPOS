@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: ${CUSTOMER_TEST_JDBC_URL:}
+    username: ${CUSTOMER_TEST_DB_USER:postgres}
+    password: ${CUSTOMER_TEST_DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState
+ragpos:
+  security:
+    session-check: local
+    jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
+    jwt-issuer: ragpos-auth
+    internal-secret: test-internal-secret
