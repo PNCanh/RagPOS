@@ -1,7 +1,7 @@
 # Phase 3 · Sales Reservation, Issue & Reconciliation (BE + FE Kho) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái (cập nhật Đợt 14B — `feat/inventory-reservations`):** Đã hoàn thiện D12-01..D12-09 (gồm D12-04 Phương án A) và kiểm chứng nội bộ Task 1–6 trên PostgreSQL 17.10 cô lập + live FE–BE qua Auth test double (`005_sales_reconciliation.sql`, `product-service` 61/61, `inventory-service` 84/84, Node 35/35 + Vitest 52/52 + `tsc`/`eslint`/`next build`, live HTTP `product:18086`/`inventory:18082` + Browser `13001`); **chưa** sửa `order-service`, **chưa** chạy kiểm thử E2E với Auth/Order/Payment thật (*Pending external integration*: `XN-AUTH-01/02/03`, `XN-ORDER-01..05`, `XN-PAY-01`), **chưa** rollout `005` lên DB dùng chung.
+> **Đợt 15 · 18/12/2026.** Đã kiểm tra nội bộ theo bảng cuối tài liệu. D12-03, D12-06 và D12-09 còn chờ review hoặc xác minh liên service. Chưa nghiệm thu độc lập, chưa rollout 005.
 
 **Goal:** Triển khai đầy đủ nghiệp vụ giữ hàng (`FR-INV08`), xuất bán (`FR-INV09`), phối hợp chốt giá `P15` lúc giữ thành công (`F05`), theo dõi hết hạn/đối soát (`R01–R18`, gồm cảnh báo `RECONCILIATION_OVERDUE` `F06` và `LATE_PAYMENT_AFTER_RELEASE` `R17`), phát sự kiện `RESERVATION_EXPIRED` qua Outbox (`F03`), chi tiết `R` trên kho (`R18`) và tab Lịch sử giữ hàng (`FR-INV07`) trong `inventory-service` và `web/` (phạm vi kho).
 
@@ -320,6 +320,61 @@ Expected: Tất cả PASS.
 
 ## Acceptance Criteria & Verification
 
-- [x] **Kiểm chứng nội bộ Inventory:** Toàn bộ `FR-INV08`, `FR-INV09`, `R01–R18` (phía Inventory), `F05` (`P15`), `F06` (`RECONCILIATION_OVERDUE`), `F13` (`ISSUE_MISMATCH`), `D12-01..D12-09` và tab Lịch sử giữ hàng đều pass (`product-service` 61/61 và `inventory-service` 84/84 trên PostgreSQL 17.10 với `0` skipped; Frontend Node 35/35 + Vitest 52/52 + `tsc`/`eslint`/`next build`; live HTTP `product:18086` + `inventory:18082` + Next.js Browser `13001` với Auth test double).
-- [x] **Kiểm chứng DB 4 bước (`F20`) & D12-04 Phương án A:** baseline `verify.psql` (`smoke_inventory.psql` trước 004, `smoke_inventory_post_004.psql` sau 004) → áp dụng `005_sales_reconciliation.sql` + `verify_inventory_005.psql` (`smoke_inventory_post_005.psql` 6 assertions) → chạy lại `005` lần 2 → kiểm chứng trên DB disposable `inv_legacy_active_005_test` (preflight chặn `ACTIVE` cũ, rollback sạch, vượt qua sau cleanup) và `inv_legacy_term_005_test` (bảo toàn bản ghi `COMMITTED`/`RELEASED`/`EXPIRED` cũ với `price_verification_status IS NULL`).
 - [ ] **Điều kiện nghiệm thu liên service (KHÔNG đánh dấu hoàn tất chỉ bằng mock):** Sau khi nhóm Order/POS & Payment chốt `XN-ORDER-01..05`, `XN-PAY-01` và nối HTTP adapter thật, chạy kiểm thử tích hợp end-to-end 3 service (Product + Inventory + Order/Payment) phủ toàn bộ `AC-R01..R18`. (*Pending external integration*).
+
+### Biên bản tự kiểm tra đợt 15 · 18/12/2026
+
+[Contract và 7 luồng tích hợp](../sales-payment/TUAN_INVENTORY.md). PG là ReservationPostgresIntegrationTest, HTTP là HttpOrderPaymentReconciliationClientTest với server giả, UI là reservation-ui và reservation-contract. Cột trạng thái chỉ phản ánh phạm vi đã chạy. Không thay cho review độc lập.
+
+| ID | Implementation | Test | Còn thiếu | Owner | Trạng thái |
+|---|---|---|---|---|---|
+|Task 1|005 và InternalSalesInventoryController|verify_inventory_005, PG, MockMvc|Rollout|Inventory/DB|PG|
+|Task 2|ReserveOrderStock|PG d12_05And08|Order gửi version|Inventory/Order|PG|
+|Task 3|IssueOrderStock, release|PG d14Concurrent|Đóng thu nguyên tử|Inventory/Payment|PG|
+|Task 4|ReconcileReservations|PG d14Remote, HTTP|Receiver thật|Inventory/Order|Mock|
+|Task 5|QueryReservations|ReservationControllersTest, PG|Gateway|Inventory|Nội bộ|
+|Task 6|reconciliation-panel.tsx|UI|Live lại với Auth và AppShell|FE|Vitest|
+|R01|Query tồn nháp|PG last bottle|POS giữ dòng nháp|Order|Chờ POS|
+|R02|ReserveOrderStock|PG last bottle|Thời điểm POS xác nhận|Order/Inventory|PG|
+|R03|holdStockPendingPostCheck|PG reversed order và count|Client xử lý lỗi dòng|Inventory|PG|
+|R04|release trước sửa|ReserveReleaseIssueTest|Cảnh báo mất giữ|Order|Chờ POS|
+|R05|RESERVE history|PG reserve|Đối chiếu Sales|Inventory|PG|
+|R06|TTL 10 phút|PG d12_05And08|Đồng hồ POS|Inventory/Order|PG|
+|R07|expireFromReconciliation|PG issue vs expiry|Khóa thu thật|Order/Payment|Mock|
+|R08|paymentClosedVerified|ReserveReleaseIssueTest|Lần thu trước thất bại chắc chắn|Payment|Chờ ngoài|
+|R09|expiresAt cố định|PG d12_02And07|Cảnh báo 2 phút|Order|Chờ POS|
+|R10|InternalServiceAuthInterceptor|ReservationControllersTest|Credential thật|Auth/Order|Mock|
+|R11|ReleaseOrderReservation|PG d14LateHttp|Chứng minh đóng thu|Order|PG|
+|R12|issue toàn đơn|PG d14Concurrent|PAID_PENDING_STOCK|Order/Inventory|PG|
+|R13|SALE_OUT và operation_requests|PG duplicate issue|Hoàn tất và biên nhận|Order|PG|
+|R14|replay issue|ReserveReleaseIssueTest|Thông báo, retry POS|Order|Chờ POS|
+|R15|recordUnknownLocked|ReconcileReservationsTest, PG|Chốt lịch|Inventory/Payment|Mock|
+|R16|manualRecheck|PG d12_02And07, UI|XN-AUTH|Inventory/Auth|Mock|
+|R17|recordLatePaymentAfterRelease|PG R15R16R17|Báo thu muộn thật|Payment/Order|PG|
+|R18|QueryReservations|UI, MockMvc|AppShell|Inventory FE|Vitest|
+|P15|pre/post-check, compensation|PG d12_05And08|Order xác nhận lại|Product/Order|PG|
+|K18|reservation_history|PG immutable, UI|Live FE|Inventory|PG|
+|D12-01|detectMismatch|PG d12_01|Review|Inventory|PG|
+|D12-02|beginOrReplayRecheck|PG d12_02And07|Review|Inventory|PG|
+|D12-03|lease/fence|PG d14LateHttp|Review D14-01|Inventory|Chờ review|
+|D12-04|005 preflight A|test_inventory_005_upgrade.ps1|Rollout|DB|PG|
+|D12-05|finalizeVerified|PG pg_blocking_pids|Review|Inventory|PG|
+|D12-06|checkpoint, attemptId|PG crash, HTTP|Replay thật|Order/Inventory|Chờ ngoài|
+|D12-07|queue terminal|PG d12_02And07|Review|Inventory|PG|
+|D12-08|LineError|MockMvc, PG d12_05And08|POS|Inventory|PG|
+|D12-09|UI recheck và contract|UI|Nghiệm thu độc lập|FE|Chờ review|
+|D14-01|requireCheckpoint|PG d14LateHttp|Review|Inventory|PG|
+|D14-02|release và PAID_CONFIRMED|PG d14Concurrent|Race trước khi biết PAID|Order/Payment|PG|
+|D14-03|attemptId, Idempotency-Key|PG d14Crash, d14Remote, HTTP|Atomic close|Order/Payment|Mock|
+|D14-04|ReservationPostgresIntegrationTest|PG, latch và barrier|Chạy với Payment thật|Inventory|Nội bộ|
+|D14-05|script clone 004|A–H dưới đây|Rollout|DB|PG|
+|D14-06|f7bd164 và nhánh Phase 3|git cherry, merge-tree|PR, CI, 4 conflict|Nhóm|Bị chặn|
+|D14-07|Plan 06, roadmap, contract|Kiểm tra diff|Review độc lập|Inventory|Cập nhật|
+
+### Kết quả chạy lại
+
+- JDK 22, Maven wrapper, PostgreSQL 17.10 riêng trên loopback. Đặt PRODUCT_TEST_JDBC_URL và INVENTORY_TEST_JDBC_URL vào DB fixture tương ứng trước khi chạy `./mvnw.cmd -o test` tại từng service. Phase 2 trên main mới cần build module sẵn có bằng `./mvnw.cmd -f ../ragpos-common/pom.xml install` từ inventory-service. Product 61, Inventory Phase 2 103 (52 integration PostgreSQL tính cả Product). Phase 3 Product 61, Inventory 89 (45 integration PostgreSQL tính cả Product). Không skip. Không cộng hai lần suite Product. Phase 2 vẫn có log scheduler trên H2 trống. Phase 3 tắt hai scheduler trong context và OpenAPI test H2, các test PostgreSQL gọi nghiệp vụ trực tiếp.
+- A đạt trên database mới với `psql -X -v ON_ERROR_STOP=1 -d postgres -f bootstrap.psql` từ infra/postgres. Chạy lần lượt từng migration Product 002–003, Inventory 002–005 bằng `psql -X -v ON_ERROR_STOP=1 -d DB -f FILE -f checks/verify_SERVICE_NNN.psql` đúng phiên bản. Trước 005 tạo clone rỗng bằng `createdb -T inventory_db -O ragpos_inventory_app upgrade15`. Smoke post-004 trên bản sao riêng 11 assertions, post-005 6 assertions, rollback.
+- `./infra/postgres/checks/test_inventory_005_upgrade.ps1 -Port 56215` từ repo với cluster riêng đã có template upgrade15. B nâng cấp khi hết ACTIVE đạt. C từ chối ACTIVE đúng XN-DB-05. D snapshot không đổi, không có marker/tables và cột được kiểm tra, ledger và history rỗng. E xử lý fixture rồi nâng cấp đạt. F giữ RELEASED/EXPIRED/COMMITTED, không gán VERIFIED. G chạy lại thành công. H từ chối ACTIVE thiếu trạng thái P15. Constraint kiểm tra trạng thái, việc xác minh giá thật thuộc application.
+- Trong web cả hai nhánh chạy `node --test tests/*.test.mts` (35), `npx --no-install vitest run` (52, tập test khác nhau), `npx --no-install tsc --noEmit`, `npx --no-install eslint .`, `npm run build`. Phase 2 đã bổ sung package có sẵn trong lockfile vào node_modules cục bộ. Live FE–BE qua Auth double là bằng chứng cũ đợt 14, chưa chạy lại đợt 15. XN-AUTH, XN-ORDER, XN-PAY, Gateway, AppShell, lịch R15, rollout 005 và independent review còn mở.
+- Phase 2 đồng bộ main 9a55133 bằng f7bd164, giữ responsive và theme. Phase 3 giữ merge-base ebf3140. Bốn conflict add/add với Phase 2 mới gồm ReservationExpiryScheduler, JdbcReservationStore, ReservationStore và ReservationPostgresIntegrationTest. Cần chốt contract trước khi tích hợp. Chưa xác minh PR hoặc CI qua tài khoản GitHub. Chưa bắt đầu Plan 07.
