@@ -123,8 +123,21 @@ class QrPaymentIntegrationTests {
         assertEquals(0, count("SELECT count(*) FROM operation_requests WHERE tenant_id = ? AND operation_type = 'QR_PAYMENT_CREATE'", order.tenant));
 
         Order closed = new Order();
-        assertTrue(cash.closeUnpaid(closed.tenant, closed.id, closed.actor));
+        assertEquals(CashPayment.CloseOutcome.CLOSED_UNPAID,
+                cash.verifyAndCloseUnpaid(closed.tenant, closed.id).outcome());
         assertEquals("ORDER_CLOSED", assertThrows(DomainException.class, () -> closed.qr("k1", "45000")).getErrorCode());
+    }
+
+    @Test
+    void verificationDoesNotCloseOverdueQrWhileItIsStillPending() {
+        Order order = new Order();
+        PaymentView created = order.qr("k1", "45000");
+        jdbc.update("UPDATE payments SET expires_at = now() - interval '1 minute' WHERE payment_id = ?",
+                created.paymentId());
+        assertEquals(CashPayment.CloseOutcome.UNKNOWN, cash.verifyAndCloseUnpaid(order.tenant, order.id).outcome());
+        assertEquals("EXPIRED", qr.expire(order.tenant, created.paymentId()).status());
+        assertEquals(CashPayment.CloseOutcome.CLOSED_UNPAID,
+                cash.verifyAndCloseUnpaid(order.tenant, order.id).outcome());
     }
 
     @Test

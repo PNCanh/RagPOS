@@ -23,6 +23,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +50,8 @@ import com.ragpos.order_service.application.command.EditDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder.Product;
 import com.ragpos.order_service.application.command.EditDraftOrder.ProductCatalog;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
+import com.ragpos.order_service.application.command.VerifyAndCloseUnpaid;
+import com.ragpos.common.security.AuthenticationFilter;
 import com.ragpos.order_service.application.query.FindOrder;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -55,6 +61,7 @@ import org.mockito.ArgumentCaptor;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -63,13 +70,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
 @EnabledIfEnvironmentVariable(named = "SALES_TEST_JDBC_URL", matches = ".+")
 class DraftOrderIntegrationTests {
 
     private static final String SCHEMA = "sales_test_" + UUID.randomUUID().toString().replace("-", "");
     private static final UUID ACTOR = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID REJECTED_ACTOR = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    private static final String INVENTORY_CREDENTIAL = UUID.randomUUID().toString();
+
+    @LocalServerPort
+    private int port;
 
     @Autowired
     private CreateDraftOrder createDraftOrder;
@@ -120,11 +131,149 @@ class DraftOrderIntegrationTests {
         registry.add("spring.datasource.url", () -> testDatabase(SCHEMA).getURL());
         registry.add("spring.datasource.username", () -> testDatabase(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> testDatabase(SCHEMA).getPassword());
+        registry.add("ORDER_INVENTORY_CLOSE_CREDENTIAL", () -> INVENTORY_CREDENTIAL);
     }
 
     @AfterAll
     static void removeSchema() {
         new JdbcTemplate(testDatabase(null)).execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
+    }
+
+    @Test
+    void retriesUnknownCloseWithSameKeyAndReplaysCommittedResult() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        UUID differentOrder = UUID.randomUUID();
+        String key = "close-unpaid:" + reservation;
+        String path = "/internal/orders/{orderId}/verify-and-close-unpaid";
+        String body = """
+                {"tenantId":"%s","orderId":"%s","reservationId":"%s"}
+                """.formatted(tenant, order, reservation);
+        var mvc = MockMvcBuilders.webAppContextSetup(web).addFilters(
+                (AuthenticationFilter) web.getBean("ragposAuthenticationFilter", org.springframework.boot.web.servlet
+                        .FilterRegistrationBean.class).getFilter()).build();
+        var allowed = post(path, order).header("X-Internal-Service-Credential", INVENTORY_CREDENTIAL)
+                .header("X-Tenant-Id", tenant).header("Idempotency-Key", key)
+                .contentType("application/json").content(body);
+        mvc.perform(post(path, order).header("X-Tenant-Id", tenant).header("Idempotency-Key", key)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path, order).header("X-Internal-Service-Credential", INVENTORY_CREDENTIAL)
+                        .header("X-Tenant-Id", UUID.randomUUID()).header("Idempotency-Key", key)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(payment);
+        when(payment.verifyAndCloseUnpaid(tenant, order))
+                .thenThrow(new ManageOrderLifecycle.Unavailable("Response lost after Payment committed"))
+                .thenReturn(new VerifyAndCloseUnpaid.Result(VerifyAndCloseUnpaid.Outcome.CLOSED_UNPAID, null, null));
+        mvc.perform(allowed).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UNKNOWN"));
+        mvc.perform(allowed).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("CLOSED_UNPAID"));
+        mvc.perform(allowed).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("CLOSED_UNPAID"));
+        mvc.perform(post(path, differentOrder).header("X-Internal-Service-Credential", INVENTORY_CREDENTIAL)
+                        .header("X-Tenant-Id", tenant).header("Idempotency-Key", key).contentType("application/json")
+                        .content(body.replace(order.toString(), differentOrder.toString())))
+                .andExpect(status().isConflict());
+        verify(payment, times(2)).verifyAndCloseUnpaid(tenant, order);
+    }
+
+    @Test
+    void acknowledgesExpiryOnlyAfterCommitAndDeduplicatesRetries() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        UUID event = UUID.randomUUID();
+        var client = HttpClient.newHttpClient();
+
+        jdbc.execute("""
+                CREATE FUNCTION reject_expiry_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  RAISE EXCEPTION 'Forced expiry commit failure';
+                END;
+                $$
+                """);
+        try {
+            jdbc.execute("""
+                    CREATE CONSTRAINT TRIGGER reject_expiry_at_commit
+                    AFTER INSERT ON order_history DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    WHEN (NEW.order_id = '%s' AND NEW.action = 'RESERVATION_EXPIRED')
+                    EXECUTE FUNCTION reject_expiry_at_commit()
+                    """.formatted(order));
+            assertEquals(500, sendExpiry(client, expiryRequest(tenant, order, reservation, event)));
+            assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+            assertEquals(0, expiryHistoryCount(tenant, order));
+            assertTrue(expiryOutcomes(tenant, event).isEmpty());
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS reject_expiry_at_commit ON order_history");
+            jdbc.execute("DROP FUNCTION reject_expiry_at_commit()");
+        }
+
+        assertEquals(204, sendExpiry(client, expiryRequest(tenant, order, reservation, event)));
+        assertEquals("CANCELLED", orderStatus(tenant, order));
+        assertEquals(List.of("APPLIED"), expiryOutcomes(tenant, event));
+        assertEquals(204, sendExpiry(client, expiryRequest(tenant, order, reservation, event)));
+        assertEquals(1, expiryHistoryCount(tenant, order));
+        assertEquals(409, sendExpiry(client, expiryRequest(tenant, order, UUID.randomUUID(), event)));
+        verifyNoInteractions(payment);
+    }
+
+    @Test
+    void acknowledgesStaleExpiryWithoutChangingTheCurrentReservation() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID oldReservation = reserve(tenant, order);
+        UUID reservation = UUID.randomUUID();
+        jdbc.update("UPDATE orders SET reservation_id = ? WHERE tenant_id = ? AND order_id = ?",
+                reservation, tenant, order);
+        UUID event = UUID.randomUUID();
+        var client = HttpClient.newHttpClient();
+
+        assertEquals(403, sendExpiry(client, expiryRequest(tenant, order, oldReservation, event)
+                .setHeader("X-Tenant-Id", UUID.randomUUID().toString())));
+        assertEquals(401, sendExpiry(client, expiryRequest(tenant, order, oldReservation, event)
+                .setHeader("X-Internal-Service-Credential", "wrong")));
+        assertTrue(expiryOutcomes(tenant, event).isEmpty());
+        assertEquals(204, sendExpiry(client, expiryRequest(tenant, order, oldReservation, event)));
+        assertEquals(204, sendExpiry(client, expiryRequest(tenant, order, oldReservation, event)));
+        assertEquals(List.of("IGNORED_STALE"), expiryOutcomes(tenant, event));
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        assertEquals(reservation, jdbc.queryForObject("""
+                SELECT reservation_id FROM orders WHERE tenant_id = ? AND order_id = ?
+                """, UUID.class, tenant, order));
+        assertEquals(0, expiryHistoryCount(tenant, order));
+        verifyNoInteractions(payment);
+    }
+
+    private static int sendExpiry(HttpClient client, HttpRequest.Builder request) throws IOException, InterruptedException {
+        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    private HttpRequest.Builder expiryRequest(UUID tenant, UUID order, UUID reservation, UUID event) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/orders/events"))
+                .header("Content-Type", "application/json")
+                .header("X-Internal-Service-Credential", INVENTORY_CREDENTIAL)
+                .header("X-Tenant-Id", tenant.toString()).header("Idempotency-Key", event.toString())
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                        {"eventId":"%s","tenantId":"%s","sourceService":"inventory-service",
+                         "eventType":"RESERVATION_EXPIRED","schemaVersion":1,"aggregateType":"RESERVATION",
+                         "aggregateId":"%s","occurredAt":"2026-12-18T09:10:00Z",
+                         "payload":{"reservationId":"%s","orderId":"%s",
+                                    "expiredAt":"2026-12-18T09:10:00Z","reasonCode":"EXPIRED"}}
+                        """.formatted(event, tenant, reservation, reservation, order)));
+    }
+
+    private int expiryHistoryCount(UUID tenant, UUID order) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM order_history
+                WHERE tenant_id = ? AND order_id = ? AND action = 'RESERVATION_EXPIRED'
+                """, Integer.class, tenant, order);
+    }
+
+    private List<String> expiryOutcomes(UUID tenant, UUID event) {
+        return jdbc.queryForList("""
+                SELECT result_data ->> 'outcome' FROM operation_requests
+                WHERE tenant_id = ? AND operation_type = 'RESERVATION_EXPIRED' AND request_key = ?
+                """, String.class, tenant, event.toString());
     }
 
     @Test

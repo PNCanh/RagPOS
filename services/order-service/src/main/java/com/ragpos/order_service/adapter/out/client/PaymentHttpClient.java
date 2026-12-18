@@ -12,6 +12,8 @@ import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflic
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Payment;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.PaymentPending;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
+import com.ragpos.order_service.application.command.VerifyAndCloseUnpaid.Outcome;
+import com.ragpos.order_service.application.command.VerifyAndCloseUnpaid.Result;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
@@ -65,6 +67,22 @@ public class PaymentHttpClient implements Payment {
     public Optional<CashPayment> lookupCash(UUID tenantId, UUID orderId, UUID operationId) {
         return receipt(client.get().uri("/internal/payments/cash/{tenant}/{order}/{operation}",
                 tenantId, orderId, operationId));
+    }
+
+    @Override
+    public Result verifyAndCloseUnpaid(UUID tenantId, UUID orderId) {
+        try {
+            var response = post("/internal/payments/verify-and-close-unpaid", new VerifyClose(tenantId, orderId))
+                    .retrieve().toEntity(Result.class);
+            Result result = response.getBody();
+            if (response.getStatusCode().value() != 200 || result == null || result.outcome() == null
+                    || (result.outcome() == Outcome.PAID && (result.paymentId() == null || result.paidAt() == null))) {
+                throw unavailable();
+            }
+            return result;
+        } catch (RestClientException exception) {
+            throw unavailable();
+        }
     }
 
     @Override
@@ -126,6 +144,9 @@ public class PaymentHttpClient implements Payment {
     }
 
     record Close(UUID tenantId, UUID orderId, UUID actorId) {
+    }
+
+    record VerifyClose(UUID tenantId, UUID orderId) {
     }
 
     record Receipt(UUID paymentId, Instant paidAt) {

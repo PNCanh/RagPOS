@@ -23,6 +23,42 @@ Tra cứu nội bộ trả 200 kèm paymentId và paidAt nếu thành công, 409
 
 ## Giao tiếp nội bộ
 
+### Xác minh và đóng thu khi reservation đến hạn
+
+Inventory gọi `POST /internal/orders/{orderId}/verify-and-close-unpaid` với các header
+`X-Internal-Service-Credential`, `X-Tenant-Id` và `Idempotency-Key`. Cấu hình credential riêng cho caller
+Inventory qua `ORDER_INVENTORY_CLOSE_CREDENTIAL` ở Order. Body gồm `tenantId`, `orderId` và `reservationId`.
+Giữ nguyên khóa cho mỗi reservation, ví dụ `close-unpaid:{reservationId}`. Cùng tenant và khóa nhưng đổi đơn
+hoặc reservation trả `409 IDEMPOTENCY_KEY_REUSED`.
+
+Order xác minh reservation thuộc đơn trước khi gọi Payment. Phản hồi HTTP 200 có `outcome`:
+
+- `PAID` kèm `paymentId` và `paidAt`. Inventory giữ nguyên hàng để Order xuất kho.
+- `CLOSED_UNPAID` sau khi Payment lưu dấu đóng theo đơn. Inventory có thể giải phóng reservation.
+- `UNKNOWN` khi khoản thu đang xử lý hoặc kết quả chưa xác định. Inventory giữ nguyên hàng và thử lại cùng khóa.
+
+Order lưu kết quả cuối và trả lại khi nhận cùng yêu cầu. Nếu mất phản hồi từ Payment sau khi dấu đóng đã
+commit, lần gọi lại đọc kết quả từ cùng đơn. Dấu đóng ngăn cả tiền mặt và QR, vì vậy lần bán mới cần đơn mới.
+Inventory cần chuyển worker hết hạn sang endpoint này trước khi dựa vào kết quả để nhả hàng.
+
+### Nhận thông báo hết hạn từ Inventory
+
+Inventory gửi `POST /internal/orders/events` với cùng credential và tenant như khi xác minh đóng thu.
+`Idempotency-Key` bằng `eventId` trong `EventEnvelope`. Order nhận `RESERVATION_EXPIRED` phiên bản 1
+từ `inventory-service`, với `aggregateType=RESERVATION` và `aggregateId=reservationId`.
+Payload gồm `reservationId`, `orderId`, `expiredAt` và `reasonCode=EXPIRED`.
+
+Inventory phát sự kiện sau khi xác nhận `CLOSED_UNPAID` và đã giải phóng hàng. Nếu reservation còn khớp
+với đơn đang chờ thu, Order hủy đơn với lý do `RESERVATION_EXPIRED` và ghi lịch sử. Sự kiện của
+reservation cũ được lưu và bỏ qua. Nếu đơn đã có thông tin thanh toán cho cùng reservation, Order giữ
+trạng thái đơn và lưu kết quả cần đối soát.
+
+Order trả HTTP 204 sau khi PostgreSQL commit bản ghi nhận sự kiện và các thay đổi liên quan. Gửi lại cùng
+tenant, `eventId` và payload trả 204 mà không ghi lịch sử lần hai. Dùng lại ID với payload nghiệp vụ khác
+trả 409. Nếu commit thất bại, Inventory gửi lại cùng sự kiện và cùng khóa.
+
+### Order gọi Payment
+
 Order gọi Payment qua đường nội bộ bằng `Authorization: Bearer <PAYMENT_INTERNAL_TOKEN>`. Mỗi môi trường dùng khóa ngẫu nhiên riêng có ít nhất 32 ký tự base64url, cấu hình bằng biến môi trường hoặc kho bí mật. Payment dừng ngay khi khởi động nếu thiếu khóa hoặc sai định dạng. Giữ Payment trong mạng nội bộ, dùng HTTPS nếu lưu lượng rời mạng máy phát triển. Gateway chỉ chuyển tiếp API Order. ID người thao tác lấy từ phiên Auth đã xác minh và được lưu trong `initiated_by`, `confirmed_by`. Các ID bên dưới là UUID minh họa.
 
 `POST /internal/payments/cash`

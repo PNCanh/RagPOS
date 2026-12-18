@@ -1,10 +1,13 @@
 package com.ragpos.order_service.adapter.out.persistence;
 
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ragpos.common.web.DomainException;
+import com.ragpos.order_service.application.command.ApplyReservationExpired;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
@@ -16,12 +19,78 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-class OrderLifecyclePersistence implements ManageOrderLifecycle.Store {
+class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyReservationExpired {
 
     private final JdbcClient jdbc;
 
     OrderLifecyclePersistence(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional
+    public void receive(Event event) {
+        String hash = jdbc.sql("SELECT encode(sha256(convert_to(:payload, 'UTF8')), 'hex')")
+                .param("payload", event.orderId() + ":" + event.reservationId() + ":" + event.expiredAt())
+                .query(String.class).single();
+        int inserted = jdbc.sql("""
+                INSERT INTO operation_requests (tenant_id, operation_type, request_key, request_hash, source_service, status)
+                VALUES (:tenant, 'RESERVATION_EXPIRED', :key, :hash, 'inventory-service', 'PROCESSING')
+                ON CONFLICT (tenant_id, operation_type, request_key) DO NOTHING
+                """).param("tenant", event.tenantId()).param("key", event.eventId().toString())
+                .param("hash", hash).update();
+        if (inserted == 0) {
+            String previousHash = jdbc.sql("""
+                    SELECT request_hash FROM operation_requests
+                    WHERE tenant_id = :tenant AND operation_type = 'RESERVATION_EXPIRED' AND request_key = :key
+                    """).param("tenant", event.tenantId()).param("key", event.eventId().toString())
+                    .query(String.class).single();
+            if (!hash.equals(previousHash)) {
+                throw DomainException.conflict("IDEMPOTENCY_CONFLICT", "Event ID belongs to a different payload.");
+            }
+            return;
+        }
+
+        String outcome = applyExpiry(event);
+        jdbc.sql("""
+                UPDATE operation_requests SET status = :status, updated_at = CURRENT_TIMESTAMP,
+                    result_data = jsonb_build_object('outcome', CAST(:outcome AS text),
+                        'orderId', CAST(:order AS uuid), 'reservationId', CAST(:reservation AS uuid),
+                        'expiredAt', CAST(:expiredAt AS timestamptz), 'reasonCode', 'EXPIRED')
+                WHERE tenant_id = :tenant AND operation_type = 'RESERVATION_EXPIRED' AND request_key = :key
+                """).param("tenant", event.tenantId()).param("key", event.eventId().toString())
+                .param("status", "NEEDS_RECONCILIATION".equals(outcome) ? "NEEDS_RECONCILIATION" : "SUCCEEDED")
+                .param("outcome", outcome).param("order", event.orderId()).param("reservation", event.reservationId())
+                .param("expiredAt", event.expiredAt().atOffset(ZoneOffset.UTC)).update();
+    }
+
+    private String applyExpiry(Event event) {
+        Order order = lockOrder(event.tenantId(), event.orderId());
+        if (!event.reservationId().equals(order.reservationId())) {
+            return "IGNORED_STALE";
+        }
+        if (order.hasPayment()) {
+            return "NEEDS_RECONCILIATION";
+        }
+        if (!"AWAITING_PAYMENT".equals(order.status())) {
+            return "IGNORED_STATE";
+        }
+        var expiredAt = event.expiredAt().atOffset(ZoneOffset.UTC);
+        orderSql("""
+                UPDATE orders SET status = 'CANCELLED', cancellation_reason = 'RESERVATION_EXPIRED',
+                    cancelled_at = :expiredAt, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND order_id = :order
+                """, event.tenantId(), event.orderId()).param("expiredAt", expiredAt).update();
+        orderSql("""
+                INSERT INTO order_history (history_id, tenant_id, order_id, action, old_status, new_status,
+                    source_service, details, occurred_at)
+                VALUES (:id, :tenant, :order, 'RESERVATION_EXPIRED', 'AWAITING_PAYMENT', 'CANCELLED',
+                    'inventory-service', jsonb_build_object('eventId', CAST(:eventId AS uuid),
+                        'reservationId', CAST(:reservation AS uuid)), :expiredAt)
+                """, event.tenantId(), event.orderId()).param("id", UUID.randomUUID())
+                .param("eventId", event.eventId()).param("reservation", event.reservationId())
+                .param("expiredAt", expiredAt).update();
+        return "APPLIED";
     }
 
     @Override
