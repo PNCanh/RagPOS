@@ -362,6 +362,65 @@ class OrderReservationPostgresIntegrationTest {
 	}
 
 	@Test
+	void closeWinsBeforePaymentAndLostResponseReplaysExactlyOneRemoteDecision() {
+		UUID tenant = UUID.randomUUID(), order = UUID.randomUUID(), product = balance(tenant, "10", 0);
+		var hold = manage.reserve(tenant, null, SOURCE, key("close-first"), request(order, product, "2"));
+		UUID id = hold.reservationId();
+		makeOverdue(tenant, id);
+		var decisions = new java.util.HashMap<UUID, OrderPaymentReconciliationClient.VerificationOutcome>();
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		when(remote.verifyAndCloseUnpaid(eq(tenant), eq(order), eq(id), any())).thenAnswer(invocation -> {
+			UUID attempt = invocation.getArgument(3);
+			var decision = decisions.computeIfAbsent(attempt, ignored -> CLOSED_UNPAID);
+			return calls.incrementAndGet() == 1 ? INDETERMINATE : decision;
+		});
+		assertEquals("UNKNOWN", reconcile.manualRecheck(tenant, UUID.randomUUID(), id, "lost").outcome());
+		assertEquals(new BigDecimal("2"), dec(balanceRow(tenant, product).get("reserved_quantity")));
+		assertThrows(InventoryException.class, () -> manage.guarantee(tenant, null, "payment-service", id, order, UUID.randomUUID()));
+		assertEquals("CLOSED_UNPAID", reconcile.manualRecheck(tenant, UUID.randomUUID(), id, "recover").outcome());
+		assertEquals(2, calls.get());
+		assertEquals(1, decisions.size());
+		assertThrows(InventoryException.class, () -> manage.commit(tenant, null, SOURCE, id, sale(hold, order)));
+		assertEquals("EXPIRED", manage.get(tenant, id).status());
+		assertEquals(BigDecimal.TEN, dec(balanceRow(tenant, product).get("on_hand_quantity")));
+		assertEquals(BigDecimal.ZERO, dec(balanceRow(tenant, product).get("reserved_quantity")));
+		assertEquals(1, countRows("SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_id=?", tenant, id));
+	}
+
+	@Test
+	void paymentWinsDuringExpiryCheckAndStaleCloseCannotUndoSale() throws Exception {
+		UUID tenant = UUID.randomUUID(), order = UUID.randomUUID(), product = balance(tenant, "10", 0);
+		var hold = manage.reserve(tenant, null, SOURCE, key("payment-first"), request(order, product, "2"));
+		UUID id = hold.reservationId();
+		manage.guarantee(tenant, null, SOURCE, id, order, UUID.randomUUID());
+		makeOverdue(tenant, id);
+		var entered = new CountDownLatch(1);
+		var unblock = new CountDownLatch(1);
+		when(remote.verifyAndCloseUnpaid(eq(tenant), eq(order), eq(id), any())).thenAnswer(invocation -> {
+			entered.countDown();
+			assertTrue(unblock.await(15, TimeUnit.SECONDS));
+			return CLOSED_UNPAID;
+		});
+		try (var pool = Executors.newSingleThreadExecutor()) {
+			var check = pool.submit(() -> reconcile.processDueReservations(java.time.Instant.now()));
+			try {
+				assertTrue(entered.await(15, TimeUnit.SECONDS));
+				var proof = sale(hold, order);
+				var first = manage.commit(tenant, null, SOURCE, id, proof);
+				assertEquals(first, manage.commit(tenant, null, SOURCE, id, proof));
+			} finally {
+				unblock.countDown();
+			}
+			check.get(15, TimeUnit.SECONDS);
+		}
+		assertEquals("COMMITTED", manage.get(tenant, id).status());
+		assertEquals(new BigDecimal("8"), dec(balanceRow(tenant, product).get("on_hand_quantity")));
+		assertEquals(BigDecimal.ZERO, dec(balanceRow(tenant, product).get("reserved_quantity")));
+		assertEquals(1, countRows("SELECT count(*) FROM stock_transactions WHERE tenant_id=? AND reservation_id=?", tenant, id));
+		assertEquals(0, countRows("SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_id=?", tenant, id));
+	}
+
+	@Test
 	void guaranteeProtectsHoldFromExpiry() {
 		UUID tenant = UUID.randomUUID();
 		UUID product = balance(tenant, "10", 0);
