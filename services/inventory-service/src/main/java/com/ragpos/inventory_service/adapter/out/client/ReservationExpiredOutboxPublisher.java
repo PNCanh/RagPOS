@@ -2,7 +2,7 @@ package com.ragpos.inventory_service.adapter.out.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.ragpos.inventory_service.adapter.in.web.CredentialMapServiceCallerVerifier;
-import com.ragpos.inventory_service.application.port.out.OrderNotificationClient;
+import com.ragpos.common.outbox.EventEnvelope;
 import com.ragpos.inventory_service.application.port.out.OutboxEventPublisher;
 import com.ragpos.inventory_service.application.port.out.OutboxStore.OutboxEventRecord;
 import java.net.http.HttpClient;
@@ -23,7 +23,7 @@ import tools.jackson.databind.ObjectMapper;
  * Returns supports(...) == false while inventory.order.base-url is unset so events remain durable PENDING.
  */
 @Component
-public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, OrderNotificationClient {
+public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 
 	public static final String EVENT_TYPE = "RESERVATION_EXPIRED";
 
@@ -62,8 +62,7 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, 
 		}
 	}
 
-	@Override
-	public boolean isConfigured() {
+	private boolean isConfigured() {
 		return restClient != null && !serviceCredential.isBlank();
 	}
 
@@ -78,45 +77,37 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher, 
 			throw new IllegalStateException("Order service base URL is not configured for RESERVATION_EXPIRED.");
 		}
 		ExpiredPayload payload = objectMapper.readValue(event.payloadJson(), ExpiredPayload.class);
-		notifyReservationExpired(
-				event.eventId(),
-				event.tenantId(),
-				payload.reservationId() != null ? payload.reservationId() : event.aggregateId(),
-				payload.orderId(),
-				payload.expiredAt());
-	}
-
-	@Override
-	public void notifyReservationExpired(
-			UUID eventId,
-			UUID tenantId,
-			UUID reservationId,
-			UUID orderId,
-			Instant expiredAt) {
-		if (!isConfigured()) {
-			throw new IllegalStateException("Order service base URL is not configured.");
+		if (!supports(event.eventType()) || event.schemaVersion() != 1 || !"RESERVATION".equals(event.aggregateType())
+				|| !event.aggregateId().equals(payload.reservationId()) || payload.orderId() == null
+				|| payload.expiredAt() == null || !"EXPIRED".equals(payload.reasonCode())
+				|| (payload.tenantId() != null && !event.tenantId().equals(payload.tenantId()))) {
+			throw new IllegalArgumentException("Invalid RESERVATION_EXPIRED event");
 		}
-		RestClient.RequestBodySpec req = restClient.post()
-				.uri("/internal/orders/{orderId}/reservation-expired", orderId)
-				.header("X-Tenant-Id", tenantId.toString())
-				.header("Idempotency-Key", eventId.toString())
-				.contentType(MediaType.APPLICATION_JSON);
-		if (!serviceCredential.isBlank()) {
-			req = req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
-		}
-		req.body(Map.of(
-				"eventId", eventId,
-				"eventType", EVENT_TYPE,
-				"schemaVersion", 1,
-				"tenantId", tenantId,
-				"reservationId", reservationId,
-				"orderId", orderId,
-				"expiredAt", expiredAt == null ? "" : expiredAt.toString()))
+		var envelope = new EventEnvelope(event.eventId(), event.tenantId(), "inventory-service", event.eventType(),
+				event.schemaVersion(), event.aggregateType(), event.aggregateId(), event.occurredAt(),
+				objectMapper.valueToTree(Map.of(
+						"reservationId", payload.reservationId(),
+						"orderId", payload.orderId(),
+						"expiredAt", payload.expiredAt().toString(),
+						"reasonCode", payload.reasonCode())));
+		var response = restClient.post()
+				.uri("/internal/orders/events")
+				.header("X-Tenant-Id", event.tenantId().toString())
+				.header("Idempotency-Key", event.eventId().toString())
+				.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(envelope)
 				.retrieve()
-				.toBodilessEntity();
+				.toEntity(byte[].class);
+		// The common relay expects no ACK schema. Never accept redirects or a broken response body.
+		byte[] body = response.getBody();
+		if (!response.getStatusCode().is2xxSuccessful()
+				|| (body != null && body.length > 0 && !objectMapper.readTree(body).isObject())) {
+			throw new IllegalStateException("Invalid Order event response");
+		}
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record ExpiredPayload(UUID reservationId, UUID orderId, Instant expiredAt) {
+	private record ExpiredPayload(UUID tenantId, UUID reservationId, UUID orderId, Instant expiredAt, String reasonCode) {
 	}
 }
