@@ -498,6 +498,14 @@ public class JdbcReservationStore implements ReservationStore {
 					"Giữ chỗ đã xuất bán (COMMITTED), không thể giải phóng bằng release.");
 		}
 
+		if (row.status() == ReservationStatus.ACTIVE) {
+			if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
+				throw InventoryException.conflict("RESERVATION_PAID", "Đã nhận thanh toán, cần hoàn tất xuất kho.");
+			}
+			if (row.reconciliationLockToken() != null || "UNKNOWN".equals(row.lastReconciliationOutcome())) {
+				throw InventoryException.conflict("PAYMENT_UNRESOLVED", "Đang đối soát thanh toán, chưa thể giải phóng.");
+			}
+		}
 		Instant releasedAt = row.releasedAt() != null ? row.releasedAt() : cmd.now();
 		ReservationStatus targetStatus = row.status();
 		if (row.status() == ReservationStatus.ACTIVE) {
@@ -587,7 +595,7 @@ public class JdbcReservationStore implements ReservationStore {
 			// F13: Record requires_reconciliation=true + ISSUE_MISMATCH + RECONCILE history and COMMIT before throwing!
 			jdbc.sql("""
 					UPDATE stock_reservations
-					SET requires_reconciliation = true, updated_at = :now
+					SET requires_reconciliation = true, last_reconciliation_outcome = 'PAID_CONFIRMED', updated_at = :now
 					WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 					""")
 					.param("now", Timestamp.from(cmd.now()))
@@ -937,6 +945,9 @@ public class JdbcReservationStore implements ReservationStore {
 			throw InventoryException.unauthorized("UNAUTHORIZED", "Thiếu thông tin người thực hiện thao tác.");
 		}
 		String normalizedKey = OperationRequestSupport.normalizeRequestKey(requestKey);
+		ReservationRow row = lockReservation(tenantId, reservationId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ trong hộ kinh doanh."));
 		Optional<ExistingOp> existingOpt = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, normalizedKey);
 		UUID operationId;
 		ExistingOp existing = existingOpt.orElse(null);
@@ -976,37 +987,17 @@ public class JdbcReservationStore implements ReservationStore {
 			operationId = existing.operationId();
 		}
 
-		ReservationRow row = lockReservation(tenantId, reservationId)
-				.orElseThrow(() -> InventoryException.notFound(
-						"RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ trong hộ kinh doanh."));
 		Instant lockNow = clock.instant();
 
 		if (existing != null) {
 			RecheckCheckpoint checkpoint = parseRecheckCheckpoint(existing.resultJson());
-			if (checkpoint != null && checkpoint.httpOutcome() != null) {
+			if (checkpoint != null && checkpoint.httpOutcome() != null
+					&& reservationId.equals(checkpoint.reservationId()) && row.orderId().equals(checkpoint.orderId())
+					&& checkpoint.lockToken() != null
+					&& matchesReconciliationFence(row, checkpoint.lockToken(), checkpoint.fenceVersion())) {
 				VerificationOutcome savedOutcome = VerificationOutcome.valueOf(checkpoint.httpOutcome());
-				if (row.status() != ReservationStatus.ACTIVE) {
-					return new RecheckStartOutcome.ResumeFinalize(
-							row.orderId(), savedOutcome, null, row.reconciliationFenceVersion(), checkpoint.detail());
-				}
-				if (row.reconciliationLockToken() != null
-						&& !Objects.equals(row.reconciliationLockToken(), checkpoint.lockToken())
-						&& row.reconciliationLockExpiresAt() != null
-						&& row.reconciliationLockExpiresAt().isAfter(lockNow)) {
-					throw InventoryException.inProgress("Thao tác kiểm tra lại với khóa chống lặp này đang được xử lý.");
-				}
-				UUID resumeToken = UUID.randomUUID();
-				long nextFence = row.reconciliationFenceVersion() + 1;
-				claimManualRecheckLeaseLocked(
-						tenantId, reservationId, actorUserId, resumeToken, nextFence,
-						lockNow.plus(RECHECK_LEASE_DURATION), lockNow);
-				saveRecheckCheckpoint(
-						tenantId, operationId,
-						new RecheckCheckpoint(reservationId, row.orderId(), resumeToken, nextFence,
-								checkpoint.httpOutcome(), checkpoint.detail()),
-						lockNow);
 				return new RecheckStartOutcome.ResumeFinalize(
-						row.orderId(), savedOutcome, resumeToken, nextFence, checkpoint.detail());
+						row.orderId(), savedOutcome, checkpoint.lockToken(), checkpoint.fenceVersion(), checkpoint.detail());
 			}
 			if (row.status() != ReservationStatus.ACTIVE) {
 				return new RecheckStartOutcome.ResumeFinalize(
@@ -1069,15 +1060,24 @@ public class JdbcReservationStore implements ReservationStore {
 			long expectedFenceVersion,
 			Instant now,
 			String detail) {
-		Optional<ExistingOp> opOpt = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey);
-		if (opOpt.isEmpty() || !"PROCESSING".equals(opOpt.get().status())) {
-			return;
+		ReservationRow row = lockReservation(tenantId, reservationId)
+				.orElseThrow(() -> InventoryException.notFound(
+						"RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ trong hộ kinh doanh."));
+		ExistingOp op = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey)
+				.orElseThrow(JdbcReservationStore::staleRecheck);
+		RecheckCheckpoint prev = requireCheckpoint(row, op, actorUserId, lockToken, expectedFenceVersion);
+		if (prev.httpOutcome() != null || row.status() != ReservationStatus.ACTIVE
+				|| !row.reconciliationLockExpiresAt().isAfter(clock.instant())) {
+			throw staleRecheck();
 		}
-		ExistingOp op = opOpt.get();
-		RecheckCheckpoint prev = parseRecheckCheckpoint(op.resultJson());
-		UUID orderId = prev != null && prev.orderId() != null
-				? prev.orderId()
-				: lockReservation(tenantId, reservationId).map(ReservationRow::orderId).orElse(null);
+		UUID orderId = row.orderId();
+		// Survive a crash before finalize, even if a different worker subsequently claims the lease.
+		if (outcome == VerificationOutcome.PAID) {
+			jdbc.sql("""
+					UPDATE stock_reservations SET last_reconciliation_outcome = 'PAID_CONFIRMED',
+					    requires_reconciliation = true WHERE tenant_id = :tenant AND reservation_id = :id
+					""").param("tenant", tenantId).param("id", reservationId).update();
+		}
 		saveRecheckCheckpoint(
 				tenantId,
 				op.operationId(),
@@ -1115,16 +1115,18 @@ public class JdbcReservationStore implements ReservationStore {
 				.orElseThrow(() -> InventoryException.notFound("RESERVATION_NOT_FOUND", "Không tìm thấy giữ chỗ."));
 		ExistingOp op = findOp(tenantId, InventoryOperationType.RECHECK_RESERVATION, requestKey)
 				.orElseThrow(() -> InventoryException.serviceUnavailable("OPERATION_MISSING", "Thiếu bản ghi thao tác kiểm tra lại."));
+		if (!actorUserId.equals(op.actorUserId())) throw staleRecheck();
 		if ("SUCCEEDED".equals(op.status())) {
-			return objectMapper.readValue(op.resultJson(), RecheckResult.class);
+			RecheckResult result = objectMapper.readValue(op.resultJson(), RecheckResult.class);
+			if (!reservationId.equals(result.reservationId())) throw staleRecheck();
+			return result;
 		}
-		Instant effectiveNow = now == null ? clock.instant() : now;
-		if (row.status() == ReservationStatus.ACTIVE && lockToken != null
-				&& !matchesReconciliationFence(row, lockToken, expectedFenceVersion)) {
-			throw InventoryException.conflict(
-					"RECONCILIATION_LEASE_EXPIRED",
-					"Phiên kiểm tra lại đã hết hạn khóa hoặc bị tiến trình mới hơn thay thế; vui lòng tải lại trạng thái.");
+		if (row.status() == ReservationStatus.ACTIVE) {
+			RecheckCheckpoint saved = requireCheckpoint(row, op, actorUserId, lockToken, expectedFenceVersion);
+			if (!outcome.name().equals(saved.httpOutcome())) throw staleRecheck();
+			detail = saved.detail();
 		}
+		Instant effectiveNow = clock.instant();
 
 		UUID recId;
 		String outcomeLabel;
@@ -1847,8 +1849,23 @@ public class JdbcReservationStore implements ReservationStore {
 				.update();
 	}
 
+	private static InventoryException staleRecheck() {
+		return InventoryException.conflict("RECONCILIATION_LEASE_EXPIRED", "Phiên kiểm tra đã bị thay thế hoặc không còn hợp lệ.");
+	}
+
+	private RecheckCheckpoint requireCheckpoint(ReservationRow row, ExistingOp op, UUID actor, UUID token, long fence) {
+		RecheckCheckpoint saved = parseRecheckCheckpoint(op.resultJson());
+		if (!"PROCESSING".equals(op.status()) || !actor.equals(op.actorUserId()) || saved == null
+				|| !row.reservationId().equals(saved.reservationId()) || !row.orderId().equals(saved.orderId())
+				|| token == null || !token.equals(saved.lockToken()) || fence != saved.fenceVersion()
+				|| !matchesReconciliationFence(row, token, fence)) {
+			throw staleRecheck();
+		}
+		return saved;
+	}
+
 	private void saveRecheckCheckpoint(UUID tenantId, UUID operationId, RecheckCheckpoint checkpoint, Instant now) {
-		jdbc.sql("""
+		int changed = jdbc.sql("""
 				UPDATE operation_requests
 				SET result_data = CAST(:resultJson AS JSONB), updated_at = :now
 				WHERE tenant_id = :tenantId AND operation_id = :opId AND status = 'PROCESSING'
@@ -1858,6 +1875,7 @@ public class JdbcReservationStore implements ReservationStore {
 				.param("tenantId", tenantId)
 				.param("opId", operationId)
 				.update();
+		if (changed != 1) throw staleRecheck();
 	}
 
 	private RecheckCheckpoint parseRecheckCheckpoint(String json) {

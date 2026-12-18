@@ -611,7 +611,7 @@ class ReservationPostgresIntegrationTest {
 		assertEquals("RESERVATION_NOT_EXPIRED", earlyEx.code());
 		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ordVerified), eq(verified.reservationId()));
 
-		// Mark requires_reconciliation (e.g. via mismatch) and check canManualRecheck=false before expiry, then release clears queue
+		// Mark requires_reconciliation (e.g. via mismatch) and check canManualRecheck=false before expiry, then corrected issue clears queue
 		InventoryException mismatchEx = assertThrows(InventoryException.class, () -> issueOrderStock.execute(
 				new IssueOrderCommand(tenant, verified.reservationId(), ordVerified, UUID.randomUUID(),
 						"order-service", UUID.randomUUID(), TestClockConfig.NOW.get(),
@@ -621,16 +621,60 @@ class ReservationPostgresIntegrationTest {
 		assertEquals(1, queueBeforeRelease.items().size());
 		assertFalse(queueBeforeRelease.items().getFirst().canManualRecheck());
 
+		assertEquals("RESERVATION_PAID", assertThrows(InventoryException.class, () ->
+				releaseOrderReservation.execute(new ReleaseOrderCommand(
+						tenant, verified.reservationId(), ordVerified, "rel-blocked", "order-service",
+						true, ReleaseReasonCode.CUSTOMER_CHANGED_MIND, "late", OWNER))).code());
+		issueOrderStock.execute(new IssueOrderCommand(tenant, verified.reservationId(), ordVerified, UUID.randomUUID(),
+				"order-service", UUID.randomUUID(), TestClockConfig.NOW.get(),
+				List.of(new IssueLineInput(verified.items().getFirst().orderItemId(), prod2, new BigDecimal("2")))));
+		UUID unpaidOrder = UUID.randomUUID();
+		var unpaid = reserveOrderStock.execute(new ReserveCommand(tenant, unpaidOrder, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod2, BigDecimal.ONE, "chai", 0, new BigDecimal("12000"), 1L))));
 		releaseOrderReservation.execute(new ReleaseOrderCommand(
-				tenant, verified.reservationId(), ordVerified, "rel-cleared", "order-service",
+				tenant, unpaid.reservationId(), unpaidOrder, "rel-cleared", "order-service",
 				true, ReleaseReasonCode.CUSTOMER_CHANGED_MIND, "Khach huy don", OWNER));
 		assertEquals(0, queryReservations.getReconciliations(tenant, true, 0, 20).items().size());
 
 		// Late payment after release triggers R17 alert + audit WITHOUT putting terminal row back in active queue
 		UUID lateAlert = reconcileReservations.recordLatePaymentAfterRelease(new LatePaymentCommand(
-				tenant, verified.reservationId(), ordVerified, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
+				tenant, unpaid.reservationId(), unpaidOrder, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
 		assertNotNull(lateAlert);
 		assertEquals(0, queryReservations.getReconciliations(tenant, true, 0, 20).items().size());
+	}
+
+	@Test
+	void d14LateHttpCannotOverwritePaidCheckpointOrRelease() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID ord1 = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D3-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord1, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("3"), "chai", 0, new BigDecimal("10000"), 1L))));
+
+		// Advance past 10m expiry
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
+
+		UUID id = res.reservationId();
+		String key = "d14-recheck";
+		String hash = com.ragpos.inventory_service.adapter.out.persistence.CanonicalRequestHasher.hash(
+				com.ragpos.inventory_service.domain.model.InventoryOperationType.RECHECK_RESERVATION,
+				id, "MANUAL_RECHECK", Map.of("reservationId", id.toString()));
+		var first = (RecheckStartOutcome.Proceed) reservationStore.beginOrReplayRecheck(tenant, id, OWNER, key, hash);
+		TestClockConfig.NOW.updateAndGet(now -> now.plusSeconds(180));
+		var second = (RecheckStartOutcome.Proceed) reservationStore.beginOrReplayRecheck(tenant, id, OWNER, key, hash);
+		reservationStore.recordRecheckHttpOutcome(tenant, id, OWNER, key, VerificationOutcome.PAID,
+				second.lockToken(), second.fenceVersion(), TestClockConfig.NOW.get(), "paid");
+		assertThrows(InventoryException.class, () -> reservationStore.recordRecheckHttpOutcome(
+				tenant, id, OWNER, key, VerificationOutcome.CLOSED_UNPAID,
+				first.lockToken(), first.fenceVersion(), TestClockConfig.NOW.get(), "stale"));
+		assertEquals("PAID_CONFIRMED", reconcileReservations.manualRecheck(tenant, OWNER, id, key).outcome());
+		assertEquals("RESERVATION_PAID", assertThrows(InventoryException.class, () ->
+				releaseOrderReservation.execute(new ReleaseOrderCommand(tenant, id, ord1, "d14-release",
+						"order-service", true, ReleaseReasonCode.CUSTOMER_CHANGED_MIND, "late", OWNER))).code());
+		assertEquals(0, new BigDecimal("3").compareTo(reservedOf(tenant, prod)));
 	}
 
 	@Test
