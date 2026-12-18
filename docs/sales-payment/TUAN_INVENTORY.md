@@ -24,7 +24,39 @@ Xem [ca thử và hợp đồng đề xuất](HOP_DONG.md) và [kế hoạch chu
 
 Phạm vi là nhánh feat/inventory-reservations. Các ví dụ độc lập dùng UUID giả, thời gian UTC và số JSON. Các trường bắt buộc trừ khi ghi tùy chọn. Đã thử với mock và PostgreSQL cô lập. Chưa xác minh bằng Order hoặc Payment thật.
 
-**Chặn tích hợp.** main 9a55133 có InternalReservationController cùng base path, GET /{id}, POST /{id}/guarantee và /commit. QrReservationGuardHttpClient gọi guarantee. Hai bản reserve/release khác DTO. Không đăng ký đồng thời hai controller. Nhóm cần chốt chuyển đổi client, trách nhiệm giữ hàng, schema và xử lý đơn đang thu trước khi hợp nhất. Chưa có bằng chứng hai bên chấp thuận thay guarantee bằng verify-and-close-unpaid.
+### Đợt 16 · Chuyển đổi từ main 9a55133
+
+Đã hợp nhất base f7bd164. Một JdbcReservationStore ghi S/R và ledger. ReservationExpiryScheduler gọi ReconcileReservations. GET payment-state chỉ có giá trị tham khảo, không quyết định nhả. Cần nâng cấp client Order trước rollout. Writer cũ không ghi trạng thái giá nên không chạy được cùng constraint 005. Tạm ngừng ghi, xử lý hết ACTIVE cũ bằng quy trình đối soát có bằng chứng, kiểm tra preflight, áp dụng 005 và chuyển đồng bộ các writer. Không chạy song song writer 004 với 005.
+
+#### API dùng ragpos-common
+
+Base `/internal/inventory/reservations`. X-Internal-Token dùng INTERNAL_AUTH_SECRET theo cấu hình chung hiện hành. X-Tenant-Id là UUID bắt buộc, X-Source-Service là order-service hoặc payment-service, X-Actor-User-Id tùy chọn. Token dùng chung không chứng minh độc lập danh tính từng caller. Chỉ dùng trong mạng nội bộ tin cậy, chờ nhóm thống nhất credential riêng cho các caller cũ. Không gửi đồng thời hai cơ chế. Khi có token, request đi qua nhánh ragpos-common.
+
+| Method và suffix | Caller và kết quả | So với client main |
+|---|---|---|
+| POST base | Order gửi Idempotency-Key UUID và orderId, lines. 201 ReservationView | Bổ sung unitCode, quantityScale, expectedUnitPrice. Thiếu trả 400 PRICE_EVIDENCE_REQUIRED. expectedProductVersion tùy chọn |
+| GET /{id} | Order hoặc Payment, 200 ReservationView có status, guaranteed, expiresAt, requiresReconciliation và lines | Đọc theo tenant và ID, không dùng GET làm khóa thu |
+| POST /{id}/guarantee | Order cho QR hoặc Payment cho tiền mặt. 200 ReservationView, 404/409 khi không đủ điều kiện | Giữ body orderId và operationId |
+| POST /{id}/release | Order gửi reason, reasonCode, orderId, requestKey, paymentClosedVerified=true | Chỉ reason trả 409 PAYMENT_NOT_CLOSED. Guaranteed phải qua đối soát đóng thu |
+| POST /{id}/commit | Order gửi cùng operationId, paymentId, paidAt, items và orderId như issue. Tenant lấy từ header | Chỉ orderId trả 400 PAYMENT_PROOF_REQUIRED. 200 trả reservationId, orderId, stockOperationId, lines với transactionId |
+
+Ví dụ reserve và guarantee kế tiếp, mỗi body là một request riêng.
+
+```json
+{"orderId":"00000000-0000-4000-8000-000000000079","lines":[{"orderItemId":"00000000-0000-4000-8000-000000000076","productId":"00000000-0000-4000-8000-000000000080","quantity":2,"unitCode":"chai","quantityScale":0,"expectedUnitPrice":25000}]}
+```
+
+```json
+{"orderId":"00000000-0000-4000-8000-000000000079","operationId":"00000000-0000-4000-8000-000000000087"}
+```
+
+Guarantee khóa dòng và chỉ cấp cho ACTIVE + VERIFIED còn hạn, chưa đối soát. Không đổi expiresAt. Một bản ghi GUARANTEE_RESERVATION cho mỗi tenant/reservation. Cash có thể thay QR, QR không hạ bảo vệ cash. Đây là bảo vệ hàng, Payment vẫn phải chống thu trùng và điều phối đổi phương thức. Sau hạn không cấp mới. UNKNOWN/PROCESSING và PAID đều không nhả. Nếu chưa bật close, guaranteed chưa xuất sẽ tiếp tục giữ hàng, kể cả khi Order yêu cầu hủy. Không rollout cho đến khi có đường đóng thu an toàn được kiểm chứng.
+
+Lỗi ragpos-common dùng errorCode. Thiếu tồn và kiểm kê lần lượt là INSUFFICIENT_STOCK và COUNT_LOCKED. Với PRICE_CHANGED_BEFORE_RESERVE có thêm lineErrors và currentSellingPrice nếu Product có giá. Order main hiện chỉ nhận diện hai lỗi từ chối tồn và kiểm kê, cần bổ sung xử lý giá. Giữ HALF_UP nguyên VND theo spec, chưa chốt đề xuất hai chữ số.
+
+#### API dùng credential riêng
+
+Các ví dụ dưới đây dùng X-Internal-Service-Credential. Inventory phân quyền từ map credential, tenant từ body/query phải do caller xác thực. Không gửi X-Internal-Token cho nhóm này.
 
 ### Endpoint đã triển khai
 
@@ -106,13 +138,13 @@ Khóa theo tenant + operationType + operationId UUID (reserve/issue) hoặc requ
 
 400 INVALID_REQUEST, INVALID_LINE, DUPLICATE_ORDER_ITEM, DUPLICATE_ORDER_PRODUCT, PAYMENT_PROOF_REQUIRED. 404 RESERVATION_NOT_FOUND. 409 gồm lỗi giá, RESERVATION_LINE_MISMATCH, PAYMENT_NOT_CLOSED, PAYMENT_UNRESOLVED, RESERVATION_PAID, RESERVATION_ALREADY_COMMITTED. Đọc lineErrors cho từng dòng, availableQuantity nếu có. Khi 503 hoặc mất kết nối, giữ trạng thái chờ và retry cùng khóa.
 
-### Endpoint đề xuất, chờ Order/Payment xác nhận
+### Đối soát khi đến hạn
 
 | Method | Caller → receiver | Trạng thái |
 |---|---|---|
-| POST /internal/orders/{orderId}/verify-and-close-unpaid | Inventory → Order | Client HTTP đã thử mock, receiver chưa xác minh, mặc định tắt |
+| POST /internal/orders/{orderId}/verify-and-close-unpaid | Inventory → Order | Order báo đã triển khai và test PostgreSQL. Inventory đã thử mock, chưa xác minh receiver, mặc định tắt |
 
-Header Idempotency-Key là UUID. Body và phản hồi 2xx mẫu
+Gửi X-Internal-Service-Credential riêng của inventory-service, X-Tenant-Id trùng tenantId trong body và Idempotency-Key UUID. Body và phản hồi 2xx mẫu
 
 ```json
 {"tenantId":"00000000-0000-4000-8000-000000000084","orderId":"00000000-0000-4000-8000-000000000079","reservationId":"00000000-0000-4000-8000-000000000082"}
@@ -125,21 +157,35 @@ TTL 10 phút cố định. Order tuần tự hóa bắt đầu thu và đóng th
 
 Khóa manual theo tenant + RECHECK_RESERVATION + requestKey, ràng buộc actor và reservation. Khóa HTTP riêng dùng UUID.nameUUIDFromBytes UTF-8 của `close-v1:{tenantId}:{reservationId}:{reconciliation_attempts}`. Lưu bộ đếm trong 005. Scheduler và manual dùng chung lượt. Timeout, crash, lỗi HTTP hoặc outcome không hợp lệ giữ nguyên bộ đếm. Retry sau takeover dùng lại key. Sau khi commit UNKNOWN/PROCESSING hợp lệ, lần đối soát mới dùng key mới. Checkpoint đúng token/fence được finalize không gọi lại. Receiver phải lưu và replay kết quả theo key và payload, chống trùng kể cả khi xử lý đồng thời, từ chối thay payload. Chưa có đảm bảo exactly-once xuyên dịch vụ.
 
-R15 đề xuất kiểm tra ngay khi hết hạn, mỗi 30 giây trong 5 phút đầu rồi mỗi 5 phút. Chờ Payment chốt lịch. Quá 5 phút chưa rõ thì cảnh báo Chủ hộ một lần. R16 chỉ Chủ hộ đúng hộ được yêu cầu kiểm tra lại, không có quyền ép nhả.
+R15 theo trao đổi đợt 16 kiểm tra ngay khi hết hạn, mỗi 30 giây trong 5 phút đầu rồi mỗi 5 phút. Thời gian thực tế có độ trễ polling và gọi mạng. Từ mốc 5 phút chưa rõ thì cảnh báo Chủ hộ một lần. R16 chỉ Chủ hộ đúng hộ được yêu cầu kiểm tra lại, không có quyền ép nhả.
 
 ### Credential
 
-Mọi chiều dùng X-Internal-Service-Credential. Không gửi danh tính qua header tự khai. Bên nhận cấu hình map serviceId → giá trị riêng, khớp biến caller. Không trùng giữa các caller. 401 INVALID_INTERNAL_CREDENTIAL khi thiếu/sai, 403 INTERNAL_SERVICE_FORBIDDEN khi sai quyền trên Inventory. Tenant từ Order đã xác thực phải đi cùng mọi request và khớp tài nguyên. Credential dịch vụ không tự chứng minh quyền người dùng trong hộ.
+Bảng này chỉ áp dụng cho các luồng X-Internal-Service-Credential. Không gửi danh tính qua header tự khai. Bên nhận cấu hình map serviceId → giá trị riêng, khớp biến caller. Không trùng giữa các caller. 401 INVALID_INTERNAL_CREDENTIAL khi thiếu/sai, 403 INTERNAL_SERVICE_FORBIDDEN khi sai quyền trên Inventory. Tenant từ Order đã xác thực phải đi cùng mọi request và khớp tài nguyên. Credential dịch vụ không tự chứng minh quyền người dùng trong hộ.
 
 | Caller → receiver | Identity | URL, biến caller | Map receiver và quyền |
 |---|---|---|---|
 | Order → Product | order-service | PRODUCT_SERVICE_URL, ORDER_PRODUCT_CREDENTIAL | product.internal-auth.credentials[order-service], đọc Product |
 | Order → Inventory | order-service | INVENTORY_SERVICE_URL, ORDER_INVENTORY_CREDENTIAL | inventory.internal-auth.credentials[order-service], count-status, reservations và operations nêu trên |
 | Inventory → Product | inventory-service | PRODUCT_SERVICE_URL, INVENTORY_INTERNAL_SERVICE_CREDENTIAL | product.internal-auth.credentials[inventory-service], đọc Product |
-| Inventory → Order | inventory-service | INVENTORY_ORDER_BASE_URL, INVENTORY_ORDER_SERVICE_CREDENTIAL | Chờ Order xác nhận map và quyền verify-and-close-unpaid |
+| Inventory → Order | inventory-service | ORDER_SERVICE_URL, INVENTORY_ORDER_SERVICE_CREDENTIAL | Chờ Order xác nhận map và quyền verify-and-close-unpaid |
 | Payment → Inventory | payment-service | Chờ Payment cung cấp cấu hình | inventory.internal-auth.credentials[payment-service], chỉ late-payment-alert |
 
 Có thể bind qua Spring application config hoặc SPRING_APPLICATION_JSON với đúng key có dấu gạch ngang. INVENTORY_ORDER_IDEMPOTENT_CLOSE_ENABLED mặc định false. Chỉ bật sau khi kiểm chứng guarantee và replay phía nhận. Không dùng credential gọi Product thay cho Order.
+
+### Replay, recovery và sự kiện
+
+Order đề xuất key cố định `close-unpaid:{reservationId}`. Chỉ chuyển khi receiver chứng minh cùng key đánh giá lại UNKNOWN, xử lý cạnh tranh PROCESSING, replay PAID và CLOSED_UNPAID ổn định, kiểm tra fingerprint tenant/order/reservation và không tạo tác động trùng sau mất phản hồi. Chưa thấy receiver trong origin/main 9a55133 hay origin/codex/order-payment-pos b29e769. Không bật client dựa riêng vào thông báo triển khai.
+
+Sau mất phản hồi xuất, ưu tiên retry cùng operationId, cùng dữ liệu và thứ tự dòng. GET by-order lấy created_at DESC rồi reservation_id DESC. Đối chiếu đúng reservationId trước khi dùng. Khi COMMITTED, stockOperationId và lineTransactions lấy từ SALE_OUT. Mỗi dòng có stockOperationId, orderItemId, productId và saleTransactionId. Nếu không có ledger thì trả null và danh sách trống, cần đối soát.
+
+RESERVATION_EXPIRED được enqueue trong transaction chuyển VERIFIED sang EXPIRED sau CLOSED_UNPAID. Envelope dùng event_id UUID bền vững làm eventId, tenant_id làm tenantId, event_type, schema_version=1, aggregate_type=RESERVATION và aggregate_id=reservationId. Payload chứa tenantId, orderId, reservationId, expiredAt UTC và reasonCode=EXPIRED. Receiver cần kiểm tra tenant, version, liên kết đơn và chống xử lý trùng theo (tenantId, eventId) nguyên tử với cập nhật Order. Gửi lại cùng eventId. Chưa chọn transport. Adapter callback cũ mặc định tắt qua INVENTORY_ORDER_EXPIRY_CALLBACK_ENABLED, không dùng credential của Product.
+
+Ví dụ envelope logic, chưa phải lựa chọn wire format.
+
+```json
+{"eventId":"00000000-0000-4000-8000-000000000099","tenantId":"00000000-0000-4000-8000-000000000084","eventType":"RESERVATION_EXPIRED","schemaVersion":1,"aggregateType":"RESERVATION","aggregateId":"00000000-0000-4000-8000-000000000082","payload":{"tenantId":"00000000-0000-4000-8000-000000000084","reservationId":"00000000-0000-4000-8000-000000000082","orderId":"00000000-0000-4000-8000-000000000079","expiredAt":"2026-12-18T09:10:00Z","reasonCode":"EXPIRED"}}
+```
 
 ### Bảy luồng phối hợp
 
@@ -150,6 +196,8 @@ sequenceDiagram
     Order->>Inventory: Reserve
     Inventory->>Product: Pre-check và post-check P15
     Inventory-->>Order: ACTIVE VERIFIED
+    Order->>Inventory: Guarantee QR hoặc Payment gọi cho cash
+    Inventory-->>Order: Giữ hàng còn hạn
     Order->>Payment: Bắt đầu thu trong hạn
     Payment-->>Order: PAID
     Order->>Inventory: Issue
