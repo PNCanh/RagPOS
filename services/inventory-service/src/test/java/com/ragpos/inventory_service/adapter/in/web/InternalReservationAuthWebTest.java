@@ -168,4 +168,26 @@ class InternalReservationAuthWebTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_INTERNAL_CREDENTIAL"));
 	}
+
+	@Test
+	void tokenRequiresAnAllowedSource() throws Exception {
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET).header("X-Tenant-Id", tenantId))
+				.andExpect(status().isForbidden());
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET).header("X-Tenant-Id", tenantId)
+				.header("X-Source-Service", "product-service")).andExpect(status().isForbidden());
+		verify(reservations, never()).get(any(), any());
+	}
+
+	@Test
+	void mixedCredentialsMustNeverSelectTheTokenRoute() throws Exception {
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET)
+				.header("X-Internal-Service-Credential", UUID.randomUUID())
+				.header("X-Tenant-Id", tenantId)
+				.header("X-Source-Service", "order-service"))
+				.andExpect(status().isUnauthorized());
+		verify(reservations, never()).get(any(), any());
+	}
 }

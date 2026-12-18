@@ -158,6 +158,26 @@ class ReservationPostgresIntegrationTest {
 	}
 
 	@Test
+	void p15RejectsStaleVersionEvenAtSamePriceAndAcceptsReconfirmedQuote() {
+		UUID tenant = UUID.randomUUID(), prod = UUID.randomUUID(), order = UUID.randomUUID(), item = UUID.randomUUID();
+		var price = new BigDecimal("12500");
+		seedStock(tenant, prod, "P15", "chai", 0, price, 2L, BigDecimal.TEN);
+		for (var line : List.of(
+				new ReserveLine(item, prod, BigDecimal.ONE, "chai", 0, price, 1L),
+				new ReserveLine(item, prod, BigDecimal.ONE, "chai", 0, new BigDecimal("12000"), null))) {
+			var error = assertThrows(InventoryException.class, () -> reserveOrderStock.execute(new ReserveCommand(
+					tenant, order, UUID.randomUUID(), "order-service", List.of(line))));
+			assertEquals("PRICE_CHANGED_BEFORE_RESERVE", error.code());
+			assertEquals(0, price.compareTo(error.lineErrors().getFirst().currentSellingPrice()));
+			assertEquals(0, reservedOf(tenant, prod).signum());
+		}
+		var accepted = reserveOrderStock.execute(new ReserveCommand(tenant, order, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(item, prod, BigDecimal.ONE, "chai", 0, price, 2L))));
+		assertEquals("VERIFIED", accepted.priceVerificationStatus().name());
+		assertEquals(0, BigDecimal.ONE.compareTo(reservedOf(tenant, prod)));
+	}
+
+	@Test
 	void migration005SchemaImmutableHistoryAndLegacyRowsWorkInPostgres() {
 		Integer migCount = jdbc.queryForObject(
 				"SELECT count(*) FROM ragpos_meta.schema_migrations WHERE version = '005_sales_reconciliation'",
@@ -746,7 +766,7 @@ class ReservationPostgresIntegrationTest {
 	}
 
 	@Test
-	void d14RemoteAttemptSurvivesLossAndAdvancesAfterBusinessUnknown() {
+	void stableKeyAcrossManualLossSchedulerUnknownAndManualPaid() {
 		UUID tenant = UUID.randomUUID();
 		UUID prod = UUID.randomUUID();
 		UUID ord1 = UUID.randomUUID();
@@ -760,23 +780,20 @@ class ReservationPostgresIntegrationTest {
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
 
 		UUID id = res.reservationId();
-		var attempts = new java.util.ArrayList<UUID>();
-		var remote = new java.util.HashMap<UUID, VerificationOutcome>();
+		var attempts = new java.util.ArrayList<String>();
 		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ord1), eq(id), any())).thenAnswer(call -> {
-			UUID key = call.getArgument(3);
-			attempts.add(key);
-			var result = remote.computeIfAbsent(key, k -> remote.isEmpty()
-					? VerificationOutcome.UNKNOWN : VerificationOutcome.PAID);
-			return attempts.size() == 1 ? VerificationOutcome.INDETERMINATE : result;
+			attempts.add(call.getArgument(3));
+			return switch (attempts.size()) {
+				case 1 -> VerificationOutcome.INDETERMINATE;
+				case 2 -> VerificationOutcome.UNKNOWN;
+				default -> VerificationOutcome.PAID;
+			};
 		});
 		reconcileReservations.manualRecheck(tenant, OWNER, id, "lost-response");
 		TestClockConfig.NOW.updateAndGet(now -> now.plusSeconds(310));
 		reconcileReservations.processDueReservations(TestClockConfig.NOW.get());
 		assertEquals("PAID_CONFIRMED", reconcileReservations.manualRecheck(tenant, OWNER, id, "new-attempt").outcome());
-		assertEquals(3, attempts.size());
-		assertEquals(attempts.getFirst(), attempts.get(1));
-		assertFalse(attempts.getFirst().equals(attempts.getLast()));
-		assertEquals(2, remote.size());
+		assertEquals(java.util.Collections.nCopies(3, "close-unpaid:" + id), attempts);
 		assertEquals(2, jdbc.queryForObject("""
 				SELECT count(*) FROM reservation_history
 				WHERE tenant_id=? AND reservation_id=? AND action='RECONCILE'

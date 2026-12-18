@@ -81,7 +81,7 @@ public class InternalSalesInventoryController {
 										i.expectedProductVersion()))
 						.toList();
 		ReservationResult result = reserveOrderStock.execute(new ReserveCommand(
-				request.tenantId(), request.orderId(), request.operationId(), caller, lines));
+				checkedTenant(httpRequest, request.tenantId()), request.orderId(), request.operationId(), caller, lines));
 		return ResponseEntity.ok(result);
 	}
 
@@ -97,7 +97,7 @@ public class InternalSalesInventoryController {
 		ReleaseReasonCode code = ReleaseReasonCode.fromOrderRequest(request.reasonCode());
 		boolean closed = Boolean.TRUE.equals(request.paymentClosedVerified());
 		ReleaseResult result = releaseOrderReservation.execute(new ReleaseOrderCommand(
-				request.tenantId(),
+				checkedTenant(httpRequest, request.tenantId()),
 				reservationId,
 				request.orderId(),
 				request.requestKey(),
@@ -124,7 +124,7 @@ public class InternalSalesInventoryController {
 						.map(i -> i == null ? null : new IssueLineInput(i.orderItemId(), i.productId(), i.quantity()))
 						.toList();
 		IssueResult result = issueOrderStock.execute(new IssueOrderCommand(
-				request.tenantId(),
+				checkedTenant(httpRequest, request.tenantId()),
 				reservationId,
 				request.orderId(),
 				request.operationId(),
@@ -160,7 +160,7 @@ public class InternalSalesInventoryController {
 			throw InventoryException.badRequest("INVALID_REQUEST", "Thiếu nội dung cảnh báo thu muộn.");
 		}
 		UUID alertId = reconcileReservations.recordLatePaymentAfterRelease(new LatePaymentCommand(
-				request.tenantId(),
+				checkedTenant(httpRequest, request.tenantId()),
 				reservationId,
 				request.orderId(),
 				request.paymentId(),
@@ -176,7 +176,15 @@ public class InternalSalesInventoryController {
 			@PathVariable UUID orderId,
 			@RequestParam("tenantId") UUID tenantId) {
 		verifiedCaller(httpRequest, InternalServiceAuthInterceptor.CALLER_ORDER);
-		return ResponseEntity.ok(queryReservations.findByOrderId(tenantId, orderId));
+		return ResponseEntity.ok(queryReservations.findByOrderId(checkedTenant(httpRequest, tenantId), orderId));
+	}
+
+	private static UUID checkedTenant(HttpServletRequest request, UUID tenantId) {
+		String header = request.getHeader("X-Tenant-Id");
+		if (header != null && (tenantId == null || !tenantId.toString().equalsIgnoreCase(header))) {
+			throw InventoryException.forbidden("TENANT_MISMATCH", "Tenant không khớp.");
+		}
+		return tenantId;
 	}
 
 	private static String verifiedCaller(HttpServletRequest req, String requiredCaller) {

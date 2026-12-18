@@ -94,7 +94,7 @@ public class ReconcileReservations {
 			try {
 				outcome = reconciliationClient.verifyAndCloseUnpaid(
 						due.tenantId(), due.orderId(), due.reservationId(),
-						attemptId(due.tenantId(), due.reservationId(), due.reconciliationAttempts()));
+						closeKey(due.reservationId()));
 			} catch (RuntimeException ex) {
 				log.warn("Reconciliation client error for reservation {}: {}", due.reservationId(), ex.getClass().getSimpleName());
 				outcome = VerificationOutcome.INDETERMINATE;
@@ -160,7 +160,7 @@ public class ReconcileReservations {
 		}
 		RecheckStartOutcome.Proceed proceed = (RecheckStartOutcome.Proceed) start;
 		VerificationOutcome outcome = reconciliationClient.verifyAndCloseUnpaid(
-				tenantId, proceed.orderId(), reservationId, attemptId(tenantId, reservationId, proceed.attempts()));
+				tenantId, proceed.orderId(), reservationId, closeKey(reservationId));
 		Instant httpNow = clock.instant();
 		String detail = detailForManualRecheck(outcome);
 		store.recordRecheckHttpOutcome(
@@ -171,10 +171,8 @@ public class ReconcileReservations {
 				proceed.lockToken(), proceed.fenceVersion(), clock.instant(), detail);
 	}
 
-	// The persisted counter advances only on a committed business response, never on lease takeover.
-	private static UUID attemptId(UUID tenant, UUID reservation, int completed) {
-		return UUID.nameUUIDFromBytes(("close-v1:" + tenant + ":" + reservation + ":" + completed)
-				.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+	private static String closeKey(UUID reservationId) {
+		return "close-unpaid:" + reservationId;
 	}
 
 	private static String detailForManualRecheck(VerificationOutcome outcome) {

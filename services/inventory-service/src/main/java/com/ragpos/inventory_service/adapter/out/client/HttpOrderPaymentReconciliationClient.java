@@ -19,7 +19,7 @@ import org.springframework.web.client.RestClientException;
 
 /**
  * Verifies & closes unpaid orders against Order/Payment before releasing expired reservations (R07-R09).
- * Always keeps the same attempt when base URL is unconfigured or unreachable — never fabricates CLOSED_UNPAID or PAID.
+ * Always keeps the same key when base URL is unconfigured or unreachable — never fabricates CLOSED_UNPAID or PAID.
  */
 @Component
 public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconciliationClient {
@@ -59,15 +59,15 @@ public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconci
 	}
 
 	@Override
-	public VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId, UUID attemptId) {
-		if (attemptId == null || serviceCredential.isBlank() || restClient == null || tenantId == null || orderId == null || reservationId == null) {
+	public VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId, String closeKey) {
+		if (closeKey == null || closeKey.isBlank() || serviceCredential.isBlank() || restClient == null || tenantId == null || orderId == null || reservationId == null) {
 			return VerificationOutcome.INDETERMINATE;
 		}
 		try {
 			RestClient.RequestBodySpec req = restClient.post()
 					.uri("/internal/orders/{orderId}/verify-and-close-unpaid", orderId)
 					.header("X-Tenant-Id", tenantId.toString())
-					.header("Idempotency-Key", attemptId.toString())
+					.header("Idempotency-Key", closeKey)
 					.contentType(MediaType.APPLICATION_JSON);
 			req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
 			ReconcileResponse body = req.body(Map.of(

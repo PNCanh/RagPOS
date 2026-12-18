@@ -128,10 +128,13 @@ class ReservationControllersTest {
 		when(issueOrderStock.execute(any())).thenReturn(
 				new IssueResult(UUID.randomUUID(), resId, NOW, Map.of(orderItemId, UUID.randomUUID())));
 		when(reconcileReservations.recordLatePaymentAfterRelease(any())).thenReturn(UUID.randomUUID());
+		UUID stock = UUID.randomUUID(), sale = UUID.randomUUID();
 		when(reservationStore.findByOrderId(tenantId, orderId)).thenReturn(Optional.of(
 				new OrderReservationLookupView(
-						resId, orderId, ReservationStatus.ACTIVE, PriceVerificationStatus.VERIFIED,
-						false, NOW.plusSeconds(600), null, null, null, null, List.of(), null, List.of())));
+						resId, orderId, ReservationStatus.COMMITTED, PriceVerificationStatus.VERIFIED,
+						false, NOW.plusSeconds(600), NOW, null, null, null, List.of(), stock,
+						List.of(new com.ragpos.inventory_service.application.port.out.ReservationStore.SaleTransaction(
+								stock, orderItemId, productId, sale)))));
 		when(operationLookup.findInternalOrderOp(any(), any(), any())).thenAnswer(inv -> {
 			String opType = inv.getArgument(1, String.class);
 			String key = inv.getArgument(2, String.class);
@@ -198,7 +201,18 @@ class ReservationControllersTest {
 		internalMvc.perform(get("/internal/inventory/reservations/by-order/" + orderId + "?tenantId=" + tenantId)
 						.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.reservationId").value(resId.toString()));
+				.andExpect(jsonPath("$.reservationId").value(resId.toString()))
+				.andExpect(jsonPath("$.status").value("COMMITTED"))
+				.andExpect(jsonPath("$.stockOperationId").value(stock.toString()))
+				.andExpect(jsonPath("$.lineTransactions[0].orderItemId").value(orderItemId.toString()))
+				.andExpect(jsonPath("$.lineTransactions[0].productId").value(productId.toString()))
+				.andExpect(jsonPath("$.lineTransactions[0].saleTransactionId").value(sale.toString()));
+
+		String lookup = "/internal/inventory/reservations/by-order/" + orderId + "?tenantId=" + tenantId;
+		internalMvc.perform(get(lookup).header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")
+				.header("X-Tenant-Id", UUID.randomUUID())).andExpect(status().isForbidden());
+		internalMvc.perform(get(lookup).header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")
+				.header("X-Source-Service", "payment-service")).andExpect(status().isForbidden());
 
 		// payment-service allowed ONLY on late-payment-alert -> 202
 		internalMvc.perform(post("/internal/inventory/reservations/" + resId + "/late-payment-alert")

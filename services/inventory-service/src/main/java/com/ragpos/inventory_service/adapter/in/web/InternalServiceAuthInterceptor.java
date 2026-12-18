@@ -41,6 +41,10 @@ public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+		if (request.getHeader("X-Internal-Token") != null
+				&& request.getHeader(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER) != null) {
+			throw InventoryException.unauthorized("AMBIGUOUS_INTERNAL_CREDENTIAL", "Chỉ dùng một cơ chế xác thực nội bộ.");
+		}
 		if (handler instanceof org.springframework.web.method.HandlerMethod method
 				&& method.getBeanType() == InternalReservationController.class) {
 			Object value = request.getAttribute(com.ragpos.common.security.AuthenticatedPrincipal.REQUEST_ATTRIBUTE);
@@ -59,6 +63,10 @@ public class InternalServiceAuthInterceptor implements HandlerInterceptor {
 				.orElseThrow(() -> InventoryException.unauthorized(
 						"INVALID_INTERNAL_CREDENTIAL", "Thiếu hoặc sai thông tin xác thực dịch vụ nội bộ."));
 
+		String source = request.getHeader("X-Source-Service");
+		if (source != null && !identity.serviceId().equals(source)) {
+			throw InventoryException.forbidden("INTERNAL_SERVICE_FORBIDDEN", "Danh tính dịch vụ không khớp.");
+		}
 		if (!isAllowed(identity.serviceId(), request.getMethod(), request.getRequestURI())) {
 			throw InventoryException.forbidden(
 					"INTERNAL_SERVICE_FORBIDDEN", "Dịch vụ không được phép truy cập endpoint nội bộ này.");

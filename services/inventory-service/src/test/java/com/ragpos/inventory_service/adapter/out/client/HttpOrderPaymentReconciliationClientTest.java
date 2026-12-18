@@ -18,7 +18,7 @@ class HttpOrderPaymentReconciliationClientTest {
 		var tenant = UUID.randomUUID();
 		var reservation = UUID.randomUUID();
 		var order = UUID.randomUUID();
-		var key = UUID.randomUUID();
+		var key = "close-unpaid:" + reservation;
 		var credential = UUID.randomUUID().toString();
 		var keys = ConcurrentHashMap.newKeySet();
 		var calls = new AtomicInteger();
@@ -59,14 +59,15 @@ class HttpOrderPaymentReconciliationClientTest {
 			var client = new HttpOrderPaymentReconciliationClient(url, credential, true);
 			assertEquals(VerificationOutcome.INDETERMINATE, client.verifyAndCloseUnpaid(tenant, order, reservation, key));
 			assertEquals(VerificationOutcome.CLOSED_UNPAID, client.verifyAndCloseUnpaid(tenant, order, reservation, key));
-			assertEquals(java.util.Set.of(key.toString()), keys);
-			assertEquals(VerificationOutcome.UNKNOWN, client.verifyAndCloseUnpaid(tenant, order, reservation, UUID.randomUUID()));
+			assertEquals(java.util.Set.of("close-unpaid:" + reservation), keys);
+			assertEquals(VerificationOutcome.UNKNOWN, client.verifyAndCloseUnpaid(tenant, order, reservation, key));
 			for (int i = 0; i < 2; i++) {
-				assertEquals(VerificationOutcome.INDETERMINATE, client.verifyAndCloseUnpaid(tenant, order, reservation, UUID.randomUUID()));
+				assertEquals(VerificationOutcome.INDETERMINATE, client.verifyAndCloseUnpaid(tenant, order, reservation, key));
 			}
 			var shortTimeout = new HttpOrderPaymentReconciliationClient(url, credential, Duration.ofSeconds(1), Duration.ofMillis(300));
-			assertEquals(VerificationOutcome.INDETERMINATE, shortTimeout.verifyAndCloseUnpaid(tenant, order, reservation, UUID.randomUUID()));
+			assertEquals(VerificationOutcome.INDETERMINATE, shortTimeout.verifyAndCloseUnpaid(tenant, order, reservation, key));
 			assertEquals(6, calls.get());
+			assertEquals(java.util.Set.of(key), keys);
 		} finally {
 			unblock.countDown();
 			server.stop(0);

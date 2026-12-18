@@ -350,6 +350,19 @@ class OrderReservationPostgresIntegrationTest {
 	}
 
 	@Test
+	void byOrderScopesTenantAndBreaksCreationTimeTiesByReservationId() {
+		UUID tenant = UUID.randomUUID(), order = UUID.randomUUID(), product = balance(tenant, "10", 0);
+		var first = manage.reserve(tenant, null, SOURCE, key("lookup1"), request(order, product, "1"));
+		manage.release(tenant, null, SOURCE, first.reservationId(), cancel(order));
+		var second = manage.reserve(tenant, null, SOURCE, key("lookup2"), request(order, product, "1"));
+		assertTrue(store.findByOrderId(UUID.randomUUID(), order).isEmpty());
+		jdbc.update("UPDATE stock_reservations SET created_at=now()-interval '1 minute' WHERE tenant_id=? AND order_id=?", tenant, order);
+		var expected = java.util.stream.Stream.of(first.reservationId(), second.reservationId())
+				.max(java.util.Comparator.comparing(UUID::toString)).orElseThrow();
+		assertEquals(expected, store.findByOrderId(tenant, order).orElseThrow().reservationId());
+	}
+
+	@Test
 	void commitOfReleasedHoldIs409() {
 		UUID tenant = UUID.randomUUID();
 		UUID product = balance(tenant, "10", 0);
@@ -367,10 +380,10 @@ class OrderReservationPostgresIntegrationTest {
 		var hold = manage.reserve(tenant, null, SOURCE, key("close-first"), request(order, product, "2"));
 		UUID id = hold.reservationId();
 		makeOverdue(tenant, id);
-		var decisions = new java.util.HashMap<UUID, OrderPaymentReconciliationClient.VerificationOutcome>();
+		var decisions = new java.util.HashMap<String, OrderPaymentReconciliationClient.VerificationOutcome>();
 		var calls = new java.util.concurrent.atomic.AtomicInteger();
 		when(remote.verifyAndCloseUnpaid(eq(tenant), eq(order), eq(id), any())).thenAnswer(invocation -> {
-			UUID attempt = invocation.getArgument(3);
+			String attempt = invocation.getArgument(3);
 			var decision = decisions.computeIfAbsent(attempt, ignored -> CLOSED_UNPAID);
 			return calls.incrementAndGet() == 1 ? INDETERMINATE : decision;
 		});
@@ -379,7 +392,7 @@ class OrderReservationPostgresIntegrationTest {
 		assertThrows(InventoryException.class, () -> manage.guarantee(tenant, null, "payment-service", id, order, UUID.randomUUID()));
 		assertEquals("CLOSED_UNPAID", reconcile.manualRecheck(tenant, UUID.randomUUID(), id, "recover").outcome());
 		assertEquals(2, calls.get());
-		assertEquals(1, decisions.size());
+		assertEquals(java.util.Set.of("close-unpaid:" + id), decisions.keySet());
 		assertThrows(InventoryException.class, () -> manage.commit(tenant, null, SOURCE, id, sale(hold, order)));
 		assertEquals("EXPIRED", manage.get(tenant, id).status());
 		assertEquals(BigDecimal.TEN, dec(balanceRow(tenant, product).get("on_hand_quantity")));
@@ -445,6 +458,12 @@ class OrderReservationPostgresIntegrationTest {
 		when(remote.verifyAndCloseUnpaid(eq(tenant), eq(order), any(), any())).thenReturn(UNKNOWN);
 		reconcile.processDueReservations(java.time.Instant.now());
 		assertEquals("ACTIVE", manage.get(tenant, hold.reservationId()).status());
+		assertEquals("PAYMENT_UNRESOLVED", assertThrows(InventoryException.class,
+				() -> manage.release(tenant, null, SOURCE, hold.reservationId(), cancel(order))).code());
+		assertEquals(BigDecimal.TEN, dec(balanceRow(tenant, product).get("on_hand_quantity")));
+		assertEquals(new BigDecimal("2"), dec(balanceRow(tenant, product).get("reserved_quantity")));
+		assertEquals(0, countRows("SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_id=?",
+				tenant, hold.reservationId()));
 	}
 
 	@Test

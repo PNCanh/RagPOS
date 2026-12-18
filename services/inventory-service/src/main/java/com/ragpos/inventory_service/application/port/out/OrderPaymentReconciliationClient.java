@@ -4,7 +4,7 @@ import java.util.UUID;
 
 public interface OrderPaymentReconciliationClient {
 
-	VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId, UUID attemptId);
+	VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId, String closeKey);
 
 	enum VerificationOutcome {
 		CLOSED_UNPAID,
