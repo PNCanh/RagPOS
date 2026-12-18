@@ -1,4 +1,5 @@
-export type RoleCode = "OWNER" | "MANAGER" | "CASHIER" | "WAREHOUSE_STAFF" | "ADMIN";
+import type { RoleCode } from "./auth";
+export type { RoleCode };
 
 export interface AuthProfile {
   userId: string;

@@ -26,6 +26,7 @@ type SessionState = {
 const Context = createContext<SessionState | null>(null);
 
 const PUBLIC_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password", "/pin", "/demo"];
+const PUBLIC_AUTH_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password"];
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null | undefined>(undefined);
@@ -70,6 +71,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Re-check only when the route changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
+
+  useEffect(() => {
+    if (!user) return;
+    const isPublicAuth =
+      pathname === "/" ||
+      PUBLIC_AUTH_PREFIXES.some((p) => pathname.startsWith(p)) ||
+      pathname.startsWith("/demo");
+    if (isPublicAuth) return;
+
+    if (user.mustChangePassword && pathname !== "/account/change-password") {
+      router.replace("/account/change-password");
+      return;
+    }
+    if (
+      !user.mustChangePassword &&
+      user.mustSetupPin &&
+      pathname !== "/setup-pin" &&
+      pathname !== "/account/change-password" &&
+      !pathname.startsWith("/pin")
+    ) {
+      router.replace("/setup-pin");
+    }
+  }, [user, pathname, router]);
 
   useEffect(() => {
     if (!message) return;
