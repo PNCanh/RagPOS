@@ -766,6 +766,15 @@ class ReservationPostgresIntegrationTest {
 		assertEquals(attempts.getFirst(), attempts.get(1));
 		assertFalse(attempts.getFirst().equals(attempts.getLast()));
 		assertEquals(2, remote.size());
+		assertEquals(2, jdbc.queryForObject("""
+				SELECT count(*) FROM reservation_history
+				WHERE tenant_id=? AND reservation_id=? AND action='RECONCILE'
+				  AND quantity_delta=0 AND reserved_before=reserved_after
+				""", Integer.class, tenant, id));
+		assertEquals(2, jdbc.queryForObject("""
+				SELECT count(*) FROM reservation_reconciliations
+				WHERE tenant_id=? AND reservation_id=? AND outcome='UNKNOWN'
+				""", Integer.class, tenant, id));
 		assertEquals(0, new BigDecimal("3").compareTo(reservedOf(tenant, prod)));
 	}
 

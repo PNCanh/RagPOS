@@ -1644,6 +1644,26 @@ public class JdbcReservationStore implements ReservationStore {
 				.param("reservationId", row.reservationId())
 				.update();
 
+		// K18 records each unresolved check without changing stock or extending the deadline.
+		jdbc.sql("""
+				INSERT INTO reservation_history (
+				    tenant_id, reservation_id, product_id, action, quantity_delta,
+				    reserved_before, reserved_after, actor_user_id, source_service, reason, occurred_at
+				)
+				SELECT i.tenant_id, i.reservation_id, i.product_id, 'RECONCILE', 0,
+				       b.reserved_quantity, b.reserved_quantity, :actor, :source, :detail, :now
+				FROM stock_reservation_items i
+				JOIN inventory_balances b USING (tenant_id, product_id)
+				WHERE i.tenant_id = :tenant AND i.reservation_id = :reservation
+				""")
+				.param("tenant", tenantId)
+				.param("reservation", row.reservationId())
+				.param("actor", requestedBy)
+				.param("source", DEFAULT_SOURCE_SERVICE)
+				.param("detail", detail)
+				.param("now", Timestamp.from(now))
+				.update();
+
 		return insertReconciliationRow(
 				tenantId, row.reservationId(), row.orderId(), triggerType, "UNKNOWN", detail, requestedBy, now);
 	}
