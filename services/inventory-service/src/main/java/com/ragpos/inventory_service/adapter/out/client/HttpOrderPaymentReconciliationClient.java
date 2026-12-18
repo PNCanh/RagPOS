@@ -19,7 +19,7 @@ import org.springframework.web.client.RestClientException;
 
 /**
  * Verifies & closes unpaid orders against Order/Payment before releasing expired reservations (R07-R09).
- * Always fails closed to UNKNOWN when base URL is unconfigured or unreachable — never fabricates CLOSED_UNPAID or PAID.
+ * Always keeps the same attempt when base URL is unconfigured or unreachable — never fabricates CLOSED_UNPAID or PAID.
  */
 @Component
 public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconciliationClient {
@@ -33,8 +33,9 @@ public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconci
 	@Autowired
 	public HttpOrderPaymentReconciliationClient(
 			@Value("${inventory.order.base-url:}") String baseUrl,
-			@Value("${inventory.product.service-credential:}") String serviceCredential) {
-		this(baseUrl, serviceCredential, Duration.ofSeconds(2), Duration.ofSeconds(3));
+			@Value("${inventory.order.service-credential:}") String serviceCredential,
+			@Value("${inventory.order.idempotent-close-enabled:false}") boolean enabled) {
+		this(enabled ? baseUrl : "", serviceCredential, Duration.ofSeconds(2), Duration.ofSeconds(3));
 	}
 
 	public HttpOrderPaymentReconciliationClient(
@@ -58,35 +59,38 @@ public class HttpOrderPaymentReconciliationClient implements OrderPaymentReconci
 	}
 
 	@Override
-	public VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId) {
-		if (restClient == null || tenantId == null || orderId == null || reservationId == null) {
-			return VerificationOutcome.UNKNOWN;
+	public VerificationOutcome verifyAndCloseUnpaid(UUID tenantId, UUID orderId, UUID reservationId, UUID attemptId) {
+		if (attemptId == null || serviceCredential.isBlank() || restClient == null || tenantId == null || orderId == null || reservationId == null) {
+			return VerificationOutcome.INDETERMINATE;
 		}
 		try {
 			RestClient.RequestBodySpec req = restClient.post()
 					.uri("/internal/orders/{orderId}/verify-and-close-unpaid", orderId)
+					.header("Idempotency-Key", attemptId.toString())
 					.contentType(MediaType.APPLICATION_JSON);
-			if (!serviceCredential.isBlank()) {
-				req = req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
-			}
+			req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
 			ReconcileResponse body = req.body(Map.of(
 					"tenantId", tenantId,
 					"orderId", orderId,
 					"reservationId", reservationId))
 					.retrieve()
+					.onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+						throw new RestClientException("Reconciliation response was not successful");
+					})
 					.body(ReconcileResponse.class);
 			if (body == null || body.outcome() == null) {
-				return VerificationOutcome.UNKNOWN;
+				return VerificationOutcome.INDETERMINATE;
 			}
-			return switch (body.outcome().trim().toUpperCase()) {
+			return switch (body.outcome().trim().toUpperCase(java.util.Locale.ROOT)) {
 				case "CLOSED_UNPAID" -> VerificationOutcome.CLOSED_UNPAID;
 				case "PAID" -> VerificationOutcome.PAID;
-				default -> VerificationOutcome.UNKNOWN;
+				case "UNKNOWN", "PROCESSING" -> VerificationOutcome.UNKNOWN;
+				default -> VerificationOutcome.INDETERMINATE;
 			};
 		} catch (RestClientException | IllegalArgumentException ex) {
 			log.debug("Order/Payment reconciliation returned error for order {} reservation {}: {}",
 					orderId, reservationId, ex.getClass().getSimpleName());
-			return VerificationOutcome.UNKNOWN;
+			return VerificationOutcome.INDETERMINATE;
 		}
 	}
 

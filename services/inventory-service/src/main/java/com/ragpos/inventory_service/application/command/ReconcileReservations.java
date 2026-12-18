@@ -93,10 +93,11 @@ public class ReconcileReservations {
 			VerificationOutcome outcome;
 			try {
 				outcome = reconciliationClient.verifyAndCloseUnpaid(
-						due.tenantId(), due.orderId(), due.reservationId());
+						due.tenantId(), due.orderId(), due.reservationId(),
+						attemptId(due.tenantId(), due.reservationId(), due.reconciliationAttempts()));
 			} catch (RuntimeException ex) {
 				log.warn("Reconciliation client error for reservation {}: {}", due.reservationId(), ex.getClass().getSimpleName());
-				outcome = VerificationOutcome.UNKNOWN;
+				outcome = VerificationOutcome.INDETERMINATE;
 			}
 			Instant decisionNow = now == null ? clock.instant() : effectiveNow;
 			switch (outcome) {
@@ -116,7 +117,7 @@ public class ReconcileReservations {
 						processed++;
 					}
 				}
-				case UNKNOWN -> {
+				case UNKNOWN, INDETERMINATE -> {
 					boolean overdueOver5Min = decisionNow.isAfter(due.expiresAt().plus(OVERDUE_ALERT_THRESHOLD));
 					Instant nextAttempt = overdueOver5Min
 							? decisionNow.plus(OVERDUE_RECHECK_BACKOFF)
@@ -126,7 +127,7 @@ public class ReconcileReservations {
 							due.tenantId(), due.reservationId(), due.lockToken(), due.fenceVersion(),
 							"EXPIRY_CHECK", null, decisionNow, nextAttempt,
 							"Không thể xác nhận trạng thái thanh toán từ Order/Payment (UNKNOWN).",
-							createOverdueAlert)) {
+							createOverdueAlert, outcome == VerificationOutcome.UNKNOWN)) {
 						processed++;
 					}
 				}
@@ -159,7 +160,7 @@ public class ReconcileReservations {
 		}
 		RecheckStartOutcome.Proceed proceed = (RecheckStartOutcome.Proceed) start;
 		VerificationOutcome outcome = reconciliationClient.verifyAndCloseUnpaid(
-				tenantId, proceed.orderId(), reservationId);
+				tenantId, proceed.orderId(), reservationId, attemptId(tenantId, reservationId, proceed.attempts()));
 		Instant httpNow = clock.instant();
 		String detail = detailForManualRecheck(outcome);
 		store.recordRecheckHttpOutcome(
@@ -170,10 +171,17 @@ public class ReconcileReservations {
 				proceed.lockToken(), proceed.fenceVersion(), clock.instant(), detail);
 	}
 
+	// The persisted counter advances only on a committed business response, never on lease takeover.
+	private static UUID attemptId(UUID tenant, UUID reservation, int completed) {
+		return UUID.nameUUIDFromBytes(("close-v1:" + tenant + ":" + reservation + ":" + completed)
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+	}
+
 	private static String detailForManualRecheck(VerificationOutcome outcome) {
 		return switch (outcome) {
 			case CLOSED_UNPAID -> "Kiểm tra thủ công xác nhận đơn chưa thanh toán và đã khóa thu tiền; giải phóng giữ chỗ.";
 			case PAID -> "Kiểm tra thủ công phát hiện đơn đã thanh toán; giữ nguyên ACTIVE để hoàn tất xuất bán.";
+			case INDETERMINATE -> "Chưa nhận được phản hồi hợp lệ, tiếp tục cùng lượt đối soát.";
 			case UNKNOWN -> "Kiểm tra thủ công chưa xác nhận được trạng thái thanh toán (UNKNOWN).";
 		};
 	}

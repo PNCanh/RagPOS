@@ -32,7 +32,7 @@ class ReconcileReservationsTest {
 	void expiresAndQueuesOutboxWhenPaymentVerifiedClosedUnpaid() {
 		var clock = new MutableClock(Instant.parse("2026-12-16T09:10:00Z"));
 		var store = new FakeReconcileStore(TENANT, RES_1, ORDER_1, Instant.parse("2026-12-16T09:10:00Z"));
-		OrderPaymentReconciliationClient client = (t, o, r) -> VerificationOutcome.CLOSED_UNPAID;
+		OrderPaymentReconciliationClient client = (t, o, r, attempt) -> VerificationOutcome.CLOSED_UNPAID;
 		var service = new ReconcileReservations(store, null, client, clock);
 
 		int processed = service.processDueReservations(clock.instant());
@@ -48,7 +48,7 @@ class ReconcileReservationsTest {
 		Instant expiresAt = Instant.parse("2026-12-16T09:10:00Z");
 		var clock = new MutableClock(expiresAt);
 		var store = new FakeReconcileStore(TENANT, RES_1, ORDER_1, expiresAt);
-		OrderPaymentReconciliationClient client = (t, o, r) -> VerificationOutcome.UNKNOWN;
+		OrderPaymentReconciliationClient client = (t, o, r, attempt) -> VerificationOutcome.UNKNOWN;
 		var service = new ReconcileReservations(store, null, client, clock);
 
 		// At 09:10: UNKNOWN -> stays ACTIVE & R unchanged, requires_reconciliation=true, next=+30s, 0 alerts
@@ -77,7 +77,7 @@ class ReconcileReservationsTest {
 		Instant expiresAt = Instant.parse("2026-12-16T09:10:00Z");
 		var clock = new MutableClock(expiresAt);
 		var store = new FakeReconcileStore(TENANT, RES_1, ORDER_1, expiresAt);
-		OrderPaymentReconciliationClient client = (t, o, r) -> VerificationOutcome.PAID;
+		OrderPaymentReconciliationClient client = (t, o, r, attempt) -> VerificationOutcome.PAID;
 		var service = new ReconcileReservations(store, null, client, clock);
 
 		// At 09:10: PAID -> never releases stock; stays ACTIVE + requires_reconciliation=true
@@ -104,7 +104,7 @@ class ReconcileReservationsTest {
 		var clock = new MutableClock(expiresAt);
 		var store = new FakeReconcileStore(TENANT, RES_1, ORDER_1, expiresAt);
 		store.simulateStaleFenceOnNextWrite = true;
-		OrderPaymentReconciliationClient client = (t, o, r) -> VerificationOutcome.CLOSED_UNPAID;
+		OrderPaymentReconciliationClient client = (t, o, r, attempt) -> VerificationOutcome.CLOSED_UNPAID;
 		var service = new ReconcileReservations(store, null, client, clock);
 
 		// D12-03: Stale worker fence rejected -> processed=0 and reservation stays ACTIVE
@@ -116,7 +116,7 @@ class ReconcileReservationsTest {
 		store.simulateStaleFenceOnNextWrite = false;
 		store.resumeFinalizeOutcome = VerificationOutcome.CLOSED_UNPAID;
 		var calls = new java.util.concurrent.atomic.AtomicInteger();
-		OrderPaymentReconciliationClient failIfCalled = (t, o, r) -> {
+		OrderPaymentReconciliationClient failIfCalled = (t, o, r, attempt) -> {
 			calls.incrementAndGet();
 			return VerificationOutcome.UNKNOWN;
 		};

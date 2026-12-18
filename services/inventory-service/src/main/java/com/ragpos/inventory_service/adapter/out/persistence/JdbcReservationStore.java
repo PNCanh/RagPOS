@@ -786,6 +786,7 @@ public class JdbcReservationStore implements ReservationStore {
 				    FROM stock_reservations
 				    WHERE status = 'ACTIVE'
 				      AND price_verification_status = 'VERIFIED'
+				      AND last_reconciliation_outcome IS DISTINCT FROM 'PAID_CONFIRMED'
 				      AND expires_at <= :now
 				      AND (next_reconciliation_at IS NULL OR next_reconciliation_at <= :now)
 				      AND (reconciliation_lock_expires_at IS NULL OR reconciliation_lock_expires_at <= :now)
@@ -865,7 +866,7 @@ public class JdbcReservationStore implements ReservationStore {
 			String detail,
 			boolean createOverdueAlert) {
 		recordReconciliationUnknown(
-				tenantId, reservationId, null, 0L, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
+				tenantId, reservationId, null, 0L, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert, true);
 	}
 
 	@Override
@@ -880,7 +881,7 @@ public class JdbcReservationStore implements ReservationStore {
 			Instant now,
 			Instant nextAttemptAt,
 			String detail,
-			boolean createOverdueAlert) {
+			boolean createOverdueAlert, boolean completedAttempt) {
 		ReservationRow row = lockReservation(tenantId, reservationId).orElse(null);
 		if (row == null || row.status() != ReservationStatus.ACTIVE) {
 			return false;
@@ -892,7 +893,7 @@ public class JdbcReservationStore implements ReservationStore {
 			releaseReconciliationLeaseLocked(tenantId, reservationId, now);
 			return false;
 		}
-		recordUnknownLocked(tenantId, row, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
+		recordUnknownLocked(tenantId, row, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert, completedAttempt);
 		return true;
 	}
 
@@ -1041,11 +1042,17 @@ public class JdbcReservationStore implements ReservationStore {
 		claimManualRecheckLeaseLocked(
 				tenantId, reservationId, actorUserId, lockToken, nextFence,
 				lockNow.plus(RECHECK_LEASE_DURATION), lockNow);
+		if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
+			String detail = "Đã xác nhận thanh toán, chờ xuất bán.";
+			saveRecheckCheckpoint(tenantId, operationId, new RecheckCheckpoint(
+					reservationId, row.orderId(), lockToken, nextFence, "PAID", detail), lockNow);
+			return new RecheckStartOutcome.ResumeFinalize(row.orderId(), VerificationOutcome.PAID, lockToken, nextFence, detail);
+		}
 		saveRecheckCheckpoint(
 				tenantId, operationId,
 				new RecheckCheckpoint(reservationId, row.orderId(), lockToken, nextFence, null, null),
 				lockNow);
-		return new RecheckStartOutcome.Proceed(row.orderId(), lockToken, nextFence);
+		return new RecheckStartOutcome.Proceed(row.orderId(), lockToken, nextFence, row.attempts());
 	}
 
 	@Override
@@ -1162,7 +1169,7 @@ public class JdbcReservationStore implements ReservationStore {
 					Instant nextAttempt = overdueOver5m ? effectiveNow.plus(Duration.ofMinutes(5)) : effectiveNow.plusSeconds(30);
 					recId = recordUnknownLocked(
 							tenantId, row, "MANUAL_RECHECK", actorUserId, effectiveNow, nextAttempt, detail,
-							overdueOver5m && row.reconciliationAlertedAt() == null);
+							overdueOver5m && row.reconciliationAlertedAt() == null, outcome == VerificationOutcome.UNKNOWN);
 					outcomeLabel = "UNKNOWN";
 					finalStatus = ReservationStatus.ACTIVE;
 					reqRec = true;
@@ -1267,7 +1274,7 @@ public class JdbcReservationStore implements ReservationStore {
 				       requires_reconciliation, expires_at, committed_at, released_at,
 				       release_reason_code, release_reason, reconciliation_alerted_at,
 				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
-				       reconciliation_fence_version, last_reconciliation_outcome
+				       reconciliation_fence_version, last_reconciliation_outcome, reconciliation_attempts
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND order_id = :orderId
 				ORDER BY created_at DESC
@@ -1588,7 +1595,7 @@ public class JdbcReservationStore implements ReservationStore {
 			Instant now,
 			Instant nextAttemptAt,
 			String detail,
-			boolean createOverdueAlert) {
+			boolean createOverdueAlert, boolean completedAttempt) {
 		boolean shouldAlert = createOverdueAlert && row.reconciliationAlertedAt() == null;
 		if (shouldAlert) {
 			String payload = objectMapper.writeValueAsString(Map.of(
@@ -1619,7 +1626,7 @@ public class JdbcReservationStore implements ReservationStore {
 				SET requires_reconciliation = true,
 				    last_reconciliation_at = :now,
 				    next_reconciliation_at = :nextAt,
-				    reconciliation_attempts = reconciliation_attempts + 1,
+				    reconciliation_attempts = reconciliation_attempts + :increment,
 				    reconciliation_alerted_at = CASE WHEN :shouldAlert THEN COALESCE(reconciliation_alerted_at, :now) ELSE reconciliation_alerted_at END,
 				    reconciliation_lock_token = NULL,
 				    reconciliation_lock_owner = NULL,
@@ -1631,6 +1638,7 @@ public class JdbcReservationStore implements ReservationStore {
 				""")
 				.param("now", Timestamp.from(now))
 				.param("nextAt", Timestamp.from(nextAttemptAt))
+				.param("increment", completedAttempt ? 1 : 0)
 				.param("shouldAlert", shouldAlert)
 				.param("tenantId", tenantId)
 				.param("reservationId", row.reservationId())
@@ -1770,7 +1778,7 @@ public class JdbcReservationStore implements ReservationStore {
 				       requires_reconciliation, expires_at, committed_at, released_at,
 				       release_reason_code, release_reason, reconciliation_alerted_at,
 				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
-				       reconciliation_fence_version, last_reconciliation_outcome
+				       reconciliation_fence_version, last_reconciliation_outcome, reconciliation_attempts
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND reservation_id = :reservationId
 				FOR UPDATE
@@ -1787,7 +1795,7 @@ public class JdbcReservationStore implements ReservationStore {
 				       requires_reconciliation, expires_at, committed_at, released_at,
 				       release_reason_code, release_reason, reconciliation_alerted_at,
 				       reserve_operation_id, reconciliation_lock_token, reconciliation_lock_expires_at,
-				       reconciliation_fence_version, last_reconciliation_outcome
+				       reconciliation_fence_version, last_reconciliation_outcome, reconciliation_attempts
 				FROM stock_reservations
 				WHERE tenant_id = :tenantId AND reserve_operation_id = :opId
 				LIMIT 1
@@ -2094,7 +2102,7 @@ public class JdbcReservationStore implements ReservationStore {
 				rs.getObject("reconciliation_lock_token", UUID.class),
 				toInstant(rs.getTimestamp("reconciliation_lock_expires_at")),
 				rs.getLong("reconciliation_fence_version"),
-				rs.getString("last_reconciliation_outcome"));
+				rs.getString("last_reconciliation_outcome"), rs.getInt("reconciliation_attempts"));
 	}
 
 	private static Instant toInstant(Timestamp ts) {
@@ -2124,7 +2132,7 @@ public class JdbcReservationStore implements ReservationStore {
 			UUID reconciliationLockToken,
 			Instant reconciliationLockExpiresAt,
 			long reconciliationFenceVersion,
-			String lastReconciliationOutcome) {
+			String lastReconciliationOutcome, int attempts) {
 	}
 
 	private record ExistingOp(

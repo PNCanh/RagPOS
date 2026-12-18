@@ -115,7 +115,7 @@ class ReservationPostgresIntegrationTest {
 	void resetMocks() {
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:00:00Z"));
 		reset(reconciliationClient, productCatalog);
-		when(reconciliationClient.verifyAndCloseUnpaid(any(), any(), any())).thenReturn(VerificationOutcome.UNKNOWN);
+		when(reconciliationClient.verifyAndCloseUnpaid(any(), any(), any(), any())).thenReturn(VerificationOutcome.UNKNOWN);
 		when(productCatalog.findByIds(any(), any())).thenAnswer(inv -> {
 			UUID tenantId = inv.getArgument(0);
 			Collection<UUID> ids = inv.getArgument(1);
@@ -350,7 +350,7 @@ class ReservationPostgresIntegrationTest {
 		ReservationResult toRace = reserveOrderStock.execute(new ReserveCommand(tenant, raceOrder, UUID.randomUUID(), "order-service",
 				List.of(new ReserveLine(raceItem, raceProd, new BigDecimal("2"), "chai", 0, new BigDecimal("8000"), 1L))));
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:10:01Z"));
-		when(reconciliationClient.verifyAndCloseUnpaid(tenant, raceOrder, toRace.reservationId()))
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(raceOrder), eq(toRace.reservationId()), any()))
 				.thenReturn(VerificationOutcome.CLOSED_UNPAID);
 
 		CountDownLatch race4 = new CountDownLatch(1);
@@ -471,7 +471,7 @@ class ReservationPostgresIntegrationTest {
 
 		// >5m overdue UNKNOWN -> exact 1 RECONCILIATION_OVERDUE alert (no duplicate on next tick)
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:16:00Z"));
-		when(reconciliationClient.verifyAndCloseUnpaid(tenant, ordRec, rActive.reservationId())).thenReturn(VerificationOutcome.UNKNOWN);
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ordRec), eq(rActive.reservationId()), any())).thenReturn(VerificationOutcome.UNKNOWN);
 		reconcileReservations.processDueReservations(TestClockConfig.NOW.get());
 		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:22:00Z"));
 		reconcileReservations.processDueReservations(TestClockConfig.NOW.get());
@@ -481,7 +481,7 @@ class ReservationPostgresIntegrationTest {
 		assertEquals(1, r15Alerts);
 
 		// OWNER manual recheck (CLOSED_UNPAID) with Idempotency-Key -> expires, queues outbox, replays cleanly
-		when(reconciliationClient.verifyAndCloseUnpaid(tenant, ordRec, rActive.reservationId())).thenReturn(VerificationOutcome.CLOSED_UNPAID);
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ordRec), eq(rActive.reservationId()), any())).thenReturn(VerificationOutcome.CLOSED_UNPAID);
 		RecheckResult rec1 = reconcileReservations.manualRecheck(tenant, OWNER, rActive.reservationId(), "recheck-pg-1");
 		RecheckResult recReplay = reconcileReservations.manualRecheck(tenant, OWNER, rActive.reservationId(), "recheck-pg-1");
 		assertEquals(rec1.reconciliationId(), recReplay.reconciliationId());
@@ -609,7 +609,7 @@ class ReservationPostgresIntegrationTest {
 		InventoryException earlyEx = assertThrows(InventoryException.class, () ->
 				reconcileReservations.manualRecheck(tenant, OWNER, verified.reservationId(), "recheck-too-early"));
 		assertEquals("RESERVATION_NOT_EXPIRED", earlyEx.code());
-		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ordVerified), eq(verified.reservationId()));
+		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ordVerified), eq(verified.reservationId()), any());
 
 		// Mark requires_reconciliation (e.g. via mismatch) and check canManualRecheck=false before expiry, then corrected issue clears queue
 		InventoryException mismatchEx = assertThrows(InventoryException.class, () -> issueOrderStock.execute(
@@ -641,6 +641,132 @@ class ReservationPostgresIntegrationTest {
 				tenant, unpaid.reservationId(), unpaidOrder, UUID.randomUUID(), TestClockConfig.NOW.get(), "Late QR", "payment-service"));
 		assertNotNull(lateAlert);
 		assertEquals(0, queryReservations.getReconciliations(tenant, true, 0, 20).items().size());
+	}
+
+	@Test
+	void d14ConcurrentPaidReleaseAndDuplicateIssue() throws Exception {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID ord1 = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D3-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord1, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("3"), "chai", 0, new BigDecimal("10000"), 1L))));
+
+		// Advance past 10m expiry
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
+
+		UUID id = res.reservationId();
+		var start = new CountDownLatch(1);
+		var entered = new CountDownLatch(1);
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ord1), eq(id), any())).thenAnswer(call -> {
+			entered.countDown();
+			assertTrue(start.await(10, TimeUnit.SECONDS));
+			return VerificationOutcome.PAID;
+		});
+		try (var pool = Executors.newFixedThreadPool(3)) {
+			var paid = pool.submit(() -> reconcileReservations.manualRecheck(tenant, OWNER, id, "paid-race"));
+			assertTrue(entered.await(10, TimeUnit.SECONDS));
+			assertFalse(reservationStore.claimDueForReconciliation(TestClockConfig.NOW.get(), "scheduler",
+					java.time.Duration.ofSeconds(30), 100).stream().anyMatch(r -> id.equals(r.reservationId())));
+			var release = new ReleaseOrderCommand(tenant, id, ord1, "paid-cancel", "order-service", true,
+					ReleaseReasonCode.CUSTOMER_CHANGED_MIND, "cancel", OWNER);
+			assertEquals("PAYMENT_UNRESOLVED", assertThrows(InventoryException.class,
+					() -> releaseOrderReservation.execute(release)).code());
+			start.countDown();
+			assertEquals("PAID_CONFIRMED", paid.get(10, TimeUnit.SECONDS).outcome());
+			var issue = new IssueOrderCommand(tenant, id, ord1, UUID.randomUUID(), "order-service",
+					UUID.randomUUID(), TestClockConfig.NOW.get(),
+					List.of(new IssueLineInput(res.items().getFirst().orderItemId(), prod, new BigDecimal("3"))));
+			var gate = new java.util.concurrent.CyclicBarrier(3);
+			var cancel = pool.submit(() -> {
+				gate.await(10, TimeUnit.SECONDS);
+				return assertThrows(InventoryException.class, () -> releaseOrderReservation.execute(release)).code();
+			});
+			java.util.concurrent.Callable<UUID> sale = () -> {
+				gate.await(10, TimeUnit.SECONDS);
+				return issueOrderStock.execute(issue).stockOperationId();
+			};
+			var one = pool.submit(sale);
+			var two = pool.submit(sale);
+			assertEquals(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS));
+			assertTrue(Set.of("RESERVATION_PAID", "RESERVATION_ALREADY_COMMITTED").contains(cancel.get()));
+		}
+		assertEquals(0, BigDecimal.ZERO.compareTo(reservedOf(tenant, prod)));
+		assertEquals(0, new BigDecimal("7").compareTo(onHandOf(tenant, prod)));
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM stock_transactions WHERE tenant_id=? AND product_id=? AND movement_type='SALE_OUT'", Integer.class, tenant, prod));
+		assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM reservation_history WHERE tenant_id=? AND reservation_id=? AND action IN ('RELEASE','EXPIRE')", Integer.class, tenant, id));
+		assertEquals("COMMITTED", jdbc.queryForObject("SELECT status FROM stock_reservations WHERE tenant_id=? AND reservation_id=?", String.class, tenant, id));
+	}
+
+	@Test
+	void d14CrashBeforeCheckpointReplaysSameCloseAfterRestart() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID ord1 = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D3-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord1, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("3"), "chai", 0, new BigDecimal("10000"), 1L))));
+
+		// Advance past 10m expiry
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
+
+		UUID id = res.reservationId();
+		var remote = ConcurrentHashMap.newKeySet();
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ord1), eq(id), any())).thenAnswer(call -> {
+			remote.add(call.getArgument(3));
+			if (calls.incrementAndGet() == 1) throw new IllegalStateException("crash before checkpoint");
+			return VerificationOutcome.CLOSED_UNPAID;
+		});
+		assertThrows(IllegalStateException.class, () -> reconcileReservations.manualRecheck(tenant, OWNER, id, "restart"));
+		TestClockConfig.NOW.updateAndGet(now -> now.plusSeconds(180));
+		var restarted = new ReconcileReservations(reservationStore, reserveOrderStock, reconciliationClient, new TestClockConfig().testClock());
+		assertEquals("CLOSED_UNPAID", restarted.manualRecheck(tenant, OWNER, id, "restart").outcome());
+		assertEquals("CLOSED_UNPAID", restarted.manualRecheck(tenant, OWNER, id, "restart").outcome());
+		assertEquals(2, calls.get());
+		assertEquals(1, remote.size());
+		assertEquals(0, reservedOf(tenant, prod).signum());
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM reservation_history WHERE tenant_id=? AND reservation_id=? AND action='EXPIRE'", Integer.class, tenant, id));
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM operation_requests WHERE tenant_id=? AND request_key='restart' AND status='SUCCEEDED'", Integer.class, tenant));
+	}
+
+	@Test
+	void d14RemoteAttemptSurvivesLossAndAdvancesAfterBusinessUnknown() {
+		UUID tenant = UUID.randomUUID();
+		UUID prod = UUID.randomUUID();
+		UUID ord1 = UUID.randomUUID();
+		seedStock(tenant, prod, "SP-D3-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
+
+		ReservationResult res = reserveOrderStock.execute(new ReserveCommand(
+				tenant, ord1, UUID.randomUUID(), "order-service",
+				List.of(new ReserveLine(UUID.randomUUID(), prod, new BigDecimal("3"), "chai", 0, new BigDecimal("10000"), 1L))));
+
+		// Advance past 10m expiry
+		TestClockConfig.NOW.set(Instant.parse("2026-12-16T09:11:00Z"));
+
+		UUID id = res.reservationId();
+		var attempts = new java.util.ArrayList<UUID>();
+		var remote = new java.util.HashMap<UUID, VerificationOutcome>();
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ord1), eq(id), any())).thenAnswer(call -> {
+			UUID key = call.getArgument(3);
+			attempts.add(key);
+			var result = remote.computeIfAbsent(key, k -> remote.isEmpty()
+					? VerificationOutcome.UNKNOWN : VerificationOutcome.PAID);
+			return attempts.size() == 1 ? VerificationOutcome.INDETERMINATE : result;
+		});
+		reconcileReservations.manualRecheck(tenant, OWNER, id, "lost-response");
+		TestClockConfig.NOW.updateAndGet(now -> now.plusSeconds(310));
+		reconcileReservations.processDueReservations(TestClockConfig.NOW.get());
+		assertEquals("PAID_CONFIRMED", reconcileReservations.manualRecheck(tenant, OWNER, id, "new-attempt").outcome());
+		assertEquals(3, attempts.size());
+		assertEquals(attempts.getFirst(), attempts.get(1));
+		assertFalse(attempts.getFirst().equals(attempts.getLast()));
+		assertEquals(2, remote.size());
+		assertEquals(0, new BigDecimal("3").compareTo(reservedOf(tenant, prod)));
 	}
 
 	@Test
@@ -749,7 +875,7 @@ class ReservationPostgresIntegrationTest {
 		assertEquals("IDEMPOTENCY_CONFLICT", keyConflict.code());
 		// Advance past 30s lease -> same-key recovers cleanly
 		TestClockConfig.NOW.set(pastPreCrash.plusSeconds(35));
-		when(reconciliationClient.verifyAndCloseUnpaid(tenant, ordPreCrash, resPreCrash.reservationId()))
+		when(reconciliationClient.verifyAndCloseUnpaid(eq(tenant), eq(ordPreCrash), eq(resPreCrash.reservationId()), any()))
 				.thenReturn(VerificationOutcome.CLOSED_UNPAID);
 		RecheckResult preRecovered = reconcileReservations.manualRecheck(tenant, OWNER, resPreCrash.reservationId(), preCrashKey);
 		assertEquals(ReservationStatus.EXPIRED, preRecovered.reservationStatus());
@@ -776,13 +902,13 @@ class ReservationPostgresIntegrationTest {
 		// Now call manualRecheck with SAME crashKey -> MUST finalize from checkpoint with ZERO extra Payment HTTP calls!
 		reset(reconciliationClient);
 		RecheckResult recovered = reconcileReservations.manualRecheck(tenant, OWNER, res2.reservationId(), crashKey);
-		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ord2), eq(res2.reservationId()));
+		verify(reconciliationClient, times(0)).verifyAndCloseUnpaid(any(), eq(ord2), eq(res2.reservationId()), any());
 		assertEquals(ReservationStatus.EXPIRED, recovered.reservationStatus());
 		assertEquals("CLOSED_UNPAID", recovered.outcome());
 	}
 
 	@Test
-	void d12_05And08_postCheckCommitSafeExpiryAndPreCheckPriceErrorCodeInPostgres() {
+	void d12_05And08_postCheckCommitSafeExpiryAndPreCheckPriceErrorCodeInPostgres() throws Exception {
 		UUID tenant = UUID.randomUUID();
 		UUID prod = UUID.randomUUID();
 		seedStock(tenant, prod, "SP-D5-1", "chai", 0, new BigDecimal("10000"), 1L, new BigDecimal("10"));
@@ -808,10 +934,27 @@ class ReservationPostgresIntegrationTest {
 				TestClockConfig.NOW.get(), TestClockConfig.NOW.get().plusSeconds(600)));
 		assertEquals(0, new BigDecimal("4").compareTo(reservedOf(tenant, prod)));
 
-		// Advance clock past deadline -> verifyAndFinalizePostCheck / finalizeVerified expires cleanly and commits EXPIRED
-		TestClockConfig.NOW.set(held.expiresAt().plusSeconds(5));
-		FinalizeVerifyOutcome outcome = reservationStore.finalizeVerified(tenant, held.reservationId(), opExp, TestClockConfig.NOW.get());
-		assertInstanceOf(FinalizeVerifyOutcome.ExpiredDuringVerification.class, outcome);
+		// Observe PostgreSQL blocking the actual worker before moving the test clock.
+		try (var executor = Executors.newSingleThreadExecutor();
+				var blocker = jdbc.getDataSource().getConnection()) {
+			blocker.setAutoCommit(false);
+			try (var lock = blocker.prepareStatement("SELECT pg_backend_pid() FROM stock_reservations WHERE reservation_id=? FOR UPDATE")) {
+				lock.setObject(1, held.reservationId());
+				try (var rs = lock.executeQuery()) {
+					assertTrue(rs.next());
+					int pid = rs.getInt(1);
+					var worker = executor.submit(() -> reservationStore.finalizeVerified(
+							tenant, held.reservationId(), opExp, TestClockConfig.NOW.get()));
+					long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+					while (!jdbc.queryForObject("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", Boolean.class, pid)) {
+						assertTrue(System.nanoTime() < limit, "Worker did not reach row lock");
+					}
+					TestClockConfig.NOW.set(held.expiresAt().plusSeconds(5));
+					blocker.commit();
+					assertInstanceOf(FinalizeVerifyOutcome.ExpiredDuringVerification.class, worker.get(10, TimeUnit.SECONDS));
+				}
+			}
+		}
 		String dbStatus = jdbc.queryForObject(
 				"SELECT status FROM stock_reservations WHERE tenant_id = ? AND reservation_id = ?",
 				String.class, tenant, held.reservationId());

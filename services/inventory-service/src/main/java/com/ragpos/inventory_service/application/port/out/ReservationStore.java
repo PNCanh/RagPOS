@@ -109,7 +109,7 @@ public interface ReservationStore {
 			Instant now,
 			Instant nextAttemptAt,
 			String detail,
-			boolean createOverdueAlert) {
+			boolean createOverdueAlert, boolean completedAttempt) {
 		recordReconciliationUnknown(
 				tenantId, reservationId, triggerType, requestedBy, now, nextAttemptAt, detail, createOverdueAlert);
 		return true;
@@ -366,9 +366,9 @@ public interface ReservationStore {
 		record AlreadyDecided(RecheckResult result) implements RecheckStartOutcome {
 		}
 
-		record Proceed(UUID orderId, UUID lockToken, long fenceVersion) implements RecheckStartOutcome {
+		record Proceed(UUID orderId, UUID lockToken, long fenceVersion, int attempts) implements RecheckStartOutcome {
 			public Proceed(UUID orderId) {
-				this(orderId, null, 0L);
+				this(orderId, null, 0L, 0);
 			}
 		}
 
