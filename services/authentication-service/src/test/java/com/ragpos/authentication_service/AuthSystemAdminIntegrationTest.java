@@ -238,6 +238,22 @@ class AuthSystemAdminIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void systemAdminWithMustChangePasswordIsBlockedFromAdminEndpoints() throws Exception {
+        UserEntity admin = userRepository.findByEmailNormalized("admin@ragpos.test").orElseThrow();
+        admin.setMustChangePassword(true);
+        userRepository.save(admin);
+        try {
+            Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+            mockMvc.perform(get("/api/auth/admin/tenants").cookie(adminCookies))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        } finally {
+            admin.setMustChangePassword(false);
+            userRepository.save(admin);
+        }
+    }
+
     private TenantEntity createTenant(String taxCode, String name, TenantStatus status) {
         TenantEntity tenant = new TenantEntity();
         tenant.setBusinessName(name);

@@ -198,7 +198,7 @@ public class StaffPermissionService implements StaffPermissionUseCase {
     }
 
     private ActiveSessionContext requireTenantCaller(String rawAccessToken, Instant now) {
-        ActiveSessionContext caller = sessionSupport.requireActiveSession(rawAccessToken, now);
+        ActiveSessionContext caller = sessionSupport.requireCompletedOnboardingSession(rawAccessToken, now);
         if (caller.tenant() == null || caller.user().getTenantId() == null) {
             throw AuthException.forbidden(
                     "TENANT_CONTEXT_REQUIRED",
