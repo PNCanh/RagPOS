@@ -13,6 +13,19 @@ for key in POSTGRES_PASSWORD AUTH_DB_PASSWORD PRODUCT_DB_PASSWORD CUSTOMER_DB_PA
   [ "$key" = BOOTSTRAP_ADMIN_PASSWORD ] && value="Admin@${value:0:12}"
   printf '%s=%s\n' "$key" "$value" >> .env.local-db
 done
+# Add non-secret Auth/Gateway defaults missing from .env.local-db without overwriting existing values.
+web_port=$(sed -n 's/^WEB_PORT=//p' .env.local-db | tail -1)
+web_port=${web_port:-3000}
+for pair in \
+  "SPRING_PROFILES_ACTIVE=local" \
+  "AUTH_COOKIE_SECURE=false" \
+  "AUTH_COOKIE_SAME_SITE=Lax" \
+  "SWAGGER_ENABLED=true" \
+  "CORS_ALLOWED_ORIGINS=http://localhost:${web_port},http://127.0.0.1:${web_port}"; do
+  key=${pair%%=*}
+  grep -q "^$key=" .env.local-db && continue
+  printf '%s\n' "$pair" >> .env.local-db
+done
 docker compose --env-file .env.local-db -f compose.local.yaml up --build -d --wait --wait-timeout 600
 bash scripts/check-database.sh
 port=$(sed -n 's/^WEB_PORT=//p' .env.local-db | tail -1)
