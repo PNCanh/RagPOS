@@ -73,5 +73,13 @@ public class RemoteSessionVerifier {
             throw DomainException.unauthorized("SESSION_REVOKED",
                     "Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.");
         }
+        if (Boolean.TRUE.equals(body.get("mustChangePassword"))) {
+            throw DomainException.forbidden("PASSWORD_CHANGE_REQUIRED",
+                    "Tài khoản cần đổi mật khẩu trước khi tiếp tục.");
+        }
+        if (Boolean.TRUE.equals(body.get("mustSetupPin"))) {
+            throw DomainException.forbidden("PIN_SETUP_REQUIRED",
+                    "Tài khoản cần thiết lập mã PIN trước khi tiếp tục.");
+        }
     }
 }

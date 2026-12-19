@@ -372,6 +372,104 @@ class AuthStaffManagementAndPermissionsIntegrationTest {
                 .contains(AuditResult.SUCCEEDED, AuditResult.FAILED);
     }
 
+    @Test
+    void onboardingIncompleteUsersAreBlockedFromStaffManagementEndpoints() throws Exception {
+        TenantEntity tenant = createActiveTenant("0312345690", "Cua Hang Onboarding");
+        UserEntity mustChangeUser = createUser(tenant.getTenantId(), RoleCode.OWNER, "owner.chg@ragpos.test", "0905000001", "Owner@123456");
+        mustChangeUser.setMustChangePassword(true);
+        userRepository.save(mustChangeUser);
+
+        Cookie[] mustChangeCookies = login("owner.chg@ragpos.test", "Owner@123456");
+        mockMvc.perform(get("/api/auth/staff").cookie(mustChangeCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+
+        UserEntity mustSetupPinUser = createUser(tenant.getTenantId(), RoleCode.MANAGER, "mgr.pin@ragpos.test", "0905000002", "Manager@123456");
+        mustSetupPinUser.setMustSetupPin(true);
+        userRepository.save(mustSetupPinUser);
+
+        Cookie[] mustSetupPinCookies = login("mgr.pin@ragpos.test", "Manager@123456");
+        mockMvc.perform(get("/api/auth/staff").cookie(mustSetupPinCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PIN_SETUP_REQUIRED"));
+    }
+
+    @Test
+    void tenantAuditLogsEnforceTenantIsolationAndAuditViewTenantPermission() throws Exception {
+        TenantEntity tenantA = createActiveTenant("0312345691", "Cua Hang Audit A");
+        TenantEntity tenantB = createActiveTenant("0312345692", "Cua Hang Audit B");
+        UserEntity ownerA = createUser(tenantA.getTenantId(), RoleCode.OWNER, "owner.audita@ragpos.test", "0906000001", "Owner@123456");
+        UserEntity managerA = createUser(tenantA.getTenantId(), RoleCode.MANAGER, "mgr.audita@ragpos.test", "0906000002", "Manager@123456");
+        UserEntity salesA = createUser(tenantA.getTenantId(), RoleCode.SALES_STAFF, "sales.audita@ragpos.test", "0906000003", "Staff@123456");
+        UserEntity ownerB = createUser(tenantB.getTenantId(), RoleCode.OWNER, "owner.auditb@ragpos.test", "0906000004", "Owner@123456");
+
+        saveAuditLog(tenantA.getTenantId(), ownerA.getUserId(), "TENANT_A_EVENT", AuditResult.SUCCEEDED);
+        saveAuditLog(tenantB.getTenantId(), ownerB.getUserId(), "TENANT_B_EVENT", AuditResult.SUCCEEDED);
+        saveAuditLog(null, null, "SYSTEM_SCOPE_EVENT", AuditResult.SUCCEEDED);
+
+        Cookie[] ownerACookies = login("owner.audita@ragpos.test", "Owner@123456");
+        Cookie[] managerACookies = login("mgr.audita@ragpos.test", "Manager@123456");
+        Cookie[] salesACookies = login("sales.audita@ragpos.test", "Staff@123456");
+        Cookie[] adminCookies = login("admin@ragpos.test", "Admin@123456");
+
+        // OWNER sees only tenantA logs even if passing another tenantId in query string.
+        MvcResult ownerAuditResult = mockMvc.perform(get("/api/auth/staff/audit-logs")
+                        .cookie(ownerACookies)
+                        .param("tenantId", tenantB.getTenantId().toString())
+                        .param("page", "0")
+                        .param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].action", hasItem("TENANT_A_EVENT")))
+                .andExpect(jsonPath("$.items[*].action", not(hasItem("TENANT_B_EVENT"))))
+                .andExpect(jsonPath("$.items[*].action", not(hasItem("SYSTEM_SCOPE_EVENT"))))
+                .andReturn();
+        var itemsNode = objectMapper.readTree(ownerAuditResult.getResponse().getContentAsString()).get("items");
+        for (var item : itemsNode) {
+            assertThat(item.get("tenantId").asText()).isEqualTo(tenantA.getTenantId().toString());
+        }
+
+        // MANAGER without audit.view.tenant -> 403 FORBIDDEN.
+        mockMvc.perform(get("/api/auth/staff/audit-logs").cookie(managerACookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        // SALES_STAFF -> 403 FORBIDDEN.
+        mockMvc.perform(get("/api/auth/staff/audit-logs").cookie(salesACookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        // SYSTEM_ADMIN -> 403 TENANT_CONTEXT_REQUIRED.
+        mockMvc.perform(get("/api/auth/staff/audit-logs").cookie(adminCookies))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TENANT_CONTEXT_REQUIRED"));
+
+        // After OWNER grants ALLOW audit.view.tenant to MANAGER, MANAGER can view tenantA logs.
+        mockMvc.perform(put("/api/auth/staff/{userId}/permissions", managerA.getUserId())
+                        .cookie(ownerACookies)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overrides", List.of(Map.of("permissionCode", "audit.view.tenant", "effect", "ALLOW"))
+                        ))))
+                .andExpect(status().isOk());
+
+        Cookie[] newManagerCookies = login("mgr.audita@ragpos.test", "Manager@123456");
+        mockMvc.perform(get("/api/auth/staff/audit-logs").cookie(newManagerCookies))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].action", hasItem("TENANT_A_EVENT")))
+                .andExpect(jsonPath("$.items[*].action", not(hasItem("TENANT_B_EVENT"))))
+                .andExpect(jsonPath("$.items[*].action", not(hasItem("SYSTEM_SCOPE_EVENT"))));
+    }
+
+    private void saveAuditLog(UUID tenantId, UUID actorUserId, String action, AuditResult result) {
+        AuthAuditLogEntity entity = new AuthAuditLogEntity();
+        entity.setTenantId(tenantId);
+        entity.setActorUserId(actorUserId);
+        entity.setAction(action);
+        entity.setSourceService("authentication-service");
+        entity.setResult(result);
+        authAuditLogRepository.save(entity);
+    }
+
     private TenantEntity createActiveTenant(String taxCode, String name) {
         TenantEntity tenant = new TenantEntity();
         tenant.setBusinessName(name);

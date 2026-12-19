@@ -1,5 +1,6 @@
 package com.ragpos.authentication_service.adapter.in.web;
 
+import com.ragpos.authentication_service.adapter.in.web.dto.AuditLogPageResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.CreateStaffRequest;
 import com.ragpos.authentication_service.adapter.in.web.dto.StaffMemberResponse;
 import com.ragpos.authentication_service.adapter.in.web.dto.StaffPermissionsResponse;
@@ -11,6 +12,9 @@ import com.ragpos.authentication_service.application.port.in.StaffManagementUseC
 import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase;
 import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase.PermissionOverrideItem;
 import com.ragpos.authentication_service.application.port.in.StaffPermissionUseCase.ReplaceStaffPermissionsCommand;
+import com.ragpos.authentication_service.application.port.in.TenantAuditUseCase;
+import com.ragpos.authentication_service.application.port.in.TenantAuditUseCase.TenantAuditLogQuery;
+import com.ragpos.authentication_service.domain.model.AuditResult;
 import com.ragpos.authentication_service.domain.model.RoleCode;
 import com.ragpos.authentication_service.domain.model.UserStatus;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -45,15 +50,18 @@ public class StaffManagementController {
 
     private final StaffManagementUseCase staffManagementUseCase;
     private final StaffPermissionUseCase staffPermissionUseCase;
+    private final TenantAuditUseCase tenantAuditUseCase;
     private final AuthCookieService authCookieService;
 
     public StaffManagementController(
             StaffManagementUseCase staffManagementUseCase,
             StaffPermissionUseCase staffPermissionUseCase,
+            TenantAuditUseCase tenantAuditUseCase,
             AuthCookieService authCookieService
     ) {
         this.staffManagementUseCase = staffManagementUseCase;
         this.staffPermissionUseCase = staffPermissionUseCase;
+        this.tenantAuditUseCase = tenantAuditUseCase;
         this.authCookieService = authCookieService;
     }
 
@@ -165,6 +173,33 @@ public class StaffManagementController {
                         rawAccessToken,
                         userId,
                         items
+                ))
+        ));
+    }
+
+    @Operation(summary = "Tra cứu phân trang nhật ký bảo mật trong phạm vi hộ kinh doanh")
+    @GetMapping("/audit-logs")
+    public ResponseEntity<AuditLogPageResponse> queryTenantAuditLogs(
+            @RequestParam(required = false) UUID actorUserId,
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) AuditResult result,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request
+    ) {
+        String rawAccessToken = authCookieService.extractAccessToken(request).orElse(null);
+        return ResponseEntity.ok(AuditLogPageResponse.from(
+                tenantAuditUseCase.queryTenantAuditLogs(new TenantAuditLogQuery(
+                        rawAccessToken,
+                        actorUserId,
+                        action,
+                        result,
+                        from,
+                        to,
+                        page,
+                        size
                 ))
         ));
     }

@@ -191,6 +191,23 @@ public class AuthSessionSupport {
         return new ActiveSessionContext(session, principal.user(), principal.tenant());
     }
 
+    public ActiveSessionContext requireCompletedOnboardingSession(String rawAccessToken, Instant now) {
+        ActiveSessionContext context = requireActiveSession(rawAccessToken, now);
+        if (context.user().isMustChangePassword()) {
+            throw AuthException.forbidden(
+                    "PASSWORD_CHANGE_REQUIRED",
+                    "Tài khoản cần đổi mật khẩu trước khi tiếp tục."
+            );
+        }
+        if (context.user().isMustSetupPin()) {
+            throw AuthException.forbidden(
+                    "PIN_SETUP_REQUIRED",
+                    "Tài khoản cần thiết lập mã PIN trước khi tiếp tục."
+            );
+        }
+        return context;
+    }
+
     /**
      * Verifies that a persisted session's user and tenant are active and their auth versions still match.
      */

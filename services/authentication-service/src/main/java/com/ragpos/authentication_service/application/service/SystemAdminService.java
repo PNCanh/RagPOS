@@ -364,7 +364,7 @@ public class SystemAdminService implements SystemAdminUseCase {
             String auditAction,
             Instant now
     ) {
-        ActiveSessionContext caller = sessionSupport.requireActiveSession(rawAccessToken, now);
+        ActiveSessionContext caller = sessionSupport.requireCompletedOnboardingSession(rawAccessToken, now);
         UserEntity user = caller.user();
         List<String> permissions = effectivePermissionResolver.resolvePermissions(
                 user.getTenantId(),

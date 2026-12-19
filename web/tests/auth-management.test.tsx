@@ -290,6 +290,12 @@ describe("Web Auth, Session, Access & Management Integration", () => {
         page: 1,
         size: 20,
       });
+      await managementApi.queryTenantAuditLogs({
+        action: "STAFF_CREATE",
+        result: "SUCCEEDED",
+        page: 0,
+        size: 20,
+      });
 
       expect(calls).toEqual([
         {
@@ -324,6 +330,11 @@ describe("Web Auth, Session, Access & Management Integration", () => {
         },
         {
           url: "/api/auth/admin/audit-logs?action=LOGIN&result=SUCCEEDED&page=1&size=20",
+          method: "GET",
+          body: undefined,
+        },
+        {
+          url: "/api/auth/staff/audit-logs?action=STAFF_CREATE&result=SUCCEEDED&page=0&size=20",
           method: "GET",
           body: undefined,
         },
@@ -426,6 +437,38 @@ describe("Web Auth, Session, Access & Management Integration", () => {
           overrides: [{ permissionCode: "report.view", effect: "ALLOW" }],
         }),
       );
+    });
+
+    it("shows Nhật ký bảo mật tab only when user holds audit.view.tenant", async () => {
+      mockPathname = "/staff";
+      let perms = ["staff.read"];
+      globalThis.fetch = vi.fn(async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "/api/auth/me") {
+          return jsonResponse(makeUser({ role: "MANAGER", permissions: perms }));
+        }
+        return jsonResponse([]);
+      }) as typeof fetch;
+
+      const { unmount } = render(
+        <SessionProvider>
+          <StaffScreen />
+        </SessionProvider>,
+      );
+
+      await waitFor(() => expect(screen.getByText("Danh sách nhân sự")).toBeTruthy());
+      expect(screen.queryByRole("link", { name: "Nhật ký bảo mật" })).toBeNull();
+      unmount();
+
+      perms = ["staff.read", "audit.view.tenant"];
+      render(
+        <SessionProvider>
+          <StaffScreen />
+        </SessionProvider>,
+      );
+
+      const auditTab = await waitFor(() => screen.getByRole("link", { name: "Nhật ký bảo mật" }));
+      expect(auditTab.getAttribute("href")).toBe("/staff/audit");
     });
   });
 });
