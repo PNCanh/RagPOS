@@ -55,6 +55,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Lax}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${AUTH_PORT:-8081}:8081"
@@ -209,9 +211,9 @@ services:
       PAYMENT_QR_EXPIRY_MINUTES: "10"
       SERVER_PORT: 8088
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
-      SPRING_DATASOURCE_URL: ${PAYMENT_DATABASE_URL:-}
+      SPRING_DATASOURCE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL for payment_db}
       SPRING_DATASOURCE_USERNAME: ${PAYMENT_DATABASE_USERNAME:-ragpos_payment_app}
-      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DATABASE_PASSWORD:-}
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DATABASE_PASSWORD:?Set PAYMENT_DATABASE_PASSWORD}
       PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:?Set PAYMENT_INTERNAL_TOKEN}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8088/actuator/health/readiness || exit 1"]
@@ -288,7 +290,6 @@ services:
       NODE_ENV: production
       APP_ENV: ${APP_ENV:-local}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
-      API_BASE_URL: http://api-gateway:8080
       API_GATEWAY_URL: http://api-gateway:8080
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:8086}
@@ -297,7 +298,6 @@ services:
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
       CUSTOMER_SERVICE_URL: http://customer-service:8087
-      AUTH_SERVICE_URL: http://authentication-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8088
       PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
     ports:
