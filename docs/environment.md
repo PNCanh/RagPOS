@@ -87,29 +87,31 @@ AUTH_DATABASE_PASSWORD=DIEN_MAT_KHAU_RIENG
 
 Database cloud phải có extension `vector` và `unaccent` (Neon hỗ trợ sẵn). Không trỏ tất cả URL về một database dùng chung. Xem [database.md](database.md) trước khi khởi tạo cloud.
 
+## Auth & API Gateway
+
+| Biến | Công dụng |
+| --- | --- |
+| `CORS_ALLOWED_ORIGINS` | Danh sách origin frontend (cách nhau bằng dấu phẩy) được `api-gateway` chấp nhận cho CORS và `CsrfOriginGuardFilter` trên các request ghi có cookie. Bắt buộc trong `compose.yaml`; mặc định local gồm cả `http://localhost:3000` và `http://127.0.0.1:3000` (tự theo `WEB_PORT` nếu chưa đặt) |
+| `AUTH_COOKIE_SECURE` | Đặt `true` trên HTTPS/production, `false` khi chạy HTTP local |
+| `AUTH_COOKIE_SAME_SITE` | Mặc định `Lax` khi gọi cùng site qua `web/proxy.ts`; chỉ đặt `None` (kèm `AUTH_COOKIE_SECURE=true`) nếu frontend và gateway khác site qua HTTPS |
+| `SWAGGER_ENABLED` | Bật/tắt Swagger UI & OpenAPI docs (`true` ở local, `false` ở production) |
+| `SPRING_PROFILES_ACTIVE` | Mặc định `local` trong `compose.local.yaml`. Trong `compose.yaml` để **rỗng** ở production để tránh lộ OTP `UC04` ra log; `ConsoleOtpDeliveryAdapter` chỉ kích hoạt ở profile `local`/`dev`/`test` (staging/demo có thể đặt `dev`) |
+
 ## Frontend
 
 | Biến | Công dụng |
 | --- | --- |
-| `APP_ENV=local` | Màn hình đăng nhập (mặc định khi dùng script start-local) |
-| `APP_ENV=test` | Trang chủ hiển thị readiness của chín backend |
-| `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL`, `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` | Đích `web/proxy.ts` rewrite `/api/*` tới (mặc định `http://127.0.0.1:8081/8086/8082/8083/8084/8085/8087`). Compose hiện đặt `AUTHENTICATION_SERVICE_URL` (không phải `AUTH_SERVICE_URL`) và chưa đặt `PRODUCT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` cho web |
-| `API_GATEWAY_URL` và các `*_SERVICE_URL` | URL nội bộ cho trang trạng thái readiness |
+| `APP_ENV=local` | Màn hình đăng nhập (mặc định khi dùng script `start-local`) |
+| `APP_ENV=test` | Trang chủ hiển thị bảng trạng thái readiness của chín backend |
+| `API_GATEWAY_URL` | Đích duy nhất mà `web/proxy.ts` rewrite các request `/api/*` tới (`http://api-gateway:8080` trong Compose, mặc định `http://127.0.0.1:8080` khi dev ngoài Docker), giúp mọi request web đi qua lớp bảo vệ biên (`CsrfOriginGuardFilter`, `GatewayEdgeSecurityFilter`) và giữ cookie HttpOnly cùng origin |
+| `NEXT_PUBLIC_API_BASE_URL` | Địa chỉ Gateway nhìn từ browser khi cần tham chiếu công khai, mặc định `http://localhost:8080` |
+| `AUTHENTICATION_SERVICE_URL`..`PAYMENT_SERVICE_URL` | URL nội bộ trên container `web`, chỉ phục vụ trang kiểm tra readiness khi `APP_ENV=test` |
 
-Job `neo4j-init` dùng những giá trị này để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
+Khi đổi biến của container, chạy `up -d --force-recreate web` với đúng file môi trường và Compose; `restart` không nạp lại file môi trường.
 
-## Frontend và các chế độ giao diện
+Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.local`, không tự đọc `.env` hoặc `.env.local-db` ở root. Nếu API Gateway hoặc backend chạy cổng khác mặc định, đặt URL tương ứng trong `web/.env.local`.
 
-| Biến | Công dụng |
-| --- | --- |
-| `APP_ENV=test` | Dashboard kiểm tra readiness sáu backend; mặc định bộ local |
-| `APP_ENV=local` | Giao diện demo hiện có; mặc định bộ cloud được giữ từ dự án gốc |
-| `NEXT_PUBLIC_API_BASE_URL` | Địa chỉ Gateway nhìn từ browser, mặc định `http://localhost:8080` |
-| `API_BASE_URL`, `API_GATEWAY_URL`, `*_SERVICE_URL` | URL nội bộ cho Next.js trong container; `web/proxy.ts` chỉ đọc các `*_SERVICE_URL` nêu trên, `API_BASE_URL` không còn được web đọc |
-
-`APP_ENV=local` chưa làm UI dùng PostgreSQL: UI vẫn lưu dữ liệu demo trong bộ nhớ. Khi đổi biến của container, chạy `up -d --force-recreate web` với đúng file môi trường và Compose; `restart` không nạp lại file môi trường.
-
-Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.local`, không tự đọc `.env` hoặc `.env.local-db` ở root. Nếu backend port khác mặc định, đặt URL tương ứng để dashboard dev kiểm tra đúng nơi.
+Job `neo4j-init` dùng các biến `NEO4J_*` để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
 
 ## Payment tiền mặt
 
