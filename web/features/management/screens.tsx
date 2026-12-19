@@ -88,15 +88,21 @@ function toIsoFromLocalInput(localValue: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function PersonnelTabs({ supportOnly = false }: { supportOnly?: boolean }) {
+function PersonnelTabs({ active }: { active: "staff" | "support" | "audit" }) {
+  const { hasPermission } = useSession();
   return (
     <div className="tabs">
-      <Link className={!supportOnly ? "selected" : ""} href="/staff">
+      <Link className={active === "staff" ? "selected" : ""} href="/staff">
         Danh sách nhân sự
       </Link>
-      <Link className={supportOnly ? "selected" : ""} href="/staff/support">
+      <Link className={active === "support" ? "selected" : ""} href="/staff/support">
         Hỗ trợ tài khoản
       </Link>
+      {hasPermission("audit.view.tenant") && (
+        <Link className={active === "audit" ? "selected" : ""} href="/staff/audit">
+          Nhật ký bảo mật
+        </Link>
+      )}
     </div>
   );
 }
@@ -433,7 +439,7 @@ export function StaffScreen({ supportOnly = false }: { supportOnly?: boolean }) 
           )
         }
       />
-      <PersonnelTabs supportOnly={supportOnly} />
+      <PersonnelTabs active={supportOnly ? "support" : "staff"} />
       <section className="panel">
         <div className="panel-toolbar">
           <SearchInput
@@ -1704,6 +1710,220 @@ export function AdminScreen() {
 }
 
 const PIN_ENABLED_ROLES = new Set<RoleCode>(["MANAGER", "SALES_STAFF", "WAREHOUSE_STAFF"]);
+
+export function TenantAuditScreen() {
+  const [auditPage, setAuditPage] = useState<AuditLogPage | null>(null);
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditError, setAuditError] = useState("");
+  const [auditActionInput, setAuditActionInput] = useState("");
+  const [auditResultInput, setAuditResultInput] = useState<AuditResult | "">("");
+  const [auditFilters, setAuditFilters] = useState<{
+    action: string;
+    result: AuditResult | "";
+    page: number;
+  }>({ action: "", result: "", page: 0 });
+  const [selectedAudit, setSelectedAudit] = useState<AuditLogEntry | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    managementApi
+      .queryTenantAuditLogs({
+        action: auditFilters.action || undefined,
+        result: auditFilters.result || undefined,
+        page: auditFilters.page,
+        size: 20,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setAuditPage(res);
+          setAuditError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setAuditError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setAuditLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auditFilters]);
+
+  return (
+    <>
+      <PageHeading
+        title="Nhật ký bảo mật"
+        description="Tra cứu các sự kiện đăng nhập, phân quyền và quản lý nhân sự trong phạm vi hộ kinh doanh."
+      />
+      <PersonnelTabs active="audit" />
+      <section className="panel">
+        <form
+          className="panel-toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAuditLoading(true);
+            setAuditFilters({
+              action: auditActionInput.trim(),
+              result: auditResultInput,
+              page: 0,
+            });
+          }}
+        >
+          <SearchInput
+            value={auditActionInput}
+            onChange={setAuditActionInput}
+            placeholder="Lọc theo mã hành động (VD: LOGIN, STAFF_CREATE)..."
+          />
+          <select
+            aria-label="Kết quả kiểm toán"
+            value={auditResultInput}
+            onChange={(e) => setAuditResultInput(e.target.value as AuditResult | "")}
+          >
+            <option value="">Tất cả kết quả</option>
+            <option value="SUCCEEDED">Thành công (SUCCEEDED)</option>
+            <option value="FAILED">Thất bại (FAILED)</option>
+          </select>
+          <Button type="submit" disabled={auditLoading}>
+            Lọc
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={auditLoading}
+            onClick={() => {
+              setAuditActionInput("");
+              setAuditResultInput("");
+              setAuditLoading(true);
+              setAuditFilters({ action: "", result: "", page: 0 });
+            }}
+          >
+            Đặt lại
+          </Button>
+        </form>
+
+        {auditError && (
+          <div className="panel-body">
+            <p className="form-error" role="alert">
+              {auditError}
+            </p>
+          </div>
+        )}
+
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời điểm</th>
+                <th>Hành động</th>
+                <th>Kết quả</th>
+                <th>Dịch vụ</th>
+                <th>Tác nhân</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(auditPage?.items ?? []).map((entry) => (
+                <tr key={entry.auditId}>
+                  <td>{formatDateTime(entry.occurredAt)}</td>
+                  <td>
+                    <strong>{entry.action}</strong>
+                  </td>
+                  <td>
+                    <Badge tone={entry.result === "SUCCEEDED" ? "green" : "red"}>
+                      {entry.result}
+                    </Badge>
+                  </td>
+                  <td>{entry.sourceService ?? "—"}</td>
+                  <td>
+                    <span className="subtle">Actor: {entry.actorUserId ?? "—"}</span>
+                    <p className="subtle">Target: {entry.targetUserId ?? "—"}</p>
+                  </td>
+                  <td>
+                    {entry.details ? (
+                      <button type="button" onClick={() => setSelectedAudit(entry)}>
+                        Xem JSON
+                      </button>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {!auditLoading && !(auditPage?.items.length ?? 0) && (
+          <EmptyState text="Không có bản ghi nhật ký bảo mật phù hợp." />
+        )}
+
+        <div className="pagination row between">
+          <span>
+            {auditLoading
+              ? "Đang tải nhật ký bảo mật…"
+              : `Trang ${(auditPage?.page ?? 0) + 1} / ${Math.max(auditPage?.totalPages ?? 1, 1)} · Tổng ${auditPage?.totalElements ?? 0} bản ghi`}
+          </span>
+          <div className="row">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={auditLoading || (auditPage?.page ?? 0) <= 0}
+              onClick={() => {
+                setAuditLoading(true);
+                setAuditFilters((prev) => ({ ...prev, page: Math.max(0, prev.page - 1) }));
+              }}
+            >
+              Trang trước
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={
+                auditLoading ||
+                !auditPage ||
+                auditPage.page + 1 >= auditPage.totalPages
+              }
+              onClick={() => {
+                setAuditLoading(true);
+                setAuditFilters((prev) => ({ ...prev, page: prev.page + 1 }));
+              }}
+            >
+              Trang sau
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {selectedAudit && (
+        <Modal title={`Chi tiết nhật ký · ${selectedAudit.action}`} onClose={() => setSelectedAudit(null)}>
+          <div className="stack">
+            <p className="subtle">
+              Audit ID: {selectedAudit.auditId} · {formatDateTime(selectedAudit.occurredAt)}
+            </p>
+            <pre
+              style={{
+                background: "#0f172a",
+                color: "#e2e8f0",
+                padding: 12,
+                borderRadius: 8,
+                overflowX: "auto",
+                fontSize: 13,
+              }}
+            >
+              {JSON.stringify(selectedAudit.details, null, 2)}
+            </pre>
+            <div className="form-actions">
+              <Button type="button" variant="secondary" onClick={() => setSelectedAudit(null)}>
+                Đóng
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 export function AccountScreen() {
   const { user, hasPermission } = useSession();

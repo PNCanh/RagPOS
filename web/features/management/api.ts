@@ -170,4 +170,18 @@ export const managementApi = {
       }),
     );
   },
+
+  queryTenantAuditLogs(params?: Omit<AuditLogQueryParams, "tenantId">): Promise<AuditLogPage> {
+    return api.get<AuditLogPage>(
+      withQuery("/api/auth/staff/audit-logs", {
+        actorUserId: params?.actorUserId?.trim(),
+        action: params?.action?.trim(),
+        result: params?.result,
+        from: params?.from,
+        to: params?.to,
+        page: params?.page,
+        size: params?.size,
+      }),
+    );
+  },
 };
