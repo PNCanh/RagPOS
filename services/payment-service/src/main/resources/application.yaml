@@ -37,8 +37,6 @@ ragpos:
     target-url: ${REPORT_EVENTS_URL:}
     source-service: payment-service
   payment:
-    # Mock VietQR "customer paid/failed" endpoints exist only when true.
-    mock-enabled: ${PAYMENT_MOCK_ENABLED:false}
     # HMAC-SHA256 key for provider webhooks; empty rejects every webhook.
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     qr-expiry-minutes: ${PAYMENT_QR_EXPIRY_MINUTES:10}

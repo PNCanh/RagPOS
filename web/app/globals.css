@@ -1650,17 +1650,6 @@ tfoot {
   background: var(--surface-muted, #f8fafc);
   border-radius: 8px;
 }
-.mock-box {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-muted, #f8fafc);
-  font-size: 13px;
-}
 .receipt {
   width: 100%;
   max-width: 360px;

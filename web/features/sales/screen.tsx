@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
 import { Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
 import { customerApi } from "@/features/customers/api";
 import { useSession } from "@/features/session/provider";
@@ -12,7 +11,7 @@ import type { Customer } from "@/types/customer";
 import { ORDER_STATUS_LABELS, type Order, type OrderItem } from "@/types/order";
 import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
 
-export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnabled?: boolean }) {
+export function SalesScreen({ id }: { id?: string }) {
   const router = useRouter();
   const { user, hasPermission } = useSession();
   const [order, setOrder] = useState<Order>();
@@ -26,7 +25,6 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
   const lock = useRef(false);
   const generation = useRef(0);
   const createKey = useRef("");
-  const qrKey = useRef("");
   const refresh = () => setRevision(v => v + 1);
 
   useEffect(() => {
@@ -163,24 +161,8 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
         {draft && editable && <Button disabled={busy || !order.items.length} onClick={() => run(() => pos.confirm(id))}>Xác nhận và giữ hàng</Button>}
         {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
         {editable && payment && (awaiting || stock) && <>
-          {pending && <div className="stack">
-            <strong>QR mô phỏng · Không chuyển tiền thật</strong>
-            {payment.qrPayload && <QRCodeSVG value={payment.qrPayload} size={208} marginSize={4} />}
-            <p>Chờ xác nhận từ Payment {payment.expiresAt && "đến " + new Date(payment.expiresAt).toLocaleTimeString("vi-VN")}</p>
-            {mockEnabled && awaiting && payment.paymentId && <Button disabled={busy}
-              onClick={() => run(() => pos.simulate(payment.paymentId!))}>Mô phỏng ngân hàng xác nhận</Button>}
-            {awaiting && <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await pos.cancelQr(id); qrKey.current = ""; })}>Hủy QR</Button>}
-          </div>}
-          {awaiting && !pending && payment.status !== "SUCCEEDED" && <>
-            {["EXPIRED","FAILED"].includes(payment.status) && <p>QR trước đã hết hạn hoặc không thành công.</p>}
-            <CashForm order={order} busy={busy} run={run} />
-            {!sessionStorage.getItem("cash:" + order.createdBy + ":" + id) &&
-            <Button variant="secondary" disabled={busy || order.totalAmount <= 0} onClick={() => run(async () => {
-              qrKey.current ||= newIdempotencyKey();
-              await pos.qr(id, qrKey.current);
-              qrKey.current = "";
-            })}>Tạo mã QR mô phỏng</Button>}
-          </>}
+          {pending && <p role="status">Đang có giao dịch thanh toán trước chờ xử lý. Đơn sẽ tự cập nhật khi giao dịch đó kết thúc.</p>}
+          {awaiting && !pending && payment.status !== "SUCCEEDED" && <CashForm order={order} busy={busy} run={run} />}
           {!pending && payment.status !== "SUCCEEDED" && <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.recover(id))}>Kiểm tra và hoàn tất đơn tiền mặt</Button>}
         </>}
         {editable && (draft || awaiting) && !pending && hasPermission("sales.order.cancel") &&

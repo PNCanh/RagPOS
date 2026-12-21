@@ -30,12 +30,9 @@ function mockServer(status: string, qr = "NONE") {
     if (url === root) return Response.json({ ...order, status });
     if (url === root + "/customer") return Response.json({ customerId: null });
     if (url === root + "/confirm") status = "AWAITING_PAYMENT";
-    else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: "MOCK", paymentId: "pay" });
-    else if (url === "/api/payments/pay/mock/confirm") status = "COMPLETED";
+    else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: null, paymentId: "pay" });
     else if (url.startsWith("/api/orders/products?")) return Response.json([{ productId: "p", productName: "Trà xanh", sellingPrice: 25000 }]);
     else if (url === root + "/items/p") return new Response(null, { status: 204 });
-    else if (url === root + "/payments/qr") qr = "PENDING";
-    else if (url === root + "/payments/qr/cancel") qr = "EXPIRED";
     else if (url === root + "/payments/cash") {
       calls.push(init);
       if (calls.length === 1) throw new TypeError("offline");
@@ -67,7 +64,7 @@ it("confirms stock, retries cash with the same amount and key after reload, then
   fireEvent.change(await screen.findByLabelText("Tiền khách đưa (đ)"), { target: { value: "30000" } });
   fireEvent.click(screen.getByText("Thu tiền mặt"));
   await screen.findByText("Thử lại cùng giao dịch");
-  expect(screen.queryByText("Tạo mã QR mô phỏng")).toBeNull();
+  expect(screen.queryByText(/QR/)).toBeNull();
   first.unmount();
   render(<SalesScreen id="o" />);
   fireEvent.click(await screen.findByText("Thử lại cùng giao dịch"));
@@ -78,15 +75,18 @@ it("confirms stock, retries cash with the same amount and key after reload, then
   expect(calls[1]).toEqual(calls[0]);
 });
 
-it("blocks cash until a pending QR is cancelled", async () => {
+it("offers cash only, with no QR payment option", async () => {
   mockServer("AWAITING_PAYMENT");
   render(<SalesScreen id="o" />);
-  fireEvent.click(await screen.findByText("Tạo mã QR mô phỏng"));
-  const cancel = await screen.findByText("Hủy QR");
-  expect(screen.queryByText("Mô phỏng ngân hàng xác nhận")).toBeNull();
-  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
-  fireEvent.click(cancel);
   await screen.findByText("Thu tiền mặt");
+  expect(screen.queryByText(/QR/)).toBeNull();
+});
+
+it("blocks cash while an earlier payment is still pending", async () => {
+  mockServer("AWAITING_PAYMENT", "PENDING");
+  render(<SalesScreen id="o" />);
+  await screen.findByText(/giao dịch thanh toán trước chờ xử lý/);
+  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
 });
 
 it("uses the server catalog and updates the existing line instead of creating a duplicate", async () => {
@@ -97,13 +97,6 @@ it("uses the server catalog and updates the existing line instead of creating a 
   expect(fetch).toHaveBeenCalledWith(root + "/items/p", expect.objectContaining({
     method: "PATCH", body: '{"quantity":2}',
   }));
-});
-
-it("only shows success after the simulated payment completes the order", async () => {
-  mockServer("AWAITING_PAYMENT", "PENDING");
-  render(<SalesScreen id="o" mockEnabled />);
-  fireEvent.click(await screen.findByText("Mô phỏng ngân hàng xác nhận"));
-  await screen.findByText("Thanh toán thành công");
 });
 
 it("retries a failed refund on the same return and hides retry after settlement", async () => {

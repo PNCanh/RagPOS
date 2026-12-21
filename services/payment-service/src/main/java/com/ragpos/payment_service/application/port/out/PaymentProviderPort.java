@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * QR acquirer abstraction (mock VietQR for the demo). Provider callbacks reach
+ * QR acquirer abstraction; no implementation is bundled (the POS collects cash only). Provider callbacks reach
  * {@code POST /api/payments/webhooks/{provider}} signed with HMAC-SHA256 over the raw body.
  */
 public interface PaymentProviderPort {

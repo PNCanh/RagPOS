@@ -41,9 +41,11 @@ class JdbcQrPaymentStore implements QrPayments.Store {
 
     private final JdbcClient jdbc;
     private final ObjectProvider<IdempotencyService> idempotency;
-    private final PaymentProviderPort provider;
+    /** Empty while no QR provider is configured; {@code QrPayments.create} answers 503 before reaching the store. */
+    private final Optional<PaymentProviderPort> provider;
 
-    JdbcQrPaymentStore(JdbcClient jdbc, ObjectProvider<IdempotencyService> idempotency, PaymentProviderPort provider) {
+    JdbcQrPaymentStore(JdbcClient jdbc, ObjectProvider<IdempotencyService> idempotency,
+                       Optional<PaymentProviderPort> provider) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.provider = provider;
@@ -104,7 +106,8 @@ class JdbcQrPaymentStore implements QrPayments.Store {
             throw DomainException.conflict("QR_PAYMENT_PENDING", "Đơn hàng đang có mã QR khác chờ thanh toán.");
         }
         UUID paymentId = UUID.randomUUID();
-        PaymentProviderPort.QrSession session = provider.createQrSession(paymentId, orderId, command.amount(),
+        PaymentProviderPort acquirer = provider.orElseThrow();
+        PaymentProviderPort.QrSession session = acquirer.createQrSession(paymentId, orderId, command.amount(),
                 command.currency());
         orderSql("""
                 INSERT INTO payments (payment_id, tenant_id, order_id, initiated_by, method, status, amount, currency,
@@ -113,7 +116,7 @@ class JdbcQrPaymentStore implements QrPayments.Store {
                     :provider, :transaction, :qr, :expiresAt)
                 """, tenantId, orderId).param("payment", paymentId).param("actor", command.actorId())
                 .param("amount", command.amount()).param("currency", command.currency())
-                .param("provider", provider.name()).param("transaction", session.transactionId())
+                .param("provider", acquirer.name()).param("transaction", session.transactionId())
                 .param("qr", session.qrPayload())
                 .param("expiresAt", OffsetDateTime.ofInstant(session.expiresAt(), java.time.ZoneOffset.UTC)).update();
         return new Created(paymentId);

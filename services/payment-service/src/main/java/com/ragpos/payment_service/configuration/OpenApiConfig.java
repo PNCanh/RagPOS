@@ -27,7 +27,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Payment Service API")
                         .version("v1")
-                        .description("Thanh toán QR (mock VietQR), webhook nhà cung cấp và tra cứu payment."))
+                        .description("Thanh toán QR (chưa cấu hình nhà cung cấp), webhook nhà cung cấp và tra cứu payment."))
                 .servers(List.of(new Server().url(serverUrl).description("Default Server")))
                 .components(new Components()
                         .addSecuritySchemes(COOKIE_AUTH_SCHEME, new SecurityScheme()

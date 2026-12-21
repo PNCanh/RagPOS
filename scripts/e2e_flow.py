@@ -296,78 +296,48 @@ def main():
         return ok, "%s change=%s" % (status, body.get("cashChange") if isinstance(body, dict) else body)
     step("3.3 cash receipt (change 50000)", "200, cashChange 50000", s_cash_receipt)
 
-    # ---- 4. QR sale ----------------------------------------------------------------------------
-    def s_qr_create():
+    # ---- 4. more cash sales (the POS collects cash only; no QR provider is configured) ---------
+    def s_cash2():
         need("productA")
-        state["qrOrder"] = prepare_order("qr", [(state["productA"], 1)])
-        status, body, _ = http("POST", "/api/orders/%s/payments/qr" % state["qrOrder"], token=state["owner"],
-                               headers={"Idempotency-Key": "e2e-qr-" + run})
-        if status == 201:
-            state["qrPayment"] = body["paymentId"]
-        ok = status == 201 and body.get("status") == "PENDING" and dec(body["amount"]) == 100000 and bool(body.get("qrPayload"))
-        return ok, "%s status=%s amount=%s" % (status, body.get("status"), body.get("amount")) if isinstance(body, dict) else (False, brief(body))
-    step("4.1 create QR payment", "201 PENDING amount 100000 with qrPayload", s_qr_create)
+        order_id = prepare_order("cash2", [(state["productA"], 1)])
+        status, body, _ = http("POST", "/api/orders/%s/payments/cash" % order_id, token=state["owner"],
+                               headers={"Idempotency-Key": "e2e-cash2-" + run}, body={"cashReceived": 100000})
+        s2, b2, _ = get_order(order_id)
+        s3, b3, _ = http("GET", "/api/orders/%s/payment-status" % order_id, token=state["owner"])
+        bal = balance(state["productA"])
+        ok = (status == 204 and b2["status"] == "COMPLETED" and s3 == 200 and b3["status"] == "NONE"
+              and bal == (Decimal(12), Decimal(0)))
+        return ok, "pay=%s order=%s qr-status=%s A on_hand/reserved=%s %s" % (
+            status, b2.get("status"), b3.get("status") if isinstance(b3, dict) else b3, bal, brief(body) if status != 204 else "")
+    step("4.1 second cash sale (A x1, exact amount)", "204, COMPLETED, payment-status NONE, A onHand 12", s_cash2)
 
-    def s_qr_status_pending():
-        need("qrOrder", "qrPayment")
-        status, body, _ = http("GET", "/api/orders/%s/payment-status" % state["qrOrder"], token=state["owner"])
-        return status == 200 and body["status"] == "PENDING", "%s %s" % (status, brief(body))
-    step("4.2 payment-status while unpaid", "200 PENDING", s_qr_status_pending)
-
-    def s_qr_then_cash():
+    def s_cash_replay():
         need("productB")
         order_id = prepare_order("mix", [(state["productB"], 1)])
-        s1, b1, _ = http("POST", "/api/orders/%s/payments/qr" % order_id, token=state["owner"], headers={"Idempotency-Key": "e2e-mixqr-" + run})
+        s1, b1, _ = http("POST", "/api/orders/%s/payments/cash" % order_id, token=state["owner"],
+                         headers={"Idempotency-Key": "e2e-mixcash1-" + run}, body={"cashReceived": 50000})
         s2, b2, _ = http("POST", "/api/orders/%s/payments/cash" % order_id, token=state["owner"],
                          headers={"Idempotency-Key": "e2e-mixcash1-" + run}, body={"cashReceived": 50000})
         s3, b3, _ = get_order(order_id)
-        s4, b4, _ = http("POST", "/api/orders/%s/payments/qr/cancel" % order_id, token=state["owner"])
-        s5, b5, _ = http("POST", "/api/orders/%s/payments/cash" % order_id, token=state["owner"],
-                         headers={"Idempotency-Key": "e2e-mixcash1-" + run}, body={"cashReceived": 50000})
-        s6, b6, _ = get_order(order_id)
         state["mixOrder"] = order_id
-        ok = (s1 == 201 and s2 == 409 and b2.get("errorCode") == "PAYMENT_PENDING" and b3["status"] == "AWAITING_PAYMENT" and s4 == 200 and s5 == 204 and b6["status"] == "COMPLETED")
-        return ok, "qr=%s cash-while-QR=%s (order %s) qrCancel=%s cash-after-cancel=%s order=%s %s" % (
-            s1, s2, b3.get("status"), s4, s5, b6.get("status"), brief(b5) if s5 != 204 else "")
-    step("4.3 cash blocked while QR pending (409 PAYMENT_PENDING), same-key cash retry works after QR cancel",
-         "qr 201, cash 409, cancel 200, cash 204, COMPLETED", s_qr_then_cash)
+        ok = s1 == 204 and s2 == 204 and b3["status"] == "COMPLETED"
+        return ok, "cash=%s replay=%s order=%s %s" % (s1, s2, b3.get("status"), brief(b2) if s2 != 204 else "")
+    step("4.2 cash payment replayed with the same key is idempotent", "204, 204, COMPLETED", s_cash_replay)
 
-    def s_qr_confirm():
-        need("qrPayment")
-        status, body, _ = http("POST", "/api/payments/%s/mock/confirm" % state["qrPayment"], token=state["owner"])
-        return status in (200, 204), "%s %s" % (status, brief(body) if status not in (200, 204) else "")
-    step("4.4 mock confirm", "200/204", s_qr_confirm)
-
-    def s_qr_done():
-        need("qrOrder", "qrPayment")
-
-        def check():
-            s1, b1, _ = http("GET", "/api/orders/%s/payment-status" % state["qrOrder"], token=state["owner"])
-            s2, b2, _ = get_order(state["qrOrder"])
-            bal = balance(state["productA"])
-            ok = (s1 == 200 and b1["status"] == "SUCCEEDED" and s2 == 200 and b2["status"] == "COMPLETED"
-                  and bal == (Decimal(12), Decimal(0)))
-            return ok, "status=%s order=%s A on_hand/reserved=%s" % (b1.get("status") if isinstance(b1, dict) else b1,
-                                                                    b2.get("status") if isinstance(b2, dict) else b2, bal)
-        return poll(check)
-    step("4.5 order completes after QR success", "SUCCEEDED, COMPLETED, A onHand 12 reserved 0", s_qr_done)
-
-    def s_qr_cancel_flow():
+    def s_cancel_flow():
         need("productA")
-        order_id = prepare_order("qrcancel", [(state["productA"], 1)])
-        s1, b1, _ = http("POST", "/api/orders/%s/payments/qr" % order_id, token=state["owner"], headers={"Idempotency-Key": "e2e-qrc-" + run})
-        s2, b2, _ = http("POST", "/api/orders/%s/payments/qr/cancel" % order_id, token=state["owner"])
-        s3, b3, _ = http("POST", "/api/orders/%s/cancel" % order_id, token=state["owner"], body={"reason": "e2e cancel"})
-        s4, b4, _ = get_order(order_id)
+        order_id = prepare_order("cancel", [(state["productA"], 1)])
+        s1, b1, _ = http("POST", "/api/orders/%s/cancel" % order_id, token=state["owner"], body={"reason": "e2e cancel"})
+        s2, b2, _ = get_order(order_id)
         bal = balance(state["productA"])
-        ok = s1 == 201 and s2 == 200 and s3 == 204 and b4["status"] == "CANCELLED" and bal == (Decimal(12), Decimal(0))
-        return ok, "qr=%s qrCancel=%s cancel=%s order=%s A on_hand/reserved=%s" % (s1, s2, s3, b4.get("status"), bal)
-    step("4.6 QR cancel + order cancel releases the hold", "201,200,204, CANCELLED, A reserved 0", s_qr_cancel_flow)
+        ok = s1 == 204 and b2["status"] == "CANCELLED" and bal == (Decimal(12), Decimal(0))
+        return ok, "cancel=%s order=%s A on_hand/reserved=%s" % (s1, b2.get("status"), bal)
+    step("4.3 order cancel releases the hold", "204, CANCELLED, A reserved 0", s_cancel_flow)
 
-    def s_webhook_bad_signature():
+    def s_webhook_no_provider():
         status, body, _ = http("POST", "/api/payments/webhooks/MOCK_VIETQR", body={"paymentId": "x"}, headers={"X-Signature": "deadbeef"})
-        return status == 401, "%s %s" % (status, brief(body) if status != 401 else "")
-    step("4.7 public webhook with a wrong HMAC signature", "401", s_webhook_bad_signature)
+        return status == 404, "%s %s" % (status, brief(body) if status != 404 else "")
+    step("4.4 public webhook answers 404 (no QR provider configured)", "404", s_webhook_no_provider)
 
     # ---- 5. returns ----------------------------------------------------------------------------
     def s_return_over():

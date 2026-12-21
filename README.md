@@ -75,7 +75,7 @@ File `.env.local-db` do script tạo ra chứa mật khẩu riêng của máy b�
 
 Local chỉ mở các cổng trên loopback. Đổi cổng host bằng `.env.local-db`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
 
-Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite toàn bộ các nhóm đường dẫn cho phép (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) — cùng `POST /api/payments/:id/mock/confirm` khi `PAYMENT_MOCK_ENABLED=true` — tập trung qua `API_GATEWAY_URL` (`http://api-gateway:8080` trong Compose, mặc định `http://127.0.0.1:8080` khi dev ngoài Docker), nên mọi traffic từ trình duyệt đều đi qua lớp bảo vệ biên của API Gateway trong khi cookie phiên HttpOnly vẫn hoạt động cùng origin. Đường `/internal/**` giữa các service không đi qua Gateway.
+Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite toàn bộ các nhóm đường dẫn cho phép (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) tập trung qua `API_GATEWAY_URL` (`http://api-gateway:8080` trong Compose, mặc định `http://127.0.0.1:8080` khi dev ngoài Docker), nên mọi traffic từ trình duyệt đều đi qua lớp bảo vệ biên của API Gateway trong khi cookie phiên HttpOnly vẫn hoạt động cùng origin. Đường `/internal/**` giữa các service không đi qua Gateway.
 
 ## Cấu trúc repository
 
@@ -134,14 +134,13 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 | Biến | Ý nghĩa |
 | --- | --- |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | API tương thích OpenAI cho trợ lý luật (OpenAI mặc định; Gemini dùng `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_EMBEDDINGS_PATH=/embeddings` và `LLM_CHAT_PATH=/chat/completions`). Bỏ trống thì trợ lý chỉ tìm kiếm toàn văn (bỏ dấu) và ghép câu trả lời mẫu từ điều khoản tìm được, vẫn kèm trích dẫn. Kho văn bản demo nằm trong `services/rag-service/src/main/resources/legal-seed/` và được nạp khi service khởi động; Admin hệ thống nạp lại bằng `POST /api/law/admin/reingest`. |
-| `PAYMENT_MOCK_ENABLED` | `true` bật `POST /api/payments/{id}/mock/confirm\|fail` (QR giả lập); compose mặc định `false`. |
 | `INTERNAL_AUTH_SECRET` | Bí mật dùng chung giữa các service (header `X-Internal-Token`; auth nhận qua `X-Internal-Secret`). `PAYMENT_INTERNAL_TOKEN` (Bearer order → payment tiền mặt), `PAYMENT_WEBHOOK_SECRET` (HMAC webhook) và `JWT_SECRET` là các bí mật riêng. |
 
 ## Dữ liệu demo và kiểm thử end-to-end
 
-`scripts/seed-demo.mjs` tạo dữ liệu demo qua gateway (idempotent): hộ "Tạp hóa Hoa Mai" đã duyệt, Chủ hộ + Quản lý + Thu ngân + Nhân viên kho (mật khẩu và PIN in ra cuối lệnh), 5 danh mục, 30 sản phẩm có tồn đầu kỳ và ngưỡng cảnh báo, 4 khách hàng; không có chính sách giảm giá vì backend không có. `scripts/e2e-smoke.mjs` chạy luồng nghiệp vụ qua gateway trên một hộ mới mỗi lần (đăng ký/duyệt, nhân sự + PIN, sản phẩm, khách, phiếu nhập/xuất, đơn + giảm giá theo dòng, QR và tiền mặt, báo cáo, trả hàng, kiểm kê + điều chỉnh, hỏi đáp luật) và thoát 0 khi PASS. Cả hai cần Node 20+ và stack đang chạy (`PAYMENT_MOCK_ENABLED=true`; rag-service nếu muốn chạy bước luật, thiếu thì bước đó được bỏ qua); truyền `--base-url` và `--admin-password` hoặc đặt `BOOTSTRAP_ADMIN_PASSWORD` (hay `E2E_GATEWAY_URL` / `E2E_ADMIN_PASSWORD`).
+`scripts/seed-demo.mjs` tạo dữ liệu demo qua gateway (idempotent): hộ "Tạp hóa Hoa Mai" đã duyệt, Chủ hộ + Quản lý + Thu ngân + Nhân viên kho (mật khẩu và PIN in ra cuối lệnh), 5 danh mục, 30 sản phẩm có tồn đầu kỳ và ngưỡng cảnh báo, 4 khách hàng; không có chính sách giảm giá vì backend không có. `scripts/e2e-smoke.mjs` chạy luồng nghiệp vụ qua gateway trên một hộ mới mỗi lần (đăng ký/duyệt, nhân sự + PIN, sản phẩm, khách, phiếu nhập/xuất, đơn + giảm giá theo dòng, thanh toán tiền mặt, báo cáo, trả hàng, kiểm kê + điều chỉnh, hỏi đáp luật) và thoát 0 khi PASS. Cả hai cần Node 20+ và stack đang chạy (rag-service nếu muốn chạy bước luật, thiếu thì bước đó được bỏ qua); truyền `--base-url` và `--admin-password` hoặc đặt `BOOTSTRAP_ADMIN_PASSWORD` (hay `E2E_GATEWAY_URL` / `E2E_ADMIN_PASSWORD`).
 
-Kiểm thử luồng nghiệp vụ qua Gateway bằng Python (chỉ thư viện chuẩn): `powershell -ExecutionPolicy Bypass -File scripts\e2e.ps1` (cần Git Bash và Python 3) dựng stack Compose cô lập (project `ragpos_e2e`, cổng 15433/18080/180xx), chạy `scripts/e2e_flow.py` (tiền mặt, QR, trả hàng, báo cáo) rồi dọn; chạy `set E2E_KEEP=1` trước đó để giữ stack. Bản đồ bước và yêu cầu: [docs/traceability.md](docs/traceability.md). Stack e2e đặt `PAYMENT_MOCK_ENABLED=true` và `BOOTSTRAP_ADMIN_PASSWORD` riêng.
+Kiểm thử luồng nghiệp vụ qua Gateway bằng Python (chỉ thư viện chuẩn): `powershell -ExecutionPolicy Bypass -File scripts\e2e.ps1` (cần Git Bash và Python 3) dựng stack Compose cô lập (project `ragpos_e2e`, cổng 15433/18080/180xx), chạy `scripts/e2e_flow.py` (tiền mặt, trả hàng, báo cáo) rồi dọn; chạy `set E2E_KEEP=1` trước đó để giữ stack. Bản đồ bước và yêu cầu: [docs/traceability.md](docs/traceability.md). Stack e2e đặt `BOOTSTRAP_ADMIN_PASSWORD` riêng.
 
 ## Phát triển ngoài Docker
 

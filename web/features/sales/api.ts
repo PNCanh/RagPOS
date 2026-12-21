@@ -58,10 +58,6 @@ export const pos = {
   cash: (id: string, cashReceived: number, idempotencyKey: string) =>
     api.post<void>(`/api/orders/${id}/payments/cash`, { cashReceived }, { idempotencyKey }),
   recover: (id: string) => api.post<void>(`/api/orders/${id}/payments/cash/recover`),
-  qr: (id: string, idempotencyKey: string) =>
-    api.post(`/api/orders/${id}/payments/qr`, undefined, { idempotencyKey }),
-  cancelQr: (id: string) => api.post(`/api/orders/${id}/payments/qr/cancel`),
-  simulate: (paymentId: string) => api.post(`/api/payments/${paymentId}/mock/confirm`),
   status: (id: string) => api.get<PaymentStatus>(`/api/orders/${id}/payment-status`),
   receipt: (id: string) => api.get<Receipt>(`/api/orders/${id}/receipt`),
 };

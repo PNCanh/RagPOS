@@ -43,7 +43,6 @@ Mật khẩu role PostgreSQL nhập thủ công phải có ít nhất 20 ký t�
 | `LLM_BASE_URL` | Mặc định `https://api.openai.com`; đổi sang endpoint OpenAI-compatible khác (ví dụ Gemini) |
 | `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | Tên model chat và embedding |
 | `LLM_EMBEDDINGS_PATH`, `LLM_CHAT_PATH` | Đường dẫn endpoint dưới `LLM_BASE_URL`; mặc định `/v1/embeddings` và `/v1/chat/completions` (Gemini: `/embeddings`, `/chat/completions`) |
-| `PAYMENT_MOCK_ENABLED` | `true` bật nhà cung cấp QR giả lập và endpoint giả lập khách đã thanh toán; đặt `false` khi tích hợp cổng thật |
 | `JWT_ISSUER` | Issuer của access token, mặc định `ragpos-auth`; Compose đặt sẵn |
 
 ## Cổng host local

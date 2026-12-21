@@ -4,7 +4,7 @@
 //   node scripts/e2e-smoke.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Needs the compose stack (gateway + auth, product, customer, inventory, order, payment, report; rag-service for the law
-// step) with PAYMENT_MOCK_ENABLED=true (compose.local.yaml default). Exit code 0 = PASS.
+// step). Payments are cash only (no QR provider is configured). Exit code 0 = PASS.
 // Works against this branch's services: stock moves are vouchers, a count is a session that ends in an adjustment request,
 // discounts are per order line (Owner only) and there is no discount policy, no order reopen and no return-receipt confirm.
 // Returns use the orderItemId that GET /api/orders/{id} exposes on each item.
@@ -180,15 +180,12 @@ run(async () => {
   assert(Number(reserved.reservedQuantity) === 3 && Number(reserved.availableQuantity) === 15, "giữ 3 Coca, khả dụng 15");
   ok(`đơn ${order.orderNumber} = 75.000 đ, đã giữ hàng`);
 
-  step("FR-POS07–08: Thanh toán QR giả lập, hoàn tất, trừ kho");
-  const qr = await cashier.session.post(`/api/orders/${draft.orderId}/payments/qr`, undefined, { headers: idem("qr:1"), expect: 201 });
-  assert(qr.status === "PENDING" && qr.qrPayload && Number(qr.amount) === 75000, "có mã QR chờ thanh toán 75.000");
-  await owner.post(`/api/payments/${qr.paymentId}/mock/confirm`);
-  const completed = await waitFor("đơn COMPLETED sau khi ngân hàng xác nhận", async () => {
-    const view = await cashier.session.get(`/api/orders/${draft.orderId}/payment-status`);
-    return view.orderStatus === "COMPLETED" ? view : null;
-  }, { timeoutMs: 60_000, intervalMs: 1_000 });
-  assert(completed.status === "SUCCEEDED", "thanh toán SUCCEEDED");
+  step("FR-POS07–08: Thanh toán tiền mặt, hoàn tất, trừ kho");
+  await cashier.session.post(`/api/orders/${draft.orderId}/payments/cash`, { cashReceived: 100000 }, { headers: idem("cash:1"), expect: 204 });
+  const completed = await cashier.session.get(`/api/orders/${draft.orderId}`);
+  assert(completed.status === "COMPLETED", "đơn COMPLETED sau khi thu tiền mặt");
+  const saleReceipt = await cashier.session.get(`/api/orders/${draft.orderId}/receipt`);
+  assert(Number(saleReceipt.cashChange) === 25000, `tiền thừa ${saleReceipt.cashChange}`);
   const afterSale = await balanceOf(owner, cola.productId);
   assert(Number(afterSale.onHandQuantity) === 15 && Number(afterSale.reservedQuantity) === 0, "tồn Coca 15, không còn giữ");
   ok(`đơn hoàn tất, tồn Coca ${afterSale.onHandQuantity}`);
