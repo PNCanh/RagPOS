@@ -79,8 +79,8 @@ BEGIN
     assertions := assertions + 1;
 
     INSERT INTO stock_reservations
-        (reservation_id, tenant_id, order_id, status, expires_at)
-    VALUES (reservation, tenant, sales_order, 'ACTIVE', now() + interval '10 minutes');
+        (reservation_id, tenant_id, order_id, status, expires_at, price_verification_status)
+    VALUES (reservation, tenant, sales_order, 'ACTIVE', now() + interval '10 minutes', 'VERIFIED');
     INSERT INTO stock_reservation_items
         (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
     VALUES (tenant, reservation, sales_order, sales_item, product, 10);
