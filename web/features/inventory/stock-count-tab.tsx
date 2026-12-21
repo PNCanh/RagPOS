@@ -114,6 +114,7 @@ export function StockCountTab({
 
       {effectiveSubTab === "session" && canCount && (
         <CountSessionPanel
+          useBalanceCatalog={permissions.includes("inventory.read") && !permissions.includes("product.read")}
           tenantId={tenantId}
           userId={userId}
           canCount={canCount}

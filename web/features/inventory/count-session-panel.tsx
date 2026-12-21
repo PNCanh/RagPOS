@@ -10,7 +10,7 @@ import {
   previewCountSession,
   submitCountSession,
 } from "@/features/inventory/count-api";
-import { lookupInventoryOperation } from "@/features/inventory/api";
+import { lookupInventoryOperation, listBalances, getBalanceDetail } from "@/features/inventory/api";
 import {
   buildExtendRequestKey,
   canExtendSession,
@@ -34,7 +34,6 @@ import type {
   CountSessionView,
   CountSubmissionResult,
   DiscrepancyReasonCode,
-  ProductView,
 } from "@/types/product-inventory";
 
 export interface SelectedCountProduct {
@@ -82,6 +81,7 @@ export function CountSessionPanel({
   tenantId,
   userId,
   canCount,
+  useBalanceCatalog = false,
   initialProduct = null,
   recountTarget = null,
   sourceIncidentId = null,
@@ -93,6 +93,7 @@ export function CountSessionPanel({
   tenantId: string;
   userId: string;
   canCount: boolean;
+  useBalanceCatalog?: boolean;
   initialProduct?: SelectedCountProduct | null;
   recountTarget?: RecountTarget | null;
   sourceIncidentId?: string | null;
@@ -119,7 +120,7 @@ export function CountSessionPanel({
 
   // Product picker state when no active session
   const [productQuery, setProductQuery] = useState("");
-  const [catalogProducts, setCatalogProducts] = useState<ProductView[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<SelectedCountProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [pickedProduct, setPickedProduct] = useState<SelectedCountProduct | null>(
@@ -243,7 +244,7 @@ export function CountSessionPanel({
     setProductMetaStatus("loading");
     setProductMetaError("");
     try {
-      const detail = await getProductDetail(pid);
+      const detail = useBalanceCatalog ? {product: await getBalanceDetail(pid)} : await getProductDetail(pid);
       if (seq !== metaSeqRef.current || currentSessionRef.current?.sessionId !== expectedSessionId) {
         return;
       }
@@ -266,7 +267,7 @@ export function CountSessionPanel({
         "Không tải được đơn vị tính và quy tắc làm tròn sản phẩm. Vui lòng thử lại; phiên kiểm kê vẫn được giữ nguyên.",
       );
     }
-  }, []);
+  }, [useBalanceCatalog]);
 
   const applyServerActiveSession = useCallback(
     async (
@@ -383,10 +384,16 @@ export function CountSessionPanel({
   useEffect(() => {
     if (!canCount || session || recountTarget || completedResult) return;
     let active = true;
-    searchProducts({ q: productQuery, status: "ACTIVE", page: 0, size: 12 })
+    const query = { q: productQuery, page: 0, size: 12 };
+    const search = useBalanceCatalog
+      ? listBalances(query)
+      : searchProducts({ ...query, status: "ACTIVE" });
+    search
       .then((res) => {
         if (!active) return;
-        setCatalogProducts(res.items);
+        // Keep blind count state free of on-hand and reserved quantities.
+        setCatalogProducts(res.items.map(({productId, sku, productName, unitCode, quantityScale}) =>
+          ({productId, sku, productName, unitCode, quantityScale})));
         setCatalogError("");
       })
       .catch((err) => {
@@ -399,7 +406,7 @@ export function CountSessionPanel({
     return () => {
       active = false;
     };
-  }, [canCount, session, recountTarget, completedResult, productQuery]);
+  }, [canCount, session, recountTarget, completedResult, productQuery, useBalanceCatalog]);
 
   // Wall-clock 1s ticker & focus/visibility sync while session is OPEN (D11-02)
   useEffect(() => {
