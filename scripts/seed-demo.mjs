@@ -5,9 +5,12 @@
 //   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Result: tenant "Tạp hóa Hoa Mai" (ACTIVE) with Chủ hộ, Quản lý, Thu ngân and Nhân viên kho (passwords below, PIN
-// for the three staff), 1 category, 10 products with opening stock and low-stock thresholds, 4 customers.
+// for the three staff), 1 category, 10 products with opening stock and low-stock thresholds, 4 customers, and 15
+// completed cash orders sold by the cashier (some with line or invoice discounts set by the Owner). Orders are
+// completed at the time the seed runs, so they all land on that day in the reports. Sales take BK-009 and BK-010
+// under their thresholds so the dashboard shows stock alerts.
 // Not seeded: the discount policy (this backend has none; line discounts are set per order by the Owner).
-import { ApiError, Session, assert, ok, readOptions, rows, run, step, waitFor } from "./lib/ragpos-client.mjs";
+import { ApiError, Session, assert, ok, readOptions, rows, run, step, todayIn, waitFor } from "./lib/ragpos-client.mjs";
 
 export const DEMO = {
   tenant: {
@@ -46,6 +49,26 @@ const PRODUCTS = [
   ["BK-008", "8934588110085", "Kẹo ngậm Halls bạc hà thỏi 34g", "Bánh kẹo", "goi", 12000, 48, 12],
   ["BK-009", "8934588110092", "Bánh quy bơ Danisa hộp thiếc 454g", "Bánh kẹo", "hop", 145000, 12, 3],
   ["BK-010", "8934588110108", "Kẹo dừa Bến Tre vị sầu riêng 250g", "Bánh kẹo", "goi", 35000, 20, 5],
+];
+
+// Orders sold by the cashier: customer (index in DEMO.customers or null), lines [sku, quantity, line discount],
+// invoice discount set by the Owner. Each order has its own Idempotency-Key, so a rerun resumes or skips it.
+const ORDERS = [
+  { customer: null, lines: [["BK-001", 2], ["BK-007", 3]] },
+  { customer: 0, lines: [["BK-002", 1], ["BK-009", 2]], discount: { type: "PERCENT", value: 5 } },
+  { customer: null, lines: [["BK-005", 4]] },
+  { customer: 1, lines: [["BK-003", 2], ["BK-006", 1], ["BK-008", 2]] },
+  { customer: null, lines: [["BK-010", 6, 10000]] },
+  { customer: 2, lines: [["BK-009", 3]], discount: { type: "AMOUNT", value: 20000 } },
+  { customer: null, lines: [["BK-001", 1], ["BK-005", 2], ["BK-007", 2]] },
+  { customer: 3, lines: [["BK-004", 2], ["BK-010", 5]] },
+  { customer: null, lines: [["BK-008", 3]] },
+  { customer: 0, lines: [["BK-009", 3], ["BK-002", 1, 4000]], discount: { type: "PERCENT", value: 10 } },
+  { customer: null, lines: [["BK-006", 2], ["BK-007", 4]] },
+  { customer: 1, lines: [["BK-003", 3], ["BK-004", 1]] },
+  { customer: null, lines: [["BK-010", 5], ["BK-001", 2]] },
+  { customer: 2, lines: [["BK-009", 2, 15000], ["BK-005", 2]] },
+  { customer: null, lines: [["BK-002", 2], ["BK-008", 1]] },
 ];
 
 async function login(session, identifier, password) {
@@ -180,6 +203,67 @@ async function ensureCustomers(owner) {
   ok(`${created} khách hàng mới, ${DEMO.customers.length} khách hàng demo`);
 }
 
+/** Cash received: the total rounded up to the next 10.000đ, so most receipts show change. */
+const cashFor = (total) => Math.ceil((total + 1) / 10000) * 10000;
+
+async function ensureOrders(baseUrl, owner, { products }) {
+  const cashierInfo = DEMO.staff.find((person) => person.role === "SALES_STAFF");
+  const cashier = new Session(baseUrl, "cashier");
+  await login(cashier, cashierInfo.email, cashierInfo.password);
+  const customerIds = [];
+  for (const person of DEMO.customers) {
+    customerIds.push(rows(await owner.get(`/api/customers?phone=${person.phone}`))[0]?.customerId ?? null);
+  }
+  const today = todayIn();
+  let created = 0;
+  let todaySales = 0;
+  for (const [index, spec] of ORDERS.entries()) {
+    const no = String(index + 1).padStart(2, "0");
+    const { orderId } = await cashier.post("/api/orders", undefined,
+      { headers: { "Idempotency-Key": `seed-demo:order:${no}` }, expect: [200, 201] });
+    const path = `/api/orders/${orderId}`;
+    let order = await cashier.get(path);
+    if (order.status === "DRAFT") {
+      const current = new Map(order.items.map((item) => [item.productId, Number(item.quantity)]));
+      for (const [sku, quantity] of spec.lines) {
+        const { productId } = products.get(sku);
+        if (!current.has(productId)) await cashier.post(`${path}/items`, { productId, quantity });
+        else if (current.get(productId) !== quantity) await cashier.patch(`${path}/items/${productId}`, { quantity });
+      }
+      for (const [sku, , amount] of spec.lines) {
+        if (amount) await owner.put(`${path}/items/${products.get(sku).productId}/discount`, { amount });
+      }
+      if (spec.discount) await owner.put(`${path}/discount`, spec.discount, { expect: 204 });
+      const customerId = spec.customer === null ? null : customerIds[spec.customer];
+      if (customerId) await cashier.put(`${path}/customer`, { customerId });
+      await cashier.post(`${path}/confirm`, undefined, { expect: 204 });
+      order = await cashier.get(path);
+    }
+    if (order.status === "AWAITING_PAYMENT") {
+      await cashier.post(`${path}/payments/cash`, { cashReceived: cashFor(Number(order.totalAmount)) },
+        { headers: { "Idempotency-Key": `seed-demo:cash:${no}` }, expect: 204 });
+      created += 1;
+    }
+    order = await waitFor(`đơn ${order.orderNumber} hoàn tất`, async () => {
+      const view = await cashier.get(path);
+      return ["DRAFT", "AWAITING_PAYMENT", "PAID_PENDING_STOCK"].includes(view.status) ? null : view;
+    }, { timeoutMs: 60_000, intervalMs: 1_000 });
+    assert(order.status === "COMPLETED", `đơn ${order.orderNumber} ở trạng thái ${order.status}`);
+    const receipt = await cashier.get(`${path}/receipt`);
+    const completedOn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(receipt.completedAt));
+    if (completedOn === today) todaySales += Number(order.totalAmount);
+  }
+  ok(`${created} đơn tiền mặt mới, ${ORDERS.length} đơn demo đã hoàn tất`);
+  if (todaySales > 0) {
+    // Report pulls OrderCompleted from order-service on a schedule; wait until today's figure includes the seed.
+    const report = await waitFor("báo cáo doanh thu nhận các đơn demo", async () => {
+      const view = await owner.get(`/api/reports/revenue?from=${today}&to=${today}&groupBy=day`);
+      return Number(view.totals.salesAmount) >= todaySales ? view : null;
+    }, { timeoutMs: 120_000, intervalMs: 3_000 });
+    ok(`Báo cáo hôm nay: ${report.totals.completedOrderCount} đơn, doanh thu bán ${report.totals.salesAmount}đ`);
+  }
+}
+
 run(async () => {
   const { baseUrl, adminPassword, adminEmail } = readOptions();
   console.log(`Seed demo RagPOS qua ${baseUrl}`);
@@ -203,6 +287,9 @@ run(async () => {
 
   step("Khách hàng thân thiết");
   await ensureCustomers(owner);
+
+  step("Đơn bán tiền mặt (Thu ngân), có giảm giá dòng và giảm hóa đơn");
+  await ensureOrders(baseUrl, owner, catalog);
 
   console.log("\nTài khoản demo:");
   console.log(`  Chủ hộ         ${DEMO.owner.email} / ${DEMO.owner.password}`);
