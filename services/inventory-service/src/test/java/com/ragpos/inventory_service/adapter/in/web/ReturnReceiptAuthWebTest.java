@@ -76,7 +76,7 @@ class ReturnReceiptAuthWebTest {
 		return new ReceiptView(receiptId, returnId, UUID.randomUUID(), "CONFIRMED", userId,
 				Instant.parse("2030-01-01T00:00:00Z"), "n", UUID.randomUUID(), Instant.parse("2030-01-01T00:00:00Z"),
 				List.of(new ReceiptItemView(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-						UUID.randomUUID(), new BigDecimal("1"), new BigDecimal("1"), BigDecimal.ZERO, null)));
+						UUID.randomUUID(), new BigDecimal("1"), new BigDecimal("1"), BigDecimal.ZERO, null, null, null)));
 	}
 
 	@Test

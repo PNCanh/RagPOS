@@ -29,6 +29,7 @@ import com.ragpos.inventory_service.application.port.out.ReturnSalesPort.Receive
 import com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReturnLine;
 import com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReturnSnapshot;
 import java.math.BigDecimal;
+import com.ragpos.inventory_service.domain.model.DamageReasonCode;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -148,7 +149,7 @@ class ReturnReceiptPostgresIntegrationTest {
 	}
 
 	private static LineRequest rl(UUID returnItemId, String sellable, String damaged) {
-		return new LineRequest(returnItemId, new BigDecimal(sellable), new BigDecimal(damaged), "ok");
+		return new LineRequest(returnItemId, new BigDecimal(sellable), new BigDecimal(damaged), "ok", null, new BigDecimal(damaged).signum()>0 ? DamageReasonCode.EXPIRED : null, null);
 	}
 
 	private Map<String, Object> balance(UUID tenant, UUID product) {
@@ -156,7 +157,55 @@ class ReturnReceiptPostgresIntegrationTest {
 				tenant, product);
 	}
 
-	private static BigDecimal n(Object v) {
+	@Test
+    void concurrentDifferentReturnsShareSaleAllowanceEvenWhenAllDamaged() throws Exception {
+        UUID tenant = UUID.randomUUID(), actor = UUID.randomUUID(), order = UUID.randomUUID();
+        Sale sale = sold(tenant, order, "8", "3", 0);
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+            for (int index=0; index<2; index++) {
+                UUID id = UUID.randomUUID(), item = UUID.randomUUID();
+                stubReturn(tenant,id,order,"PROCESSING",line(item,sale,"3","0"));
+                futures.add(pool.submit(() -> {
+                    gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    try {
+                        var body = request(id, rl(item,"0","2"));
+                        var receipt = manage.receive(tenant,actor,id.toString(),body);
+                        assertEquals(receipt.receiptId(),manage.receive(tenant,actor,id.toString(),body).receiptId());
+                        assertEquals(1,manage.list(tenant,id).size());
+                        return true;
+                    } catch (DomainException ex) {
+                        assertEquals("RECEIVED_EXCEEDS_APPROVED",ex.getErrorCode());
+                        return false;
+                    }
+                }));
+            }
+            assertEquals(1,(futures.get(0).get()?1:0)+(futures.get(1).get()?1:0));
+        }
+        assertEquals(1,count("select count(*) from inventory_alerts where tenant_id=? and alert_type='RETURN_DAMAGED'",tenant));
+        assertEquals(0,count("select count(*) from stock_transactions where tenant_id=? and movement_type='RETURN_IN'",tenant));
+        assertEquals(new BigDecimal("5"),n(balance(tenant,sale.productId()).get("on_hand_quantity")));
+    }
+
+    @Test
+    void actualReceivedIsSplitAndCommittedBeforeCallback() {
+        UUID tenant=UUID.randomUUID(), actor=UUID.randomUUID(), order=UUID.randomUUID();
+        UUID id=UUID.randomUUID(), item=UUID.randomUUID();
+        Sale sale=sold(tenant,order,"10","5",0);
+        stubReturn(tenant,id,order,"PROCESSING",line(item,sale,"5","0"));
+        var body=request(id,new LineRequest(item,null,BigDecimal.ONE,null,BigDecimal.valueOf(2),DamageReasonCode.EXPIRED,null));
+        var receipt=manage.receive(tenant,actor,"batch1",body);
+        assertEquals(receipt.receiptId(),manage.receive(tenant,actor,"batch1",body).receiptId());
+        manage.receive(tenant,actor,"batch2",body);
+        assertThrows(DomainException.class,()->manage.receive(tenant,actor,"batch3",body));
+        assertEquals(2,count("select count(*) from outbox_events where tenant_id=? and event_type='RETURN_RECEIPT_CONFIRMED'",tenant));
+        assertEquals(2,count("select count(*) from operation_requests where tenant_id=? and operation_type='CONFIRM_RETURN_RECEIPT' and status='SUCCEEDED'",tenant));
+        assertEquals(new BigDecimal("7"),n(balance(tenant,sale.productId()).get("on_hand_quantity")));
+        verify(sales,never()).reportStockReceived(any(),any(),any(),any(),any());
+    }
+
+    private static BigDecimal n(Object v) {
 		BigDecimal s = ((BigDecimal) v).stripTrailingZeros();
 		return s.scale() < 0 ? s.setScale(0) : s;
 	}

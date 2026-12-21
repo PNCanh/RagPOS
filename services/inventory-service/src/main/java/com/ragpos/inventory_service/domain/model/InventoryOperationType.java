@@ -6,6 +6,8 @@ public enum InventoryOperationType {
 	INIT_ZERO_BALANCE(false),
 	INITIAL_STOCK(false),
 	STOCK_IN(true),
+    CONFIRM_RETURN_RECEIPT(true),
+    REPORT_RETURN_DISCREPANCY(true),
 	STOCK_OUT(true),
 	COMPENSATE_STOCK(true),
 	UPDATE_THRESHOLD(true),

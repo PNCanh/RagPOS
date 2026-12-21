@@ -6,6 +6,7 @@ import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.Crea
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.LineInput;
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.ReceiptView;
 import java.math.BigDecimal;
+import com.ragpos.inventory_service.domain.model.DamageReasonCode;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +29,11 @@ public class ManageReturnReceipts {
 	}
 
 	public record LineRequest(UUID returnItemId, BigDecimal sellableQuantity, BigDecimal damagedQuantity,
-							  String conditionNote) {
+							  String conditionNote, BigDecimal receivedQuantity, DamageReasonCode damageReasonCode,
+                              String damageReasonDetail) {
+        public LineRequest(UUID item, BigDecimal sellable, BigDecimal damaged, String note) {
+            this(item,sellable,damaged,note,null,null,null);
+        }
 	}
 
 	public record ReceiveRequest(UUID returnId, String note, List<LineRequest> lines) {
@@ -62,13 +67,23 @@ public class ManageReturnReceipts {
 			}
 			BigDecimal sellable = l.sellableQuantity() == null ? BigDecimal.ZERO : l.sellableQuantity();
 			BigDecimal damaged = l.damagedQuantity() == null ? BigDecimal.ZERO : l.damagedQuantity();
-			if (sellable.signum() < 0 || damaged.signum() < 0) {
+			if (l.receivedQuantity() != null) {
+                if (l.sellableQuantity() != null) throw DomainException.badRequest("INVALID_QUANTITY", "Chỉ nhập thực nhận và hỏng.");
+                sellable = l.receivedQuantity().subtract(damaged);
+            }
+            String detail = clip(l.damageReasonDetail(), "damageReasonDetail");
+            if (damaged.signum() > 0 && (l.damageReasonCode() == null ||
+                    l.damageReasonCode() == DamageReasonCode.OTHER && detail == null)
+                    || damaged.signum() == 0 && (l.damageReasonCode() != null || detail != null)) {
+                throw DomainException.badRequest("INVALID_DAMAGE_REASON", "Chọn lý do cho hàng hỏng và mô tả nếu chọn Khác.");
+            }
+            if (sellable.signum() < 0 || damaged.signum() < 0) {
 				throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng không được âm.");
 			}
-			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"));
+			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"), l.damageReasonCode(), detail);
 		}).toList();
 		return store.create(new CreateCommand(tenantId, actorUserId, key, request.returnId(),
-				clip(request.note(), "note"), lines));
+				clip(request.note(), "note"), lines, request.lines().stream().anyMatch(l -> l.receivedQuantity() != null)));
 	}
 
 	public ReceiptView get(UUID tenantId, UUID receiptId) {
