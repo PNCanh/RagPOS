@@ -9,7 +9,8 @@ Các quyết định kỹ thuật và nghiệp vụ đã chốt so với SRS n�
 ### Cần chuẩn bị (chỉ làm một lần)
 
 1. Cài **Docker Desktop**: <https://www.docker.com/products/docker-desktop/>. Máy nên có từ 8 GB RAM.
-2. Tải mã nguồn RagPOS về máy (thư mục `RagPOS`).
+2. Cài **Node.js 20+**: <https://nodejs.org/>. Script dùng Node để nạp dữ liệu demo.
+3. Tải mã nguồn RagPOS về máy (thư mục `RagPOS`).
 
 ### Khởi động lần đầu
 
@@ -21,7 +22,7 @@ Các quyết định kỹ thuật và nghiệp vụ đã chốt so với SRS n�
    powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1
    ```
 
-4. Đợi. Lần đầu máy phải tải và dựng mọi thứ nên mất khoảng **10–20 phút**. Khi xong, màn hình hiện:
+4. Đợi. Lần đầu (chưa có file `.env.local-db` hoặc chưa có image) script tự chạy chế độ **đầy đủ**: dựng mọi image, khởi tạo database, rồi nạp dữ liệu demo (hộ "Tạp hóa Hoa Mai", nhân viên, 10 sản phẩm bánh kẹo, khách hàng và 15 đơn đã bán; tài khoản demo in ra cuối lệnh). Mất khoảng **10–20 phút**. Khi xong, màn hình hiện:
 
    ```text
    RagPOS is running: http://localhost:3000
@@ -32,11 +33,20 @@ Các quyết định kỹ thuật và nghiệp vụ đã chốt so với SRS n�
 
 5. Mở trình duyệt, vào <http://localhost:3000>.
 
-**Bắt đầu sử dụng:** Chủ hộ kinh doanh đăng ký tại trang **Đăng ký** → Admin (`admin@ragpos.local`) đăng nhập và **duyệt** hộ kinh doanh đó → Chủ hộ đăng nhập, tạo nhân viên, sản phẩm và bắt đầu bán.
+**Bắt đầu sử dụng:** đăng nhập bằng một tài khoản demo vừa in ra (ví dụ Chủ hộ `owner.hoa@example.com`), hoặc tạo hộ mới: Chủ hộ kinh doanh đăng ký tại trang **Đăng ký** → Admin (`admin@ragpos.local`) đăng nhập và **duyệt** hộ kinh doanh đó → Chủ hộ đăng nhập, tạo nhân viên, sản phẩm và bắt đầu bán.
 
 ### Khởi động nhanh (những lần sau)
 
-Mở Docker Desktop, mở cmd trong thư mục `RagPOS` (bước 2), rồi chạy **đúng lệnh ở bước 3** như lần đầu. Lần này chỉ mất khoảng 1–3 phút và **dữ liệu cũ vẫn còn nguyên**.
+Mở Docker Desktop, mở cmd trong thư mục `RagPOS` (bước 2), rồi chạy **đúng lệnh ở bước 3** như lần đầu. Lần này script không build lại image, chỉ áp các migration database mới (nếu có) rồi bật service: mất khoảng **10–30 giây** và **dữ liệu cũ vẫn còn nguyên**.
+
+Thêm tham số vào cuối lệnh để chọn chế độ khác (trên macOS/Linux/Git Bash dùng `bash scripts/start-local.sh` với `--full`, `--seed`, `--service web,order-service`):
+
+| Lệnh | Khi nào dùng |
+| --- | --- |
+| `scripts\start-local.ps1` | Mặc định: bật lại từ image có sẵn. |
+| `scripts\start-local.ps1 -Service web,order-service` | Vừa sửa mã của vài service: chỉ build lại các service đó rồi bật cả hệ thống. |
+| `scripts\start-local.ps1 -Full` | Build lại mọi image, chờ healthy, kiểm database rồi nạp dữ liệu demo (dữ liệu cũ giữ nguyên; seed không tạo trùng). |
+| `scripts\start-local.ps1 -Seed` | Chỉ nạp dữ liệu demo lên hệ thống đang chạy. |
 
 Muốn tắt hệ thống (dữ liệu vẫn được giữ):
 
@@ -104,7 +114,7 @@ RagPOS/
 
 ## Database
 
-Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 nghiệp vụ + 7 hạ tầng `operation_requests`, `outbox_events`, `inbox_events`); migration thêm 12 bảng (product 5, inventory 4, knowledge 3), tổng **63 bảng `public`** trong 8 database, khớp `checks/verify.psql` (phân tích từng database ở [docs/database.md](docs/database.md)). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; với volume đã có xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
+Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 nghiệp vụ + 7 hạ tầng `operation_requests`, `outbox_events`, `inbox_events`); migration thêm 12 bảng (product 5, inventory 4, knowledge 3), tổng **63 bảng `public`** trong 8 database, khớp `checks/verify.psql` (phân tích từng database ở [docs/database.md](docs/database.md)). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; `scripts/start-local.*` chạy lại script này ở mọi chế độ khởi động (mỗi migration tự bỏ qua khi đã áp dụng), nên volume đã có cũng được cập nhật trước khi service khởi động. Database ngoài Compose: xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
 
 ## Lệnh local thường dùng
 
