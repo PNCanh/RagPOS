@@ -482,6 +482,54 @@ class ReturnReceiptPostgresIntegrationTest {
 		verify(sales, never()).reportStockReceived(any(), any(), any(), any(), any());
 	}
 
+	@Autowired
+	private com.ragpos.common.idempotency.IdempotencyService idempotency;
+
+	@Test
+	void legacyReturnInDamagedReceiptWithoutReasonReplaysSuccessfully() {
+		UUID tenant = UUID.randomUUID();
+		UUID order = UUID.randomUUID();
+		UUID returnId = UUID.randomUUID();
+		UUID returnItemId = UUID.randomUUID();
+		UUID receiptId = UUID.randomUUID();
+		UUID operationId = UUID.randomUUID();
+		String key = "legacy-damaged-" + UUID.randomUUID();
+
+		// Match JdbcReturnReceiptStore.HashPayload record field order via Jackson serialization
+		String requestHash = idempotency.hash(actor, new LegacyHashPayload(returnId, "note",
+				List.of(new LegacyHashLine(returnItemId, "0", "1", "vỡ góc", null, null))));
+		ReceiptView stored = new ReceiptView(
+				receiptId, returnId, order, "CONFIRMED", actor,
+				java.time.Instant.parse("2026-12-01T00:00:00Z"), "note", operationId,
+				java.time.Instant.parse("2026-12-01T00:00:00Z"),
+				List.of(new com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.ReceiptItemView(
+						UUID.randomUUID(), returnItemId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+						BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, "vỡ góc", null, null)),
+				"ORD-LEGACY");
+
+		jdbc.update("""
+				INSERT INTO operation_requests
+				  (operation_id, tenant_id, operation_type, request_key, request_hash, actor_user_id, source_service, status, result_data)
+				VALUES (?, ?, 'RETURN_IN', ?, ?, ?, 'inventory-service', 'SUCCEEDED', ?::jsonb)
+				""", operationId, tenant, key, requestHash, actor, idempotency.toJson(stored));
+
+		// Replaying the legacy damaged request (damaged=1, damageReasonCode=null) must succeed without INVALID_DAMAGE_REASON.
+		ReceiptView replayed = manage.receive(tenant, actor, key,
+				request(returnId, new LineRequest(returnItemId, BigDecimal.ZERO, BigDecimal.ONE, "vỡ góc")));
+		assertEquals(receiptId, replayed.receiptId());
+		assertEquals(operationId, replayed.stockOperationId());
+		assertEquals(1, replayed.items().size());
+		assertEquals(null, replayed.items().getFirst().damageReasonCode());
+		verify(sales, never()).findReturn(any(), any());
+	}
+
+	private record LegacyHashLine(UUID returnItemId, String sellable, String damaged, String conditionNote,
+			DamageReasonCode reason, String detail) {
+	}
+
+	private record LegacyHashPayload(UUID returnId, String note, List<LegacyHashLine> lines) {
+	}
+
 	@Test
 	void returnStateAndInputRulesAreEnforced() {
 		UUID tenant = UUID.randomUUID();
