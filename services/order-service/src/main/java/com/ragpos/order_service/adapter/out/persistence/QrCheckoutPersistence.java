@@ -82,9 +82,10 @@ class QrCheckoutPersistence implements QrCheckout.Store {
         jdbc.sql("""
                 INSERT INTO operation_requests (operation_id, tenant_id, operation_type, request_key, request_hash,
                     actor_user_id, status, result_data)
-                VALUES (:operation, :tenant, 'QR_CHECKOUT', :key, :hash, :actor, 'PROCESSING', '{}'::jsonb)
+                VALUES (:operation, :tenant, 'QR_CHECKOUT', :key, :hash, :actor, 'PROCESSING',
+                    jsonb_build_object('reservation_id', CAST(:reservation AS uuid)))
                 """).param("operation", operationId).param("tenant", tenant).param("key", requestKey)
-                .param("hash", keyHash).param("actor", actor).update();
+                .param("hash", keyHash).param("actor", actor).param("reservation", current.reservationId()).update();
         return begin(Kind.NEW, new Attempt(operationId, "PROCESSING", null, null), current);
     }
 
@@ -167,10 +168,15 @@ class QrCheckoutPersistence implements QrCheckout.Store {
             return new Paid("PAID_PENDING_STOCK".equals(current.status()) ? PaidResult.PAID : PaidResult.COMPLETED,
                     operation, current.reservationId(), actor);
         }
+        UUID originalReservation = jdbc.sql("""
+                SELECT CAST(result_data ->> 'reservation_id' AS uuid) FROM operation_requests
+                WHERE tenant_id = :tenant AND operation_id = :operation AND operation_type = 'QR_CHECKOUT'
+                """).param("tenant", tenant).param("operation", operation).query(UUID.class).optional()
+                .orElse(current.reservationId());
         if (!"AWAITING_PAYMENT".equals(current.status()) || current.paymentId() != null
-                || current.reservationId() == null) {
+                || current.reservationId() == null || !current.reservationId().equals(originalReservation)) {
             setStatus(tenant, operation, "NEEDS_RECONCILIATION");
-            return new Paid(PaidResult.REJECTED, operation, current.reservationId(), actor);
+            return new Paid(PaidResult.REJECTED, operation, originalReservation, actor);
         }
         setStatus(tenant, operation, "SUCCEEDED");
         jdbc.sql("""

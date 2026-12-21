@@ -48,6 +48,10 @@ public class CompleteCashOrder {
     }
 
     private void finish(UUID tenantId, UUID actorId, UUID orderId, Checkout order, boolean lookupOnly) {
+        Inventory stock = inventory.getIfAvailable();
+        if (stock == null) {
+            throw new Unavailable("Inventory integration is unavailable");
+        }
         if (!order.paid()) {
             Payment payments = payment.getIfAvailable();
             if (payments == null) {
@@ -57,6 +61,14 @@ public class CompleteCashOrder {
             if (lookupOnly) {
                 collected = payments.lookupCash(tenantId, orderId, order.operationId());
             } else {
+                if (order.fresh()) {
+                    try {
+                        stock.requirePayable(tenantId, orderId, order.reservationId());
+                    } catch (Conflict refused) {
+                        store.recordRefusal(tenantId, orderId, order.operationId());
+                        throw refused;
+                    }
+                }
                 try {
                     collected = payments.collectCash(tenantId, orderId, actorId, order.reservationId(),
                             order.operationId(), order.total(), order.currency(), order.cashReceived());
@@ -70,10 +82,6 @@ public class CompleteCashOrder {
                 throw new Conflict("Cash payment was refused");
             }
             store.recordPayment(tenantId, actorId, orderId, order.operationId(), collected.get());
-        }
-        Inventory stock = inventory.getIfAvailable();
-        if (stock == null) {
-            throw new Unavailable("Inventory integration is unavailable");
         }
         UUID stockOperation = stock.issue(tenantId, orderId, order.reservationId(), order.operationId());
         if (stockOperation == null) {
@@ -92,7 +100,7 @@ public class CompleteCashOrder {
     }
 
     public record Checkout(UUID operationId, UUID reservationId, BigDecimal total, String currency,
-                           BigDecimal cashReceived, boolean paid) {
+                           BigDecimal cashReceived, boolean paid, boolean fresh) {
     }
 
     public static class InvalidKey extends RuntimeException {

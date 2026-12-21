@@ -1,6 +1,6 @@
 # Hợp đồng Order, Payment và Inventory
 
-[Bản kế hoạch của Nam](README.md) · Hợp đồng tiền mặt phía Order và Payment. API xác nhận giữ hàng của Inventory vẫn cần thống nhất với nhóm.
+[Bản kế hoạch của Nam](README.md) · [Hợp đồng và runbook Inventory Phase 3](https://github.com/PNCanh/RagPOS/blob/57a90ac2c2165d62179b2e2b1e5863cf16a4d437/docs/sales-payment/TUAN_INVENTORY.md).
 
 ## Phía giao diện hiện có
 
@@ -22,6 +22,26 @@ Người tạo đơn có quyền `sales.order.create` gọi `POST /api/orders/{o
 Tra cứu nội bộ trả 200 kèm paymentId và paidAt nếu thành công, 409 CASH_REFUSED nếu bị từ chối, 409 PAYMENT_PENDING khi chưa rõ, 404 nếu sai tenant, đơn hoặc mã thao tác. Hai trường hợp cuối được Order chuyển thành 503. Không coi 404 là bằng chứng chưa thu. Nếu còn khóa, thử lại yêu cầu gốc với cùng số tiền. Nếu mất khóa và lần tra cứu vẫn chưa rõ, dừng thu, đối chiếu với người phụ trách kho và Payment. Không sửa trạng thái DB hay giải phóng hàng thủ công.
 
 ## Giao tiếp nội bộ
+
+### Order gọi Inventory
+
+Order gửi reserve, release, issue, by-order và late-payment-alert bằng credential riêng
+`ORDER_INVENTORY_CREDENTIAL`. Inventory cấu hình cùng giá trị cho danh tính `order-service`.
+Với database Sales đã tồn tại, áp dụng
+[`002_order_item_product_version.sql`](../../infra/postgres/migrations/sales_db/002_order_item_product_version.sql)
+trước khi chạy Order mới. Dòng nháp cũ giữ version rỗng và Inventory vẫn kiểm tra giá.
+
+- Reserve gửi giá đơn vị, đơn vị tính, độ chính xác số lượng và phiên bản Product nếu có. Khi nhận
+  `PRICE_CHANGED_BEFORE_RESERVE`, Order trả 409 cùng giá hiện tại theo dòng, cập nhật nháp và chờ
+  xác nhận lại bằng thao tác mới. Nếu giá mới làm tiền dòng thấp hơn giảm giá đã lưu, thu ngân
+  cần chỉnh giảm giá trước khi xác nhận lại.
+- Cash kiểm tra lượt giữ hiện tại còn `ACTIVE + VERIFIED` và còn hạn trước khi mở lần thu mới.
+  Guarantee chuyển tiếp vẫn kiểm tra các điều kiện này nguyên tử khi Cash hoặc QR bắt đầu thu.
+- Release gửi khóa `close-unpaid:{reservationId}` và chỉ khai báo đã khóa thu sau khi Payment xác nhận.
+  Issue gửi operationId, paymentId, paidAt và các dòng của đơn. Nếu mất phản hồi, Order đối chiếu
+  by-order với đúng reservation và các dòng xuất. Nếu bằng chứng chưa đủ, đơn giữ `PAID_PENDING_STOCK`
+  và thử lại bằng cùng operationId. Nếu hàng đã được nhả mà có giao dịch thành công, Order gửi
+  late-payment-alert để Inventory ghi cảnh báo.
 
 ### Xác minh và đóng thu khi reservation đến hạn
 

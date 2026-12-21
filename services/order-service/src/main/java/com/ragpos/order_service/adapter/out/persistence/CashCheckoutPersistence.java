@@ -75,7 +75,7 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                     throw new Conflict("Previous cash checkout needs reconciliation");
                 }
                 return Optional.of(new Checkout(attempt.id(), current.reservationId(), current.total(),
-                        current.currency(), attempt.cashReceived(), "PAID_PENDING_STOCK".equals(current.status())));
+                        current.currency(), attempt.cashReceived(), "PAID_PENDING_STOCK".equals(current.status()), false));
             }
             if (hash.equals(attempt.hash())) {
                 throw new Conflict("Cash payment was refused");
@@ -120,7 +120,7 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                 """, tenant, order).param("operation", operationId).param("hash", hash).param("actor", actor)
                 .param("cashReceived", cashReceived).update();
         return Optional.of(new Checkout(operationId, current.reservationId(), current.total(), current.currency(),
-                cashReceived, false));
+                cashReceived, false, true));
     }
 
     @Override
@@ -147,7 +147,7 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
             return Optional.empty();
         }
         return Optional.of(new Checkout(operation, current.reservationId(), current.total(),
-                current.currency(), null, paid));
+                current.currency(), null, paid, false));
     }
 
     @Override

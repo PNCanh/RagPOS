@@ -40,7 +40,7 @@ public class ProductCatalogHttpClient implements ProductCatalog {
                 return Optional.empty();
             }
             return Optional.of(new Product(item.sku(), item.productName(), item.unitCode(), item.quantityScale(),
-                    item.sellingPrice(), item.currency()));
+                    item.sellingPrice(), item.currency(), item.version()));
         } catch (HttpClientErrorException.NotFound missing) {
             return Optional.empty();
         } catch (RestClientException failure) {
@@ -73,7 +73,7 @@ public class ProductCatalogHttpClient implements ProductCatalog {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Snapshot(UUID tenantId, UUID productId, String sku, String barcode, String productName, String unitCode,
-                    Integer quantityScale, BigDecimal sellingPrice, String currency, String status) {
+                    Integer quantityScale, BigDecimal sellingPrice, String currency, String status, Long version) {
 
         boolean activeFor(UUID tenant) {
             if (!tenant.equals(tenantId) || productId == null) {

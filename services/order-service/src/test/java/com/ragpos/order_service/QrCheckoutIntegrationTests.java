@@ -25,6 +25,7 @@ import java.util.concurrent.Future;
 import com.ragpos.common.security.AuthenticationFilter;
 import com.ragpos.order_service.adapter.in.scheduler.PendingStockRetryScheduler;
 import com.ragpos.order_service.adapter.out.client.StubServer;
+import com.ragpos.order_service.adapter.out.client.InventoryContractFixture;
 import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder;
@@ -75,19 +76,25 @@ class QrCheckoutIntegrationTests {
     static {
         INVENTORY.router = call -> {
             String[] parts = call.uri().split("/");
-            if (call.uri().endsWith("/commit")) {
+            if (call.uri().endsWith("/issue")) {
                 if (commitStatus != 200) {
                     return new StubServer.Reply(commitStatus, "{\"errorCode\":\"DOWN\"}");
                 }
                 UUID reservation = UUID.fromString(parts[parts.length - 2]);
                 UUID stockOperation = STOCK_OPERATIONS.computeIfAbsent(reservation, any -> UUID.randomUUID());
-                return new StubServer.Reply(200, "{\"stockOperationId\":\"%s\",\"lines\":[]}".formatted(stockOperation));
+                return InventoryContractFixture.issue(call, reservation, stockOperation);
             }
             if (call.uri().endsWith("/guarantee")) {
                 return guaranteeStatus == 200 ? new StubServer.Reply(200, "{\"guaranteed\":true}")
                         : new StubServer.Reply(guaranteeStatus, "{\"errorCode\":\"RESERVATION_NOT_ACTIVE\"}");
             }
-            return new StubServer.Reply(201, "{\"reservationId\":\"%s\",\"status\":\"ACTIVE\"}".formatted(UUID.randomUUID()));
+            if (call.uri().endsWith("/late-payment-alert")) {
+                return new StubServer.Reply(202, "{}");
+            }
+            if ("GET".equals(call.method())) {
+                return new StubServer.Reply(404, "{}");
+            }
+            return InventoryContractFixture.reserve(call, UUID.randomUUID());
         };
         PRODUCT.router = call -> new StubServer.Reply(200, """
                 {"tenantId":"%s","productId":"%s","sku":"SKU-Q","productName":"Coffee","unitCode":"cup","quantityScale":0,
@@ -141,6 +148,7 @@ class QrCheckoutIntegrationTests {
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());
         registry.add("order.clients.inventory-url", INVENTORY::url);
+        registry.add("ORDER_INVENTORY_CREDENTIAL", () -> "order-to-inventory-credential");
         registry.add("order.clients.product-url", PRODUCT::url);
         registry.add("order.clients.product-credential", () -> "order-to-product-credential");
         registry.add("order.qr.payment-url", PAYMENT::url);
@@ -425,6 +433,8 @@ class QrCheckoutIntegrationTests {
         jdbc.update("UPDATE orders SET status = 'CANCELLED', cancelled_at = now() WHERE order_id = ?", order);
 
         callback(tenant, order, payment, "SUCCEEDED").andExpect(jsonPath("$.outcome").value("NEEDS_RECONCILIATION"));
+        assertTrue(INVENTORY.last().uri().endsWith("/late-payment-alert"));
+        assertTrue(INVENTORY.last().body().contains(payment.toString()));
         assertEquals("CANCELLED", orderStatus(order));
         assertEquals("NEEDS_RECONCILIATION", jdbc.queryForObject(
                 "SELECT status FROM operation_requests WHERE tenant_id = ? AND operation_type = 'QR_CHECKOUT'",
