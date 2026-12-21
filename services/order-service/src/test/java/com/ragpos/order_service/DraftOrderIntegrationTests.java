@@ -124,6 +124,7 @@ class DraftOrderIntegrationTests {
         sales.execute(Files.readString(sql.resolve("common/operation_requests.sql")));
         sales.execute(Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(Files.readString(sql.resolve("05_sales.sql")));
+        sales.execute(Files.readString(sql.resolve("05_sales_order_discount.sql")));
         sales.execute("""
                 ALTER TABLE order_history ADD CONSTRAINT reject_test_actor
                 CHECK (actor_user_id <> '00000000-0000-0000-0000-000000000002')
@@ -884,6 +885,101 @@ class DraftOrderIntegrationTests {
                 .andExpect(jsonPath("$.cashReceived").value(50000))
                 .andExpect(jsonPath("$.cashChange").value(17500))
                 .andExpect(jsonPath("$.items[0].discountAmount").value(5000));
+    }
+
+    @Test
+    void spreadsTheOrderDiscountOverLinesAndCollectsTheNetTotal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, first);
+        when(catalog.findActive(tenant, second)).thenReturn(Optional.of(product("10000")));
+        editDraftOrder.add(tenant, ACTOR, order, second, BigDecimal.ONE);
+        editDraftOrder.setDiscount(tenant, ACTOR, order, first, new BigDecimal("5000"));
+        String manager = "Bearer order-discount-manager";
+        when(auth.authenticate(manager, null)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create", "sales.order.read.own", "sales.discount.manage"), false, false));
+        allowOrderList("Bearer order-discount-cashier", tenant, "sales.order.create");
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+        String endpoint = "/api/orders/{orderId}/discount";
+
+        mvc.perform(put(endpoint, order).header("Authorization", "Bearer order-discount-cashier")
+                        .contentType("application/json").content("{\"type\":\"PERCENT\",\"value\":10}"))
+                .andExpect(status().isForbidden());
+        for (String body : List.of("{\"type\":\"FIXED\",\"value\":10}", "{\"type\":\"PERCENT\",\"value\":100.01}",
+                "{\"type\":\"AMOUNT\",\"value\":-1}", "{\"type\":\"AMOUNT\",\"value\":1.001}",
+                "{\"type\":\"AMOUNT\"}")) {
+            mvc.perform(put(endpoint, order).header("Authorization", manager).contentType("application/json")
+                    .content(body)).andExpect(status().isBadRequest());
+        }
+
+        // 25000 - 5000 line discount + 10000 = 30000 after line discounts; 10% = 3000 split 2000 / 1000.
+        mvc.perform(put(endpoint, order).header("Authorization", manager).contentType("application/json")
+                        .content("{\"type\":\"PERCENT\",\"value\":10}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/orders/{orderId}", order).header("Authorization", manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossAmount").value(35000))
+                .andExpect(jsonPath("$.lineDiscountAmount").value(5000))
+                .andExpect(jsonPath("$.orderDiscountType").value("PERCENT"))
+                .andExpect(jsonPath("$.orderDiscountValue").value(10))
+                .andExpect(jsonPath("$.orderDiscountAmount").value(3000))
+                .andExpect(jsonPath("$.discountAmount").value(8000))
+                .andExpect(jsonPath("$.totalAmount").value(27000));
+        assertEquals(List.of("2000.00/18000.00", "1000.00/9000.00"), lineShares(tenant, order, first, second));
+
+        // A line change spreads the discount again: 20000 + 20000 -> 4000 split 2000 / 2000.
+        editDraftOrder.changeQuantity(tenant, ACTOR, order, second, new BigDecimal("2"));
+        assertEquals(List.of("2000.00/18000.00", "2000.00/18000.00"), lineShares(tenant, order, first, second));
+        assertEquals(new BigDecimal("36000.00"), findOrder.execute(tenant, ACTOR, false, order).orElseThrow().totalAmount());
+
+        mvc.perform(put(endpoint, order).header("Authorization", manager).contentType("application/json")
+                        .content("{\"type\":\"AMOUNT\",\"value\":40000.01}"))
+                .andExpect(status().isConflict());
+        editDraftOrder.setOrderDiscount(tenant, ACTOR, order, "AMOUNT", new BigDecimal("25000"));
+        assertThrows(EditDraftOrder.Conflict.class, () -> editDraftOrder.remove(tenant, ACTOR, order, second));
+        assertEquals(2, findOrder.execute(tenant, ACTOR, false, order).orElseThrow().items().size());
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(endpoint, order)
+                        .header("Authorization", manager))
+                .andExpect(status().isNoContent());
+        var cleared = findOrder.execute(tenant, ACTOR, false, order).orElseThrow();
+        assertEquals(new BigDecimal("5000.00"), cleared.discountAmount());
+        assertEquals(null, cleared.orderDiscountType());
+        assertEquals(List.of("0.00/20000.00", "0.00/20000.00"), lineShares(tenant, order, first, second));
+
+        editDraftOrder.setOrderDiscount(tenant, ACTOR, order, "PERCENT", new BigDecimal("10"));
+        // Rejected changes (409) roll back and leave no history.
+        assertEquals(List.of("SET_ORDER_DISCOUNT 0.00 -> 3000.00", "SET_ORDER_DISCOUNT 4000.00 -> 25000.00",
+                        "CLEAR_ORDER_DISCOUNT 25000.00 -> 0.00", "SET_ORDER_DISCOUNT 0.00 -> 4000.00"),
+                jdbc.queryForList("""
+                        SELECT concat(action, ' ', details ->> 'previous_discount_amount', ' -> ', details ->> 'discount_amount')
+                        FROM order_history WHERE order_id = ? AND action LIKE '%ORDER_DISCOUNT'
+                        ORDER BY occurred_at, history_id
+                        """, String.class, order));
+
+        UUID reservation = reserve(tenant, order);
+        mvc.perform(put(endpoint, order).header("Authorization", manager).contentType("application/json")
+                        .content("{\"type\":\"PERCENT\",\"value\":5}"))
+                .andExpect(status().isConflict());
+        BigDecimal total = new BigDecimal("36000.00");
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any()))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+        cashCheckout.execute(tenant, ACTOR, order, "order-discount-cash", new BigDecimal("40000"));
+        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("""
+                SELECT (payload ->> 'total_amount')::numeric = 36000
+                  AND (SELECT SUM((item ->> 'line_total_amount')::numeric) FROM jsonb_array_elements(payload -> 'items') item) = 36000
+                FROM outbox_events WHERE tenant_id = ? AND aggregate_id = ? AND event_type = 'OrderCompleted'
+                """, Boolean.class, tenant, order));
+    }
+
+    private List<String> lineShares(UUID tenant, UUID order, UUID first, UUID second) {
+        return List.of(first, second).stream().map(product -> jdbc.queryForObject("""
+                SELECT concat(order_discount_share, '/', line_total_amount) FROM order_items
+                WHERE tenant_id = ? AND order_id = ? AND product_id = ?
+                """, String.class, tenant, order, product)).toList();
     }
 
     @Test

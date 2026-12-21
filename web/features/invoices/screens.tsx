@@ -148,11 +148,13 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
           <tbody>{order.items.map(item => <tr key={item.productId}>
             <td>{item.name}<p className="subtle">{item.sku}</p></td>
             <td>{item.quantity} {item.unit}</td><td>{formatMoney(item.unitPrice)}</td>
-            <td>{formatMoney(item.discountAmount)}</td><td>{formatMoney(item.totalAmount)}</td>
+            <td>{formatMoney(item.discountAmount)}</td><td>{formatMoney(item.grossAmount - item.discountAmount)}</td>
           </tr>)}</tbody>
         </table></div>
         <div className="row between">Tiền hàng <span>{formatMoney(order.grossAmount)}</span></div>
-        <div className="row between">Giảm giá <span>{formatMoney(order.discountAmount)}</span></div>
+        <div className="row between">Giảm theo dòng <span>{formatMoney(order.lineDiscountAmount)}</span></div>
+        <div className="row between">Giảm hóa đơn{order.orderDiscountType === "PERCENT" ? ` (${order.orderDiscountValue}%)` : ""}
+          <span>{formatMoney(order.orderDiscountAmount)}</span></div>
         <div className="row between total-line">Tổng đơn <strong>{formatMoney(order.totalAmount)}</strong></div>
         {receipt && <>
           <h2>Biên nhận · {dateTime(receipt.completedAt)}</h2>

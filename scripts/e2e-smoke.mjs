@@ -250,15 +250,27 @@ run(async () => {
   assert(pendingList.some((a) => a.adjustmentId === count.adjustmentId), "Chủ hộ thấy yêu cầu chờ duyệt");
   ok(`phiên ${session.sessionId.slice(0, 8)}, yêu cầu ${count.adjustmentId.slice(0, 8)} chờ duyệt`);
 
-  step("FR-POS07 + FR-POS10: Đơn tiền mặt và hủy đơn theo quyền");
+  step("FR-POS07 + FR-POS10: Đơn tiền mặt có giảm giá hóa đơn và hủy đơn theo quyền");
   const cash = await cashier.session.post("/api/orders", undefined, { headers: idem("order:2"), expect: [200, 201] });
   await cashier.session.post(`/api/orders/${cash.orderId}/items`, { productId: cola.productId, quantity: 2 });
+  await expectError(cashier.session.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 10 }), 403, "Thu ngân giảm giá hóa đơn");
+  await expectError(owner.put(`/api/orders/${cash.orderId}/discount`, { type: "AMOUNT", value: 20001 }), 409, "giảm hóa đơn vượt tổng");
+  await owner.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 10 }, { expect: 204 });
+  const discounted = await cashier.session.get(`/api/orders/${cash.orderId}`);
+  assert(Number(discounted.orderDiscountAmount) === 2000 && Number(discounted.totalAmount) === 18000
+    && discounted.items.every((i) => Number(i.orderDiscountShare) > 0), `giảm hóa đơn ${discounted.orderDiscountAmount}, phải thu ${discounted.totalAmount}`);
+  const salesBefore = Number((await owner.get(`/api/reports/revenue?${window}&groupBy=day`)).totals.salesAmount);
   await cashier.session.post(`/api/orders/${cash.orderId}/confirm`);
+  await expectError(owner.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 5 }), 409, "sửa giảm giá sau khi xác nhận");
   await expectError(cashier.session.post(`/api/orders/${cash.orderId}/payments/cash`, { cashReceived: 15000 }, { headers: idem("cash:2") }), 400, "tiền khách đưa thiếu");
   await cashier.session.post(`/api/orders/${cash.orderId}/payments/cash`, { cashReceived: 50000 }, { headers: idem("cash:2"), expect: 204 });
   await waitFor("đơn tiền mặt COMPLETED", async () => (await cashier.session.get(`/api/orders/${cash.orderId}`)).status === "COMPLETED", { timeoutMs: 30_000, intervalMs: 1_000 });
   const receipt = await cashier.session.get(`/api/orders/${cash.orderId}/receipt`);
-  assert(Number(receipt.totalAmount) === 20000 && Number(receipt.cashChange) === 30000, `biên lai: thu ${receipt.totalAmount}, thối ${receipt.cashChange}`);
+  assert(Number(receipt.totalAmount) === 18000 && Number(receipt.cashChange) === 32000, `biên lai: thu ${receipt.totalAmount}, thối ${receipt.cashChange}`);
+  await waitFor("báo cáo tăng đúng 18.000 sau giảm giá", async () => {
+    const report = await owner.get(`/api/reports/revenue?${window}&groupBy=day`);
+    return Number(report.totals.salesAmount) === salesBefore + 18000 ? report : null;
+  }, { timeoutMs: 60_000, intervalMs: 1_000 });
   colaStock -= 2;
   const toCancel = await cashier.session.post("/api/orders", undefined, { headers: idem("order:3"), expect: [200, 201] });
   await cashier.session.post(`/api/orders/${toCancel.orderId}/items`, { productId: cola.productId, quantity: 1 });
@@ -269,7 +281,7 @@ run(async () => {
   await expectError(owner.post(`/api/orders/${cash.orderId}/cancel`, { reason: "thử" }), 409, "hủy đơn đã thanh toán");
   const freed = await balanceOf(owner, cola.productId);
   assert(Number(freed.reservedQuantity) === 0 && Number(freed.onHandQuantity) === colaStock, `giải phóng giữ hàng, tồn Coca ${colaStock}`);
-  ok("tiền mặt hoàn tất, hủy đơn giải phóng hàng giữ");
+  ok("giảm hóa đơn 10%: thu 18.000, báo cáo khớp; hủy đơn giải phóng hàng giữ");
 
   step(`FR-INV05: Chủ hộ duyệt điều chỉnh sau khi đã bán thêm: ${colaStock} + (−1) = ${colaStock - 1}, không ghi đè số đếm`);
   const approvedAdjustment = await owner.post(`/api/inventory/adjustments/${count.adjustmentId}/approve`, undefined, { headers: idem("adjust:approve") });

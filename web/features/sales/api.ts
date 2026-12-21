@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import type { Order, OrderPage, OrderSearchParams } from "@/types/order";
+import type { DiscountType, Order, OrderPage, OrderSearchParams } from "@/types/order";
 
 export const orderApi = {
   /** `GET /api/orders`: summaries without lines. */
@@ -50,6 +50,9 @@ export const pos = {
     api.delete<void>(`/api/orders/${id}/items/${productId}`),
   discount: (id: string, productId: string, amount: number) =>
     api.put<void>(`/api/orders/${id}/items/${productId}/discount`, { amount }),
+  orderDiscount: (id: string, type: DiscountType, value: number) =>
+    api.put<void>(`/api/orders/${id}/discount`, { type, value }),
+  clearOrderDiscount: (id: string) => api.delete<void>(`/api/orders/${id}/discount`),
   customer: (id: string) => api.get<{ customerId: string | null }>(`/api/orders/${id}/customer`),
   link: (id: string, customerId: string | null) =>
     api.put(`/api/orders/${id}/customer`, { customerId }),

@@ -8,7 +8,7 @@ import { useSession } from "@/features/session/provider";
 import { ApiRequestError, errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { Customer } from "@/types/customer";
-import { ORDER_STATUS_LABELS, type Order, type OrderItem } from "@/types/order";
+import { ORDER_STATUS_LABELS, type DiscountType, type Order, type OrderItem } from "@/types/order";
 import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
 
 export function SalesScreen({ id }: { id?: string }) {
@@ -137,18 +137,20 @@ export function SalesScreen({ id }: { id?: string }) {
           {draft && editable && <Button disabled={busy} onClick={() => setPicker("product")}>Thêm sản phẩm</Button>}
         </div>
         {!order.items.length && <EmptyState text="Chưa có sản phẩm trong đơn." />}
-        {order.items.map(line => <div className="order-item" key={line.productId}>
-          <div className="item-description">
-            <strong>{line.name}</strong>
-            <p className="subtle">{line.sku} · {line.quantity} {line.unit} × {formatMoney(line.unitPrice)}</p>
-            {line.discountAmount > 0 && <p>Giảm {formatMoney(line.discountAmount)}</p>}
-          </div>
-          <strong>{formatMoney(line.totalAmount)}</strong>
-          {draft && editable && <>
-            <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
-          </>}
-        </div>)}
+        {order.items.length > 0 && <div className="table-scroll"><table>
+          <thead><tr><th>Tên sản phẩm</th><th>Đơn giá</th><th>SL</th><th>Giảm</th><th>Thành tiền</th>{draft && editable && <th />}</tr></thead>
+          <tbody>{order.items.map(line => <tr key={line.productId}>
+            <td><strong>{line.name}</strong><p className="subtle">{line.sku}</p></td>
+            <td>{formatMoney(line.unitPrice)}</td>
+            <td>{line.quantity} {line.unit}</td>
+            <td>{line.discountAmount > 0 ? formatMoney(line.discountAmount) : "—"}</td>
+            <td><strong>{formatMoney(line.grossAmount - line.discountAmount)}</strong></td>
+            {draft && editable && <td><div className="row">
+              <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
+            </div></td>}
+          </tr>)}</tbody>
+        </table></div>}
       </section>
       <section className="panel summary-panel">
         <h2>Tóm tắt hóa đơn</h2>
@@ -156,8 +158,12 @@ export function SalesScreen({ id }: { id?: string }) {
           {draft && editable && <Button variant="ghost" disabled={busy} onClick={() => setPicker("customer")}>Chọn khách</Button>}
         </div>
         <div className="row between">Tiền hàng <strong>{formatMoney(order.grossAmount)}</strong></div>
-        <div className="row between">Giảm giá <strong>{formatMoney(order.discountAmount)}</strong></div>
-        <div className="row between total-line">Tổng <strong>{formatMoney(order.totalAmount)}</strong></div>
+        <div className="row between">Giảm theo dòng <strong>{formatMoney(order.lineDiscountAmount)}</strong></div>
+        <div className="row between">Giảm hóa đơn{order.orderDiscountType === "PERCENT" ? ` (${order.orderDiscountValue}%)` : ""}
+          <strong>{formatMoney(order.orderDiscountAmount)}</strong></div>
+        {draft && editable && hasPermission("sales.discount.manage") && order.items.length > 0 &&
+          <OrderDiscountForm order={order} busy={busy} run={run} />}
+        <div className="row between total-line">Khách phải trả <strong>{formatMoney(order.totalAmount)}</strong></div>
         {draft && editable && <Button disabled={busy || !order.items.length} onClick={() => run(() => pos.confirm(id))}>Xác nhận và giữ hàng</Button>}
         {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
         {editable && payment && (awaiting || stock) && <>
@@ -198,6 +204,29 @@ export function SalesScreen({ id }: { id?: string }) {
       </Modal>}
     </div>}
   </>;
+}
+
+function OrderDiscountForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {
+  const [type, setType] = useState<DiscountType>(order.orderDiscountType ?? "AMOUNT");
+  const [value, setValue] = useState(String(order.orderDiscountValue ?? ""));
+  return <form className="stack" aria-label="Giảm giá hóa đơn" onSubmit={event => {
+    event.preventDefault();
+    void run(() => pos.orderDiscount(order.orderId, type, Number(value)));
+  }}>
+    <div className="row">
+      <Field label="Mức giảm hóa đơn" type="number" min="0" max={type === "PERCENT" ? 100 : undefined} step="any"
+        required value={value} onChange={event => setValue(event.target.value)} />
+      <select aria-label="Kiểu giảm giá" value={type} onChange={event => setType(event.target.value as DiscountType)}>
+        <option value="AMOUNT">đ</option>
+        <option value="PERCENT">%</option>
+      </select>
+    </div>
+    <div className="row">
+      <Button variant="secondary" disabled={busy}>Áp dụng</Button>
+      {order.orderDiscountType && <Button type="button" variant="ghost" disabled={busy}
+        onClick={() => run(() => pos.clearOrderDiscount(order.orderId))}>Bỏ giảm hóa đơn</Button>}
+    </div>
+  </form>;
 }
 
 function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {

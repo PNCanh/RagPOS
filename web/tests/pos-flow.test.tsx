@@ -19,7 +19,9 @@ afterEach(() => {
 const order = {
   orderId: "o", orderNumber: "DH001", createdBy: "u", createdAt: "2026-12-18T05:00:00Z",
   grossAmount: 25000, totalAmount: 25000, discountAmount: 0,
-  items: [{ productId: "p", orderItemId: "line", name: "Trà", quantity: 1, unitPrice: 25000, totalAmount: 25000 }],
+  lineDiscountAmount: 0, orderDiscountType: null, orderDiscountValue: null, orderDiscountAmount: 0,
+  items: [{ productId: "p", orderItemId: "line", name: "Trà", quantity: 1, unitPrice: 25000, grossAmount: 25000,
+    discountAmount: 0, orderDiscountShare: 0, totalAmount: 25000 }],
 };
 const root = "/api/orders/o";
 function mockServer(status: string, qr = "NONE") {
@@ -33,6 +35,7 @@ function mockServer(status: string, qr = "NONE") {
     else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: null, paymentId: "pay" });
     else if (url.startsWith("/api/orders/products?")) return Response.json([{ productId: "p", productName: "Trà xanh", sellingPrice: 25000 }]);
     else if (url === root + "/items/p") return new Response(null, { status: 204 });
+    else if (url === root + "/discount") return new Response(null, { status: 204 });
     else if (url === root + "/payments/cash") {
       calls.push(init);
       if (calls.length === 1) throw new TypeError("offline");
@@ -87,6 +90,21 @@ it("blocks cash while an earlier payment is still pending", async () => {
   render(<SalesScreen id="o" />);
   await screen.findByText(/giao dịch thanh toán trước chờ xử lý/);
   expect(screen.queryByText("Thu tiền mặt")).toBeNull();
+});
+
+it("shows unit price and line total, and applies a discount on the whole invoice", async () => {
+  const { fetch } = mockServer("DRAFT");
+  render(<SalesScreen id="o" />);
+  expect(await screen.findByText("Tên sản phẩm")).toBeTruthy();
+  expect(screen.getByText("Đơn giá")).toBeTruthy();
+  expect(screen.getByText("Thành tiền")).toBeTruthy();
+  expect(screen.getByText("Khách phải trả")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mức giảm hóa đơn"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Kiểu giảm giá"), { target: { value: "PERCENT" } });
+  fireEvent.click(screen.getByText("Áp dụng"));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(root + "/discount", expect.objectContaining({
+    method: "PUT", body: '{"type":"PERCENT","value":10}',
+  })));
 });
 
 it("uses the server catalog and updates the existing line instead of creating a duplicate", async () => {
