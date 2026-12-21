@@ -86,6 +86,17 @@ class OrderLifecycleController {
 
     @ExceptionHandler
     ProblemDetail conflict(ManageOrderLifecycle.Conflict exception) {
+        if (exception instanceof ManageOrderLifecycle.PriceChanged changed) {
+            ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, changed.getMessage());
+            detail.setProperty("errorCode", "PRICE_CHANGED_BEFORE_RESERVE");
+            detail.setProperty("lineErrors", changed.lines());
+            return detail;
+        }
+        if (exception instanceof ManageOrderLifecycle.ReservationExpired) {
+            ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+            detail.setProperty("errorCode", "RESERVATION_EXPIRED_DURING_VERIFICATION");
+            return detail;
+        }
         if (exception instanceof ManageOrderLifecycle.PaymentPending) {
             ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                     "Đơn đang chờ thanh toán QR. Hãy hủy QR trước khi thu tiền mặt.");

@@ -46,6 +46,7 @@ CREATE TABLE order_items (
     product_name_snapshot VARCHAR(200) NOT NULL,
     unit_snapshot VARCHAR(30) NOT NULL,
     quantity_scale_snapshot SMALLINT NOT NULL CHECK (quantity_scale_snapshot BETWEEN 0 AND 3),
+    product_version_snapshot BIGINT,
     quantity NUMERIC(18,3) NOT NULL CHECK (quantity > 0),
     unit_price NUMERIC(18,2) NOT NULL CHECK (unit_price >= 0),
     gross_line_amount NUMERIC(18,2) NOT NULL CHECK (gross_line_amount >= 0),

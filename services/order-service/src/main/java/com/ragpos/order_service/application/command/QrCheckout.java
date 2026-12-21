@@ -172,11 +172,17 @@ public class QrCheckout {
                 return "FAILED";
             }
             case "SUCCEEDED" -> {
-                Paid paid = store.recordPaid(tenantId, orderId, attempt.operationId(), paymentId,
-                        paidAt == null ? Instant.now() : paidAt);
+                if (paidAt == null) {
+                    throw DomainException.badRequest("PAYMENT_PROOF_REQUIRED", "Giao dịch cần có thời điểm thanh toán.");
+                }
+                Paid paid = store.recordPaid(tenantId, orderId, attempt.operationId(), paymentId, paidAt);
                 return switch (paid.result()) {
                     case COMPLETED -> "COMPLETED";
                     case REJECTED -> {
+                        Inventory stock = inventory.getIfAvailable();
+                        if (stock != null) {
+                            stock.alertLatePaymentIfReleased(tenantId, orderId, paid.reservationId(), paymentId, paidAt);
+                        }
                         log.warn("QR payment succeeded but the order cannot accept it; needs reconciliation: "
                                 + "tenant={} order={} payment={}", tenantId, orderId, paymentId);
                         yield "NEEDS_RECONCILIATION";

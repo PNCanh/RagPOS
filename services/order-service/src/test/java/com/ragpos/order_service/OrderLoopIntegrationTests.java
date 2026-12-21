@@ -28,6 +28,7 @@ import com.ragpos.common.outbox.OutboxProperties;
 import com.ragpos.common.outbox.OutboxRelayScheduler;
 import com.ragpos.common.security.AuthenticationFilter;
 import com.ragpos.order_service.adapter.out.client.StubServer;
+import com.ragpos.order_service.adapter.out.client.InventoryContractFixture;
 import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.EditDraftOrder;
@@ -78,17 +79,23 @@ class OrderLoopIntegrationTests {
 
     static {
         INVENTORY.router = call -> {
-            if (call.uri().endsWith("/commit")) {
-                return new StubServer.Reply(200, "{\"stockOperationId\":\"%s\",\"lines\":[]}".formatted(STOCK_OPERATION));
+            if (call.uri().endsWith("/issue")) {
+                return InventoryContractFixture.issue(call, lastReservation, STOCK_OPERATION);
             }
             if (call.uri().endsWith("/release")) {
-                return new StubServer.Reply(200, "{\"status\":\"RELEASED\"}");
+                return new StubServer.Reply(200, "{\"reservationId\":\"%s\",\"status\":\"RELEASED\"}".formatted(lastReservation));
+            }
+            if ("GET".equals(call.method())) {
+                String order = call.uri().split("/by-order/")[1].split("\\?")[0];
+                return InventoryContractFixture.active(lastReservation, order);
             }
             if (!stockAvailable) {
-                return new StubServer.Reply(409, "{\"status\":409,\"errorCode\":\"INSUFFICIENT_STOCK\"}");
+                return new StubServer.Reply(409, """
+                        {"code":"RESERVATION_REJECTED","lineErrors":[{"code":"INSUFFICIENT_AVAILABLE"}]}
+                        """);
             }
             lastReservation = UUID.randomUUID();
-            return new StubServer.Reply(201, "{\"reservationId\":\"%s\",\"status\":\"ACTIVE\"}".formatted(lastReservation));
+            return InventoryContractFixture.reserve(call, lastReservation);
         };
         PRODUCT.router = call -> {
             String path = call.uri().substring("/internal/products/".length());
@@ -135,6 +142,7 @@ class OrderLoopIntegrationTests {
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());
         registry.add("order.clients.inventory-url", INVENTORY::url);
+        registry.add("ORDER_INVENTORY_CREDENTIAL", () -> "order-to-inventory-credential");
         registry.add("order.clients.product-url", PRODUCT::url);
         registry.add("order.clients.product-credential", () -> "order-to-product-credential");
         registry.add("order.clients.customer-url", CUSTOMER::url);
@@ -150,7 +158,7 @@ class OrderLoopIntegrationTests {
     }
 
     @Test
-    void confirmCreatesReservationThroughInventoryWithTheOperationIdAsIdempotencyKey() {
+    void confirmCreatesReservationThroughInventoryWithTheOriginalOperationId() {
         UUID tenant = UUID.randomUUID();
         UUID order = orderWithProduct(tenant);
         stockAvailable = true;
@@ -165,9 +173,9 @@ class OrderLoopIntegrationTests {
                 """, UUID.class, tenant, order.toString());
         UUID item = jdbc.queryForObject("SELECT order_item_id FROM order_items WHERE order_id = ?", UUID.class, order);
         assertEquals("POST /internal/inventory/reservations", call.method() + " " + call.uri());
-        assertEquals(operation.toString(), call.headers().getFirst("Idempotency-Key"));
+        assertTrue(call.body().contains(operation.toString()), call.body());
         assertEquals(tenant.toString(), call.headers().getFirst("X-Tenant-Id"));
-        assertEquals(INTERNAL, call.headers().getFirst("X-Internal-Token"));
+        assertEquals("order-to-inventory-credential", call.headers().getFirst("X-Internal-Service-Credential"));
         assertTrue(call.body().contains(item.toString()), call.body());
         assertEquals("AWAITING_PAYMENT", orderStatus(order));
         assertEquals(lastReservation, jdbc.queryForObject(

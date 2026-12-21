@@ -15,11 +15,14 @@ public class ManageOrderLifecycle {
     private final Store store;
     private final ObjectProvider<Inventory> inventory;
     private final ObjectProvider<Payment> payment;
+    private final ObjectProvider<EditDraftOrder.ProductCatalog> catalog;
 
-    public ManageOrderLifecycle(Store store, ObjectProvider<Inventory> inventory, ObjectProvider<Payment> payment) {
+    public ManageOrderLifecycle(Store store, ObjectProvider<Inventory> inventory, ObjectProvider<Payment> payment,
+                                ObjectProvider<EditDraftOrder.ProductCatalog> catalog) {
         this.store = store;
         this.inventory = inventory;
         this.payment = payment;
+        this.catalog = catalog;
     }
 
     public void confirm(UUID tenantId, UUID actorId, UUID orderId) {
@@ -30,10 +33,34 @@ public class ManageOrderLifecycle {
             return;
         }
         ReservationAttempt request = attempt.get();
-        Optional<UUID> reservation = stock.reserve(tenantId, orderId, request.operationId(), request.items());
+        Optional<UUID> reservation;
+        try {
+            reservation = stock.reserve(tenantId, orderId, request.operationId(), request.items());
+        } catch (PriceChanged changed) {
+            var products = catalog.getIfAvailable();
+            List<PriceChange> updates = changed.lines().stream().map(line -> {
+                Long version = null;
+                if (products != null && line.productId() != null && line.currentSellingPrice() != null) {
+                    try {
+                        version = products.findActive(tenantId, line.productId())
+                                .filter(product -> product.price().compareTo(line.currentSellingPrice()) == 0)
+                                .map(EditDraftOrder.Product::version).orElse(null);
+                    } catch (EditDraftOrder.CatalogUnavailable unavailable) {
+                        // Inventory's quoted price is still available. The next reserve can verify it without a version.
+                    }
+                }
+                return new PriceChange(line.orderItemId(), line.productId(), line.currentSellingPrice(),
+                        line.currentProductStatus(), version);
+            }).toList();
+            store.repriceDraft(tenantId, actorId, orderId, request.operationId(), updates);
+            throw changed;
+        } catch (ReservationExpired expired) {
+            store.finishConfirmation(tenantId, actorId, orderId, request.operationId(), null);
+            throw expired;
+        }
         store.finishConfirmation(tenantId, actorId, orderId, request.operationId(), reservation.orElse(null));
         if (reservation.isEmpty()) {
-            throw new Conflict("Insufficient stock");
+            throw new Conflict("Không giữ được hàng. Kiểm tra tồn kho và thông tin sản phẩm.");
         }
     }
 
@@ -67,6 +94,10 @@ public class ManageOrderLifecycle {
 
         // Return the confirmed stock operation. A retry of the same operation must return the same reference.
         UUID issue(UUID tenantId, UUID orderId, UUID reservationId, UUID operationId);
+
+        void requirePayable(UUID tenantId, UUID orderId, UUID reservationId);
+
+        void alertLatePaymentIfReleased(UUID tenantId, UUID orderId, UUID reservationId, UUID paymentId, Instant paidAt);
     }
 
     public interface Payment {
@@ -95,11 +126,17 @@ public class ManageOrderLifecycle {
         Optional<ReservationAttempt> beginConfirmation(UUID tenantId, UUID actorId, UUID orderId,
                                                        boolean inventoryAvailable);
         void finishConfirmation(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, UUID reservationId);
+        void repriceDraft(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, List<PriceChange> changes);
         Optional<UUID> prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason);
         void finishCancellation(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, String reason);
     }
 
-    public record StockItem(UUID productId, BigDecimal quantity) {
+    public record StockItem(UUID orderItemId, UUID productId, BigDecimal quantity, String unitCode, int quantityScale,
+                            BigDecimal expectedUnitPrice, Long expectedProductVersion) {
+    }
+
+    public record PriceChange(UUID orderItemId, UUID productId, BigDecimal currentSellingPrice,
+                              String currentProductStatus, Long currentProductVersion) {
     }
 
     public record ReservationAttempt(UUID operationId, List<StockItem> items) {
@@ -117,6 +154,25 @@ public class ManageOrderLifecycle {
     public static class PaymentPending extends Conflict {
         public PaymentPending() {
             super("PAYMENT_PENDING");
+        }
+    }
+
+    public static class PriceChanged extends Conflict {
+        private final List<PriceChange> lines;
+
+        public PriceChanged(List<PriceChange> lines) {
+            super("Giá hoặc phiên bản sản phẩm đã thay đổi. Kiểm tra lại đơn trước khi xác nhận.");
+            this.lines = lines;
+        }
+
+        public List<PriceChange> lines() {
+            return lines;
+        }
+    }
+
+    public static class ReservationExpired extends Conflict {
+        public ReservationExpired() {
+            super("Giữ hàng hết hạn trong lúc xác nhận. Hãy xác nhận lại đơn.");
         }
     }
 

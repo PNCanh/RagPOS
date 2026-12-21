@@ -1,114 +1,180 @@
 package com.ragpos.order_service.adapter.out.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
-import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
-import com.ragpos.common.client.InternalRestClientFactory;
-import com.ragpos.common.security.SecurityProperties;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.PriceChanged;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.StockItem;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 class InventoryHttpClientTests {
 
+    private static final String BASE = "/internal/inventory/reservations";
     private final UUID tenant = UUID.randomUUID();
     private final UUID order = UUID.randomUUID();
     private final UUID product = UUID.randomUUID();
     private final UUID item = UUID.randomUUID();
     private final UUID operation = UUID.randomUUID();
+    private final UUID reservation = UUID.randomUUID();
+    private final UUID payment = UUID.randomUUID();
+    private final UUID stockOperation = UUID.randomUUID();
+    private final UUID saleTransaction = UUID.randomUUID();
+    private final Instant paidAt = Instant.parse("2026-12-18T09:01:00Z");
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final List<StockItem> items = List.of(new StockItem(item, product, new BigDecimal("2.000"),
+            "chai", 0, new BigDecimal("25000"), 3L));
 
     private InventoryHttpClient client(StubServer server) {
-        SecurityProperties security = new SecurityProperties();
-        security.setInternalSecret("shared-secret");
-        var factory = new InternalRestClientFactory(security, "order-service",
-                Duration.ofSeconds(1), Duration.ofSeconds(2));
-        return new InventoryHttpClient(factory.forBaseUrl(server.url()), (t, o) -> Map.of(product, item));
+        return new InventoryHttpClient(new InternalServiceClient(server.url(), "inventory-test-credential"),
+                (t, o, r, op) -> {
+                    assertEquals(List.of(tenant, order, reservation, operation), List.of(t, o, r, op));
+                    return new InventoryHttpClient.Issue(t, o, op, payment, paidAt,
+                            List.of(new InventoryHttpClient.IssueLine(item, product, new BigDecimal("2.000"))));
+                });
     }
 
     @Test
-    void reserveSendsSecretTenantIdempotencyKeyAndResolvedOrderItemId() throws Exception {
+    void reserveSendsDedicatedCredentialAndAllPriceEvidence() throws Exception {
         try (var server = new StubServer()) {
-            UUID reservation = UUID.randomUUID();
-            server.respond(201, "{\"reservationId\":\"%s\",\"status\":\"ACTIVE\",\"extra\":1}".formatted(reservation));
-            var result = client(server).reserve(tenant, order, operation,
-                    List.of(new StockItem(product, new BigDecimal("2.000"))));
-
-            assertEquals(reservation, result.orElseThrow());
+            server.respond(200, view(reservation, "ACTIVE", "VERIFIED", Instant.now().plusSeconds(60)));
+            assertEquals(reservation, client(server).reserve(tenant, order, operation, items).orElseThrow());
             var call = server.last();
-            assertEquals("POST /internal/inventory/reservations", call.method() + " " + call.uri());
-            assertEquals("shared-secret", call.headers().getFirst("X-Internal-Token"));
-            assertEquals("order-service", call.headers().getFirst("X-Source-Service"));
+            assertEquals("POST " + BASE, call.method() + " " + call.uri());
+            assertEquals("inventory-test-credential", call.headers().getFirst("X-Internal-Service-Credential"));
+            assertNull(call.headers().getFirst("X-Internal-Token"));
             assertEquals(tenant.toString(), call.headers().getFirst("X-Tenant-Id"));
-            assertEquals(operation.toString(), call.headers().getFirst("Idempotency-Key"));
-            assertTrue(call.body().contains("\"orderItemId\":\"" + item + "\""), call.body());
-            assertTrue(call.body().contains("\"orderId\":\"" + order + "\""), call.body());
+            var body = json.readTree(call.body());
+            assertEquals(tenant.toString(), body.path("tenantId").asText());
+            assertEquals(order.toString(), body.path("orderId").asText());
+            assertEquals(operation.toString(), body.path("operationId").asText());
+            var line = body.path("items").get(0);
+            assertEquals(item.toString(), line.path("orderItemId").asText());
+            assertEquals(product.toString(), line.path("productId").asText());
+            assertEquals("chai", line.path("unitCode").asText());
+            assertEquals(0, line.path("quantityScale").asInt());
+            assertEquals(25000, line.path("expectedUnitPrice").asInt());
+            assertEquals(3, line.path("expectedProductVersion").asInt());
         }
     }
 
     @Test
-    void reserveDistinguishesDefinitiveRefusalFromUnknownOutcome() throws Exception {
+    void reserveDistinguishesPriceChangesDefinitiveRefusalsAndUnverifiedReservations() throws Exception {
         try (var server = new StubServer()) {
-            var items = List.of(new StockItem(product, BigDecimal.ONE));
-            server.respond(409, "{\"status\":409,\"errorCode\":\"INSUFFICIENT_STOCK\",\"message\":\"x\"}");
-            assertTrue(client(server).reserve(tenant, order, operation, items).isEmpty());
-            server.respond(409, "{\"errorCode\":\"COUNT_LOCKED\"}");
-            assertTrue(client(server).reserve(tenant, order, operation, items).isEmpty());
-            server.respond(409, "{\"errorCode\":\"IDEMPOTENCY_KEY_REUSED\"}");
-            assertThrows(Unavailable.class, () -> client(server).reserve(tenant, order, operation, items));
+            var client = client(server);
+            server.respond(409, """
+                    {"code":"PRICE_CHANGED_BEFORE_RESERVE","lineErrors":[{"lineIndex":0,
+                       "orderItemId":"%s","productId":"%s","currentSellingPrice":26000,"currentProductStatus":"ACTIVE"}]}
+                    """.formatted(item, product));
+            var changed = assertThrows(PriceChanged.class, () -> client.reserve(tenant, order, operation, items));
+            assertEquals(new BigDecimal("26000"), changed.lines().getFirst().currentSellingPrice());
+            assertEquals(item, changed.lines().getFirst().orderItemId());
+            server.respond(409, "{\"code\":\"INSUFFICIENT_STOCK\"}");
+            assertTrue(client.reserve(tenant, order, operation, items).isEmpty());
             server.respond(503, "{}");
-            assertThrows(Unavailable.class, () -> client(server).reserve(tenant, order, operation, items));
-            server.respond(201, "{}");
-            assertThrows(Unavailable.class, () -> client(server).reserve(tenant, order, operation, items));
-        }
-        var closed = new StubServer();
-        var unreachable = client(closed);
-        closed.close();
-        assertThrows(Unavailable.class, () -> unreachable.reserve(tenant, order, operation,
-                List.of(new StockItem(product, BigDecimal.ONE))));
-    }
-
-    @Test
-    void reserveFailsWhenTheOrderHasNoItemForTheProduct() throws Exception {
-        try (var server = new StubServer()) {
-            assertThrows(Unavailable.class, () -> client(server).reserve(tenant, order, operation,
-                    List.of(new StockItem(UUID.randomUUID(), BigDecimal.ONE))));
-            assertTrue(server.calls.isEmpty());
+            assertThrows(Unavailable.class, () -> client.reserve(tenant, order, operation, items));
+            server.respond(200, view(reservation, "ACTIVE", "PENDING_POST_CHECK", Instant.now().plusSeconds(60)));
+            assertThrows(Unavailable.class, () -> client.reserve(tenant, order, operation, items));
         }
     }
 
     @Test
-    void releaseAndIssueFollowTheReservationContract() throws Exception {
+    void cashPreflightRequiresTheCurrentVerifiedActiveUnexpiredReservation() throws Exception {
         try (var server = new StubServer()) {
-            UUID reservation = UUID.randomUUID();
-            UUID stockOperation = UUID.randomUUID();
-            server.respond(200, "{\"reservationId\":\"%s\",\"status\":\"RELEASED\"}".formatted(reservation));
-            client(server).release(tenant, order, reservation);
-            assertEquals("POST /internal/inventory/reservations/" + reservation + "/release",
-                    server.last().method() + " " + server.last().uri());
+            var client = client(server);
+            server.respond(200, view(reservation, "ACTIVE", "VERIFIED", Instant.now().plusSeconds(60)));
+            client.requirePayable(tenant, order, reservation);
+            assertEquals(BASE + "/by-order/" + order + "?tenantId=" + tenant, server.last().uri());
+            server.respond(200, view(reservation, "ACTIVE", "VERIFIED", Instant.now().minusSeconds(1)));
+            assertThrows(Conflict.class, () -> client.requirePayable(tenant, order, reservation));
+            server.respond(200, view(reservation, "ACTIVE", "PENDING_POST_CHECK", Instant.now().plusSeconds(60)));
+            assertThrows(Conflict.class, () -> client.requirePayable(tenant, order, reservation));
+            server.respond(200, view(UUID.randomUUID(), "ACTIVE", "VERIFIED", Instant.now().plusSeconds(60)));
+            assertThrows(Conflict.class, () -> client.requirePayable(tenant, order, reservation));
+        }
+    }
 
-            server.respond(409, "{\"errorCode\":\"RESERVATION_COMMITTED\"}");
-            assertThrows(Conflict.class, () -> client(server).release(tenant, order, reservation));
-            server.respond(500, "{}");
-            assertThrows(Unavailable.class, () -> client(server).release(tenant, order, reservation));
+    @Test
+    void releaseUsesStableClosedPaymentEvidenceAndHandlesDelayedRelease() throws Exception {
+        try (var server = new StubServer()) {
+            var client = client(server);
+            server.respond(409, "{\"code\":\"PAYMENT_UNRESOLVED\"}");
+            assertThrows(Conflict.class, () -> client.release(tenant, order, reservation));
+            var call = server.last();
+            assertEquals("POST " + BASE + "/" + reservation + "/release", call.method() + " " + call.uri());
+            var body = json.readTree(call.body());
+            assertEquals("close-unpaid:" + reservation, body.path("requestKey").asText());
+            assertEquals(order.toString(), body.path("orderId").asText());
+            assertTrue(body.path("paymentClosedVerified").asBoolean());
+            assertEquals("OTHER", body.path("reasonCode").asText());
+            server.respond(200, view(reservation, "RELEASED", "VERIFIED", paidAt));
+            client.release(tenant, order, reservation);
+            assertEquals(call.body(), server.last().body());
+        }
+    }
 
-            server.respond(200, "{\"stockOperationId\":\"%s\",\"lines\":[]}".formatted(stockOperation));
-            assertEquals(stockOperation, client(server).issue(tenant, order, reservation, operation));
-            assertEquals("POST /internal/inventory/reservations/" + reservation + "/commit",
-                    server.last().method() + " " + server.last().uri());
-            assertTrue(server.last().body().contains(order.toString()));
+    @Test
+    void issueReusesPaymentProofAndRecoversOnlyTheMatchingReservationLedger() throws Exception {
+        try (var server = new StubServer()) {
+            var client = client(server);
+            server.router = call -> "POST".equals(call.method()) ? new StubServer.Reply(503, "{}")
+                    : new StubServer.Reply(200, committed(reservation));
+            assertEquals(stockOperation, client.issue(tenant, order, reservation, operation));
+            var initial = server.calls.getFirst();
+            assertEquals(BASE + "/" + reservation + "/issue", initial.uri());
+            var body = json.readTree(initial.body());
+            assertEquals(operation.toString(), body.path("operationId").asText());
+            assertEquals(payment.toString(), body.path("paymentId").asText());
+            assertEquals(paidAt.toString(), body.path("paidAt").asText());
+            assertEquals(item.toString(), body.path("items").get(0).path("orderItemId").asText());
+            server.router = call -> "POST".equals(call.method()) ? new StubServer.Reply(503, "{}")
+                    : new StubServer.Reply(200, committed(UUID.randomUUID()));
+            assertThrows(Unavailable.class, () -> client.issue(tenant, order, reservation, operation));
+            assertEquals(initial.body(), server.calls.get(2).body());
+            server.router = null;
+            server.respond(200, committed(reservation));
+            assertEquals(stockOperation, client.issue(tenant, order, reservation, operation));
+            assertEquals(initial.body(), server.last().body());
+        }
+    }
 
-            server.respond(409, "{\"errorCode\":\"RESERVATION_NOT_ACTIVE\"}");
+    @Test
+    void raisesLatePaymentAlertWhenInventoryHasReleasedThePaidReservation() throws Exception {
+        try (var server = new StubServer()) {
+            server.router = call -> {
+                if (call.uri().endsWith("/late-payment-alert")) {
+                    return new StubServer.Reply(202, "{}");
+                }
+                return "POST".equals(call.method()) ? new StubServer.Reply(409, "{}")
+                        : new StubServer.Reply(200, view(reservation, "EXPIRED", "VERIFIED", paidAt));
+            };
             assertThrows(Conflict.class, () -> client(server).issue(tenant, order, reservation, operation));
-            server.respond(200, "{}");
-            assertThrows(Unavailable.class, () -> client(server).issue(tenant, order, reservation, operation));
+            var alert = server.last();
+            assertEquals(BASE + "/" + reservation + "/late-payment-alert", alert.uri());
+            assertEquals(payment.toString(), json.readTree(alert.body()).path("paymentId").asText());
         }
+    }
+
+    private String view(UUID id, String status, String verification, Instant expiresAt) {
+        return """
+                {"reservationId":"%s","orderId":"%s","status":"%s","priceVerificationStatus":"%s","expiresAt":"%s"}
+                """.formatted(id, order, status, verification, expiresAt);
+    }
+
+    private String committed(UUID id) {
+        return """
+                {"reservationId":"%s","orderId":"%s","status":"COMMITTED","stockOperationId":"%s",
+                 "items":[{"orderItemId":"%s","productId":"%s","quantity":2}],
+                 "lineTransactions":[{"orderItemId":"%s","productId":"%s","saleTransactionId":"%s"}]}
+                """.formatted(id, order, stockOperation, item, product, item, product, saleTransaction);
     }
 }
