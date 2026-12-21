@@ -22,7 +22,7 @@ DECLARE
     ];
     actual_tables text[];
 BEGIN
- SELECT array_agg(tablename::text ORDER BY tablename) INTO actual_tables FROM pg_tables WHERE schemaname='public';
+ SELECT array_agg(tablename::text ORDER BY tablename::text COLLATE "C") INTO actual_tables FROM pg_tables WHERE schemaname='public';
  IF actual_tables IS DISTINCT FROM expected_tables
  OR NOT EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version='006_return_receiving_incidents')
  OR NOT EXISTS (SELECT FROM pg_constraint WHERE conname='return_receipt_items_damage_reason_chk' AND NOT convalidated)

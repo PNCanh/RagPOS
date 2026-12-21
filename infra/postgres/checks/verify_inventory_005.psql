@@ -44,13 +44,17 @@ BEGIN
         RAISE EXCEPTION 'inventory_db: missing migration 005_sales_reconciliation';
     END IF;
 
-    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    SELECT array_agg(table_name::TEXT ORDER BY table_name::text COLLATE "C")
     INTO actual_tables
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
+    IF EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version='006_return_receiving_incidents') THEN
+        SELECT array_agg(name ORDER BY name COLLATE "C") INTO expected_tables
+        FROM unnest(array_append(expected_tables,'return_discrepancy_incidents')) AS names(name);
+    END IF;
     IF actual_tables IS DISTINCT FROM expected_tables THEN
-        RAISE EXCEPTION 'inventory_db: expected 16 public tables %, got %', expected_tables, actual_tables;
+        RAISE EXCEPTION 'inventory_db: expected public tables %, got %', expected_tables, actual_tables;
     END IF;
 
     FOREACH col_name IN ARRAY ARRAY[
@@ -139,5 +143,5 @@ BEGIN
         RAISE EXCEPTION 'inventory_db: reservation_history_immutable_trg missing or disabled (%)', trigger_enabled;
     END IF;
 
-    RAISE NOTICE 'verify_inventory_005 OK: 16 tables, P15 columns/checks, reservation_reconciliations, and immutable reservation_history trigger verified.';
+    RAISE NOTICE 'verify_inventory_005 OK: expected tables, P15 columns/checks, reservation_reconciliations, and immutable reservation_history trigger verified.';
 END $verify$;
