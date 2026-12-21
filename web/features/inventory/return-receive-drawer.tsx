@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOperationSubmission } from "@/lib/use-operation-recovery";
 import { lookupInventoryOperation } from "./api";
 import { classify } from "./return-helpers";
 import { confirmReceipt, reportIncident } from "./return-api";
-import type { ReturnRequest } from "@/types/return";
+import { source, type ReceiptSource } from "./return-api";
+import { inflightRecoveryStore } from "@/lib/submission-guard";
+import { progress } from "./return-helpers";
 
 export type Context = {tenantId:string; userId:string; refresh:()=>void};
-const reasons = {PHYSICAL_DAMAGE:"Hư hỏng vật lý", PACKAGING_BROKEN:"Vỡ bao bì hoặc niêm phong",
+export const reasons = {PHYSICAL_DAMAGE:"Hư hỏng vật lý", PACKAGING_BROKEN:"Vỡ bao bì hoặc niêm phong",
   EXPIRED:"Hết hạn", QUALITY_COMPROMISED:"Không đảm bảo chất lượng", OTHER:"Khác"};
 
 function useReturnMutation<T>(ctx:Context, operationType:string, resourceScopeId:string,
@@ -49,34 +51,75 @@ export function ReturnIncidentForm({ctx,id,item}:{ctx:Context;id:string;item:str
 
 type Draft = {actual:string; damaged:string; reason:string; detail:string};
 const empty:Draft={actual:"",damaged:"",reason:"",detail:""};
-export function ReturnReceiveDrawer({ctx,request}:{ctx:Context;request:ReturnRequest}) {
+export function PendingReceipts({ctx}:{ctx:Context}) {
+  const [current,setCurrent]=useState("");
+  const pending=inflightRecoveryStore.listActiveForUser(ctx.tenantId,ctx.userId)
+    .filter(e=>e.ctx.operationType==="CONFIRM_RETURN_RECEIPT");
+  return <>{pending.map(({ctx:entry})=><div key={entry.resourceScopeId}>
+    <button onClick={()=>setCurrent(entry.resourceScopeId??"")}>Kiểm tra phiếu đang gửi · {entry.resourceScopeId?.slice(0,8)}</button>
+    {current && current===entry.resourceScopeId && <ReturnReceiveDrawer ctx={ctx} returnId={current}/>}
+  </div>)}</>;
+}
+
+export function ReturnReceiveDrawer({ctx,returnId}:{ctx:Context;returnId:string}) {
+  return <ReceiptForm key={[ctx.tenantId,ctx.userId,returnId].join("/")} ctx={ctx} returnId={returnId}/>;
+}
+
+function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
+  const [request,setRequest]=useState<ReceiptSource|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let active=true;
+    source(returnId).then(data=>{if(active)setRequest(data);},()=>{if(active)setError("Không tải được hạn mức kho. Đóng và mở lại phiếu.");});
+    return ()=>{active=false;};
+  },[returnId]);
   const [draft,setDraft]=useState<Record<string,Draft>>({});
   const [review,setReview]=useState(false);
-  const {op,locked,actions}=useReturnMutation(ctx,"CONFIRM_RETURN_RECEIPT",request.returnId,confirmReceipt);
-  const rows=request.items.filter(x=>x.approvedQuantity>x.receivedQuantity).map(item=>{
+  const {op,locked,actions}=useReturnMutation(ctx,"CONFIRM_RETURN_RECEIPT",returnId,confirmReceipt);
+  const dirty=Object.keys(draft).length>0 && !locked;
+  useEffect(()=>{
+    if(!dirty)return;
+    const leave=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    const navigate=(event:MouseEvent)=>{
+      if(event.target instanceof Element && event.target.closest('a[href], [role="tab"]') &&
+        !window.confirm("Phiếu chưa gửi. Rời trang và bỏ nội dung đang nhập?")){
+        event.preventDefault();event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload",leave);
+    document.addEventListener("click",navigate,true);
+    return ()=>{window.removeEventListener("beforeunload",leave);document.removeEventListener("click",navigate,true);};
+  },[dirty]);
+  if(!request)return <>{actions}<p role="status">{error||"Đang kiểm tra hạn mức kho…"}</p></>;
+  const rows=request.items.filter(x=>x.approvedQuantity>0).map(item=>{
     const value=draft[item.returnItemId]??empty;
-    const remaining=Number((item.approvedQuantity-item.receivedQuantity).toFixed(item.quantityScale));
+    const remaining=item.remainingAllowed;
     const sellable=classify(value.actual,value.damaged,remaining,item.quantityScale,value.reason,value.detail);
     return {item,value,remaining,sellable};
   });
   const selected=rows.filter(({value})=>value.actual || value.damaged || value.reason);
   const body={returnId:request.returnId,lines:selected.map(({item,value})=>{
     const bad=Number(value.damaged.replace(",","."));
-    return {returnItemId:item.returnItemId,receivedQuantity:Number(value.actual.replace(",",".")),damagedQuantity:bad,
+    return {returnItemId:item.returnItemId,expectedReceivedQuantity:item.receivedQuantity,receivedQuantity:Number(value.actual.replace(",",".")),damagedQuantity:bad,
       damageReasonCode:bad?value.reason:null,damageReasonDetail:bad && value.reason==="OTHER"?value.detail:null};
   })};
   return <div className="stack">
+    <p>Hàng chưa duyệt hoặc chưa rõ tình trạng cần để riêng và ghi nhãn.</p>
+    {request.syncPending && <p role="status">Kho đã ghi nhận phiếu. Đang đồng bộ với Sales.</p>}
+    <strong>{progress(request.items)} dòng hoàn tất theo kho</strong>
     {rows.map(({item,value,remaining,sellable})=>{
       const update=(patch:Partial<Draft>)=>{
         op.markEdited();
         setDraft(prev=>({...prev,[item.returnItemId]:{...value,...patch}}));
       };
-      return <fieldset key={item.returnItemId} disabled={locked||review} style={{minWidth:0}}>
-        <legend>{item.sku} · {item.productName}</legend>
+      return <fieldset key={item.returnItemId} disabled={locked||review||(!op.isPayloadMissing && (!request.canReceiveStock||!remaining))} style={{minWidth:0}}>
+        <legend>{item.productName}</legend>
+        {op.fieldErrors?.[item.returnItemId] && <p role="alert">{op.fieldErrors[item.returnItemId]}</p>}
+        <p>Bán được {item.sellableQuantity} · Hỏng {item.damagedQuantity}</p>
         <p>Duyệt {item.approvedQuantity} · Đã nhận {item.receivedQuantity} · Còn {remaining} {item.unitCode}</p>
         <div className="row wrap">
           <label className="field">Thực nhận<input inputMode="decimal" value={value.actual} onChange={e=>update({actual:e.target.value})}/></label>
-          <label className="field">Hỏng<input inputMode="decimal" placeholder="0" value={value.damaged} onChange={e=>update({damaged:e.target.value})}/></label>
+          <label className="field">Hỏng<input inputMode="decimal" placeholder="0" value={value.damaged} onChange={e=>update({damaged:e.target.value,...(Number(e.target.value.replace(",","."))===0?{reason:"",detail:""}:{})})}/></label>
           {Number(value.damaged.replace(",","."))>0 && <select aria-label="Lý do hỏng" value={value.reason} onChange={e=>update({reason:e.target.value})}>
             <option value="">Chọn lý do hỏng</option>{Object.entries(reasons).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>}
           {value.reason==="OTHER" && <input aria-label="Chi tiết hỏng" maxLength={500} value={value.detail} onChange={e=>update({detail:e.target.value})}/>}
@@ -86,9 +129,17 @@ export function ReturnReceiveDrawer({ctx,request}:{ctx:Context;request:ReturnReq
       </fieldset>;
     })}
     {body.lines.some(l=>l.damagedQuantity>0) && <p>Chủ hộ sẽ nhận một cảnh báo chung cho phiếu này.</p>}
-    {!review ? <button disabled={locked||!selected.length||selected.some(x=>x.sellable===null)} onClick={()=>setReview(true)}>Xem lại phiếu</button> :
+    {!request.canReceiveStock && !op.isPayloadMissing ? <p>Không còn hàng được phép nhận.</p> : !review ? <button disabled={locked||!selected.length||selected.some(x=>x.sellable===null)} onClick={()=>setReview(true)}>Xem lại phiếu</button> :
       <div className="row wrap"><button disabled={locked} onClick={()=>setReview(false)}>Sửa</button>
-        <button disabled={locked} onClick={()=>op.isPayloadMissing ? op.verifyMissingPayload(body) : void op.submit(body,"Nhận trả "+request.orderNumber,key=>confirmReceipt(key,body))}>Xác nhận nhận hàng</button></div>}
+        <button disabled={locked} onClick={()=>{
+          if(op.isPayloadMissing){op.verifyMissingPayload(body);return;}
+          const other=inflightRecoveryStore.listActiveForUser(ctx.tenantId,ctx.userId).find(entry=>
+            entry.ctx.operationType==="CONFIRM_RETURN_RECEIPT" && entry.ctx.resourceScopeId===returnId);
+          if(other){setError("Đang có phiếu chờ đối chiếu. Mở lại để kiểm tra.");return;}
+          void op.submit(body,"Nhận trả "+request.orderNumber,key=>confirmReceipt(key,body));
+        }}>Xác nhận nhận hàng</button></div>}
+    {error && <p role="alert">{error}</p>}
+    {Object.entries(op.fieldErrors??{}).filter(([key])=>!rows.some(x=>x.item.returnItemId===key)).map(([key,text])=><p key={key} role="alert">{String(text)}</p>)}
     {actions}
   </div>;
 }

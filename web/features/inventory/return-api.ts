@@ -14,3 +14,17 @@ export function reportIncident(id:string,key:string,body:unknown) {
     validateResponse: v => !!v && typeof v==="object" && "incidentId" in v && !!v.incidentId &&
       "receiptId" in v && v.receiptId===id});
 }
+
+export type ReceiptSource = {
+  returnId:string; orderId:string; orderNumber:string; canReceiveStock:boolean; syncPending:boolean; refundStatus:string;
+  items: {returnItemId:string; productId:string; productName:string; quantityScale:number; unitCode:string;
+    approvedQuantity:number; receivedQuantity:number; remainingAllowed:number; sellableQuantity:number; damagedQuantity:number}[];
+};
+export const source = (id:string) => apiFetch<ReceiptSource>(path+"/source/"+encodeURIComponent(id),{
+  validateResponse: v=>!!v && typeof v==="object" && "returnId" in v && v.returnId===id && "items" in v && Array.isArray(v.items)
+});
+export const receiptPage = (q:string,page:number) =>
+  apiFetch<ReturnReceipt[]>(path+"/page?q="+encodeURIComponent(q)+"&page="+page+"&size=20");
+export const receiptDetail = (id:string) => apiFetch<ReturnReceipt>(path+"/"+encodeURIComponent(id));
+export const incidentLink = (id:string) => apiFetch<{receiptId:string;countId:string|null;deltaQuantity:number|null;
+  adjustmentId:string|null;adjustmentStatus:string|null}>(path+"/incidents/"+encodeURIComponent(id)+"/link");
