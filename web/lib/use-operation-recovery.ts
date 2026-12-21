@@ -6,6 +6,7 @@ import {
   buildRecoveryStorageKey,
   canEditForm,
   canEditFormInputs,
+  canonicalHash,
   createInitialSubmissionState,
   inflightRecoveryStore,
   isLockedStatus,
@@ -428,7 +429,13 @@ export function useOperationSubmission<TResult>({
     ): Promise<TResult | null> => {
       if (activePromiseRef.current) return null;
       const cur = stateRef.current;
-      if (cur.status !== "UNCERTAIN_LOCKED" || !cur.requestKey || cur.canonicalPayload === null) {
+      if (
+        cur.status !== "UNCERTAIN_LOCKED" ||
+        !cur.requestKey ||
+        cur.canonicalPayload === null ||
+        !cur.payloadHash ||
+        canonicalHash(cur.canonicalPayload) !== cur.payloadHash
+      ) {
         return null;
       }
       const runSig = signatureRef.current;
@@ -481,17 +488,6 @@ export function useOperationSubmission<TResult>({
     [applyState],
   );
 
-  const releaseMissingNotFound = useCallback(() => {
-    const cur = stateRef.current;
-    if (cur.status !== "RECOVERY_PAYLOAD_MISSING" || cur.lastLookupStatus !== "NOT_FOUND") {
-      return false;
-    }
-    applyState(createInitialSubmissionState());
-    setFieldErrors({});
-    setLineErrors([]);
-    return true;
-  }, [applyState]);
-
   const markEdited = useCallback(() => {
     if (!canEditForm(stateRef.current)) return;
     const next = onFormEdited(stateRef.current);
@@ -530,7 +526,6 @@ export function useOperationSubmission<TResult>({
     retryUncertain,
     checkStatus,
     verifyMissingPayload,
-    releaseMissingNotFound,
     markEdited,
     resetAfterResolved,
   };
