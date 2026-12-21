@@ -41,8 +41,11 @@ if (-not (Test-Path $envFile)) {
     Write-Host 'Created private .env.local-db. Existing cloud .env was kept.'
 }
 # Add every secret compose.local.yaml needs that the file does not have yet; existing values are never changed.
-$keys = @('POSTGRES_PASSWORD','AUTH_DB_PASSWORD','PRODUCT_DB_PASSWORD','CUSTOMER_DB_PASSWORD','INVENTORY_DB_PASSWORD','SALES_DB_PASSWORD','PAYMENT_DB_PASSWORD','REPORT_DB_PASSWORD','KNOWLEDGE_DB_PASSWORD','NEO4J_PASSWORD','JWT_SECRET','INTERNAL_AUTH_SECRET','PAYMENT_INTERNAL_TOKEN','PAYMENT_WEBHOOK_SECRET','INVENTORY_INTERNAL_SERVICE_CREDENTIAL','PRODUCT_INTERNAL_SERVICE_CREDENTIAL','ORDER_PRODUCT_CREDENTIAL','BOOTSTRAP_ADMIN_PASSWORD')
+$keys = @('POSTGRES_PASSWORD','AUTH_DB_PASSWORD','PRODUCT_DB_PASSWORD','CUSTOMER_DB_PASSWORD','INVENTORY_DB_PASSWORD','SALES_DB_PASSWORD','PAYMENT_DB_PASSWORD','REPORT_DB_PASSWORD','KNOWLEDGE_DB_PASSWORD','NEO4J_PASSWORD','JWT_SECRET','INTERNAL_AUTH_SECRET','PAYMENT_INTERNAL_TOKEN','PAYMENT_WEBHOOK_SECRET','INVENTORY_INTERNAL_SERVICE_CREDENTIAL','PRODUCT_INTERNAL_SERVICE_CREDENTIAL','ORDER_PRODUCT_CREDENTIAL','ORDER_INVENTORY_CREDENTIAL','BOOTSTRAP_ADMIN_PASSWORD')
 $existing = Get-Content $envFile | ForEach-Object { ($_ -split '=', 2)[0] }
+# A hand-edited file may lack a final newline; appending then would glue the new key onto the last value.
+$raw = [System.IO.File]::ReadAllText((Resolve-Path $envFile))
+if ($raw.Length -gt 0 -and -not $raw.EndsWith("`n")) { Add-Content -Encoding ASCII $envFile '' }
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try {
     foreach ($key in $keys) {
