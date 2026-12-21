@@ -1364,30 +1364,6 @@ tfoot {
   pointer-events: auto;
   font-size: var(--text-2xl);
 }
-.demo-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-.demo-grid button {
-  min-height: 90px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  text-align: left;
-  transition:
-    border-color var(--motion-fast),
-    background var(--motion-fast);
-}
-.demo-grid button:hover {
-  border-color: var(--color-primary);
-  background: var(--color-info-bg);
-}
-.demo-grid small {
-  display: block;
-  color: var(--color-muted-foreground);
-  margin-top: 5px;
-}
 .skip-link {
   position: fixed;
   left: 12px;
@@ -1583,10 +1559,7 @@ tfoot {
     flex-direction: column;
     padding: 14px var(--space-md);
   }
-  .demo-grid {
-    grid-template-columns: 1fr;
-  }
-  .tabs {
+    .tabs {
     gap: var(--space-md);
     font-size: var(--text-md);
     overflow: auto;

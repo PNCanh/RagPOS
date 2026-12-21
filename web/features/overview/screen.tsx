@@ -9,21 +9,18 @@ import {
   StatCard,
 } from "@/components/ui";
 import { RevenueChart } from "@/components/revenue-chart";
-import { useDemo } from "@/features/demo/provider";
-import { DEMO_TODAY } from "@/features/demo/data";
 import { collectReport, getPeriod } from "@/features/reports/report-data";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 export function OverviewScreen() {
-  const { products, orders, returns, storeId } = useDemo();
+  // TODO(T05): load products, orders and reports from the real APIs.
+  const products: { id: string; name: string; sku: string; stock: number; reserved: number }[] = [];
+  const recent: { id: string; code: string; date: string; customer: string; total: number }[] = [];
   const [period, setPeriod] = useState("week");
-  const [date, setDate] = useState(DEMO_TODAY);
-  const today = collectReport(storeId, date, date, orders, returns);
+  const [date, setDate] = useState(() => getPeriod("today")[0]);
+  const today = collectReport();
   const [from, to] = getPeriod(period);
-  const report = collectReport(storeId, from, to, orders, returns);
-  const alerts = products.filter(
-    (item) => item.stock - item.reserved < item.minimum,
-  );
-  const recent = orders.filter((item) => item.storeId === storeId).slice(0, 3);
+  const report = collectReport();
+  const alerts = products;
   return (
     <>
       <PageHeading
@@ -99,17 +96,7 @@ export function OverviewScreen() {
             <div>
               <p className="subtle">Tổng doanh thu</p>
               <h1>{formatMoney(report.revenue)}</h1>
-              <small className="muted">Số liệu mẫu của kỳ đã chọn</small>
-            </div>
-            <div>
-              <p className="subtle">Doanh thu bán sỉ</p>
-              <h1>{formatMoney(report.revenue * 0.56)}</h1>
-              <small className="muted">56% tổng doanh thu · minh họa</small>
-            </div>
-            <div>
-              <p className="subtle">Doanh thu bán lẻ</p>
-              <h1>{formatMoney(report.revenue * 0.44)}</h1>
-              <small className="muted">44% tổng doanh thu · minh họa</small>
+              <small className="muted">Tổng doanh thu của kỳ đã chọn</small>
             </div>
           </div>
           <RevenueChart
@@ -165,7 +152,7 @@ export function OverviewScreen() {
             </table>
           </div>
           {!recent.length && (
-            <EmptyState text="Chưa có hóa đơn mẫu tại chi nhánh này." />
+            <EmptyState text="Chưa có dữ liệu hóa đơn." />
           )}
         </section>
         <section className="panel">
@@ -186,6 +173,7 @@ export function OverviewScreen() {
               </Badge>
             </Link>
           ))}
+          {!alerts.length && <EmptyState text="Chưa có dữ liệu tồn kho." />}
         </section>
       </div>
     </>

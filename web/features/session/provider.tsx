@@ -25,7 +25,7 @@ type SessionState = {
 
 const Context = createContext<SessionState | null>(null);
 
-const PUBLIC_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password", "/pin", "/demo"];
+const PUBLIC_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password", "/pin"];
 const PUBLIC_AUTH_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password"];
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -76,8 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     const isPublicAuth =
       pathname === "/" ||
-      PUBLIC_AUTH_PREFIXES.some((p) => pathname.startsWith(p)) ||
-      pathname.startsWith("/demo");
+      PUBLIC_AUTH_PREFIXES.some((p) => pathname.startsWith(p));
     if (isPublicAuth) return;
 
     if (user.mustChangePassword && pathname !== "/account/change-password") {

@@ -620,7 +620,7 @@ function DecisionModal({
         />
         <p className="form-note">
           {mode === "approve"
-            ? "Duyệt sẽ hoàn tiền ngay qua giao dịch gốc (tiền mặt hoặc QR mô phỏng) và chờ kho nhận hàng về."
+            ? "Duyệt sẽ hoàn tiền ngay qua giao dịch gốc bằng tiền mặt và chờ kho nhận hàng về."
             : "Yêu cầu bị từ chối sẽ giải phóng số lượng để khách có thể gửi yêu cầu khác."}
         </p>
         {error && (
