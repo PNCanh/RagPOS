@@ -121,6 +121,34 @@ class AuthQuickPinAndPasswordIntegrationTest {
     }
 
     @Test
+    void invoiceHeaderShowsTheCallerStoreAndNamesOnlyIssuersOfThatStore() throws Exception {
+        TenantEntity tenantA = createActiveTenant("0318200011", "Cửa hàng A");
+        TenantEntity tenantB = createActiveTenant("0318200012", "Cửa hàng B");
+        UserEntity ownerA = createUser(tenantA.getTenantId(), RoleCode.OWNER, "Chủ hộ A", "owner-inv-a@ragpos.vn", "0903200001", "Owner@123", UserStatus.ACTIVE, false, false);
+        UserEntity cashierA = createUser(tenantA.getTenantId(), RoleCode.SALES_STAFF, "An Thu Ngân", "cashier-inv-a@ragpos.vn", "0903200002", "Staff@123", UserStatus.ACTIVE, false, false);
+        UserEntity cashierB = createUser(tenantB.getTenantId(), RoleCode.SALES_STAFF, "Khác Tenant", "cashier-inv-b@ragpos.vn", "0903200003", "Staff@123", UserStatus.ACTIVE, false, false);
+
+        mockMvc.perform(get("/api/auth/invoice-header").param("issuedBy", ownerA.getUserId().toString()))
+                .andExpect(status().isUnauthorized());
+
+        Cookie cashierAccess = loginAndReturnResult(cashierA.getEmailNormalized(), "Staff@123")
+                .getResponse().getCookie(AuthCookieService.ACCESS_TOKEN_COOKIE);
+        assertThat(cashierAccess).isNotNull();
+
+        mockMvc.perform(get("/api/auth/invoice-header").param("issuedBy", ownerA.getUserId().toString()).cookie(cashierAccess))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.businessName").value("Cửa hàng A"))
+                .andExpect(jsonPath("$.taxCode").value("0318200011"))
+                .andExpect(jsonPath("$.address").value("123 Đường Chính, TP.HCM"))
+                .andExpect(jsonPath("$.issuedByName").value("Chủ hộ A"));
+
+        mockMvc.perform(get("/api/auth/invoice-header").param("issuedBy", cashierB.getUserId().toString()).cookie(cashierAccess))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.businessName").value("Cửa hàng A"))
+                .andExpect(jsonPath("$.issuedByName").doesNotExist());
+    }
+
+    @Test
     void setupPinValidatesFormatConfirmationRoleAndEnablesQuickPinLogin() throws Exception {
         TenantEntity tenant = createActiveTenant("0318200003", "Tạp hóa Minh Anh");
         UserEntity owner = createUser(tenant.getTenantId(), RoleCode.OWNER, "Chủ hộ", "owner-pin@ragpos.vn", "0903100001", "Owner@123", UserStatus.ACTIVE, false, false);

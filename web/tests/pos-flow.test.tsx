@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SalesScreen } from "@/features/sales/screen";
 import { ReturnsScreen } from "@/features/returns/screen";
@@ -42,6 +42,7 @@ function mockServer(status: string, qr = "NONE") {
       status = "COMPLETED";
     } else if (url === root + "/receipt") return Response.json({ cashReceived: 30000, cashChange: 5000, paymentId: "pay", completedAt: order.createdAt });
     else if (url.startsWith("/api/returns?")) return Response.json({ items: [] });
+    else if (url === "/api/auth/invoice-header?issuedBy=u") return Response.json({ businessName: "Tạp hóa Minh Anh", taxCode: "0318200001", address: "12 Lê Lợi, Q.1", issuedByName: "An Thu Ngân" });
     else throw new Error(url);
     return new Response(null, { status: 204 });
   });
@@ -141,8 +142,34 @@ it("loads the invoice list, saved lines, receipt and return action", async () =>
   expect((await screen.findByText("DH001")).getAttribute("href")).toBe("/invoices/o");
   list.unmount();
   render(<InvoiceDetailScreen id="o" />);
-  await screen.findByText("Trà");
-  await screen.findByText("5.000đ");
+  await screen.findAllByText("Trà");
+  await screen.findAllByText("5.000đ");
   fireEvent.click(screen.getByText("Trả hàng"));
   await screen.findByRole("dialog");
+});
+
+it("prints the invoice in four sections, on A4 or 80mm paper", async () => {
+  mockServer("COMPLETED");
+  render(<InvoiceDetailScreen id="o" />);
+  const invoice = await screen.findByRole("article", { name: "Hóa đơn in" });
+  const section = (name: string) => within(invoice).getByRole("region", { name });
+  await within(invoice).findByText("Nhân viên: An Thu Ngân");
+  expect(section("Thông tin cửa hàng").textContent).toContain("Tạp hóa Minh Anh");
+  expect(section("Thông tin cửa hàng").textContent).toContain("12 Lê Lợi, Q.1");
+  expect(section("Thông tin cửa hàng").textContent).toContain("MST: 0318200001");
+  expect(section("Nhân viên xuất hóa đơn").textContent).toContain("DH001");
+  const rows = within(section("Danh sách hàng")).getAllByRole("row").map(row => row.textContent);
+  expect(rows).toEqual(["STTTên sản phẩmSLĐơn giáGiảmThành tiền", "1Trà1 25.000đ—25.000đ"]);
+  const totals = section("Tổng").textContent;
+  for (const text of ["Tiền hàng 25.000đ", "Tổng giảm giá 0đ", "Thành tiền 25.000đ", "Tiền khách đưa 30.000đ", "Tiền thừa 5.000đ"]) {
+    expect(totals).toContain(text);
+  }
+  expect(invoice.className).toContain("paper-80mm");
+  fireEvent.change(screen.getByLabelText("Khổ giấy"), { target: { value: "a4" } });
+  expect(invoice.className).toContain("paper-a4");
+  expect(invoice.querySelector("style")?.textContent).toContain("size: A4");
+  const print = vi.fn();
+  vi.stubGlobal("print", print);
+  fireEvent.click(screen.getByText("In / Lưu PDF"));
+  expect(print).toHaveBeenCalled();
 });

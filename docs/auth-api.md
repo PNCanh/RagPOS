@@ -79,6 +79,7 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | `POST` | `/api/auth/logout` | Authenticated | `200` | Thu hồi phiên hiện tại, xóa cookie → `MessageResponse` |
 | `GET` | `/api/auth/me` | Authenticated | `200` | `UserProfileResponse` (kèm `permissions`, `mustChangePassword`, `mustSetupPin`) |
 | `GET` | `/api/auth/pos/staff` | Authenticated (đã qua onboarding) | `200` | `List<PosStaffResponse>` nhân sự POS trong tenant |
+| `GET` | `/api/auth/invoice-header` | Authenticated, thuộc tenant (`InvoiceHeaderController`) | `200` | Query `issuedBy?` (userId người lập đơn) → `{businessName, taxCode, address, issuedByName}` của tenant người gọi; `issuedByName = null` nếu `issuedBy` không thuộc tenant. System Admin → `403 TENANT_CONTEXT_REQUIRED` |
 | `POST` | `/api/auth/pin/setup` | Authenticated (không bị chặn bởi `mustSetupPin`) | `200` | `{pin, confirmPin}` → `PinSetupResponse` |
 | `POST` | `/api/auth/login/pin` | Device session (tenant context) | `200` | `{tenantId, userId, pin}` → set cookies + `AuthSessionResponse` |
 | `POST` | `/api/auth/password/change` | Authenticated (không bị chặn bởi `mustChangePassword`) | `200` | `{currentPassword, newPassword, confirmNewPassword}` → thu hồi toàn bộ phiên cũ, xóa cookie → `MessageResponse` |
