@@ -153,7 +153,7 @@ run(async () => {
   await expectError(cashier.session.post("/api/inventory/vouchers/stock-in", stockIn, { headers: idem("stock-in:cashier") }), 403, "Thu ngân nhập kho");
   ok("tồn Coca 18, gạo 12.5");
 
-  step("FR-POS01–06: Thu ngân tạo đơn, Chủ hộ giảm giá theo dòng, xác nhận giữ hàng");
+  step("FR-POS01–06: Thu ngân tạo đơn, giảm giá theo dòng, xác nhận giữ hàng");
   const draft = await cashier.session.post("/api/orders", undefined, { headers: idem("order:1"), expect: [200, 201] });
   assert(draft.orderNumber && draft.createdBy === cashier.userId, `số đơn ${draft.orderNumber}`);
   assert((await cashier.session.get(`/api/orders/${draft.orderId}`)).status === "DRAFT", "đơn mới ở trạng thái DRAFT");
@@ -168,9 +168,8 @@ run(async () => {
   await cashier.session.post(`/api/orders/${draft.orderId}/items`, { productId: rice.productId, quantity: 1.5 });
   let order = await cashier.session.get(`/api/orders/${draft.orderId}`);
   assert(Number(order.grossAmount) === 3 * 10000 + 1.5 * 32000, `tổng trước giảm ${order.grossAmount}`);
-  await expectError(cashier.session.put(`/api/orders/${draft.orderId}/items/${cola.productId}/discount`, { amount: 3000 }), 403, "Thu ngân giảm giá dòng hàng");
-  await expectError(owner.put(`/api/orders/${draft.orderId}/items/${cola.productId}/discount`, { amount: 30001 }), 400, "giảm quá giá trị dòng");
-  await owner.put(`/api/orders/${draft.orderId}/items/${cola.productId}/discount`, { amount: 3000 });
+  await expectError(cashier.session.put(`/api/orders/${draft.orderId}/items/${cola.productId}/discount`, { amount: 30001 }), 400, "giảm quá giá trị dòng");
+  await cashier.session.put(`/api/orders/${draft.orderId}/items/${cola.productId}/discount`, { amount: 3000 });
   order = await cashier.session.get(`/api/orders/${draft.orderId}`);
   assert(Number(order.discountAmount) === 3000 && Number(order.totalAmount) === 75000, `giảm ${order.discountAmount}, phải thu ${order.totalAmount}`);
   await cashier.session.post(`/api/orders/${draft.orderId}/confirm`, undefined, { expect: 204 });
@@ -263,9 +262,8 @@ run(async () => {
   step("FR-POS07 + FR-POS10: Đơn tiền mặt có giảm giá hóa đơn và hủy đơn theo quyền");
   const cash = await cashier.session.post("/api/orders", undefined, { headers: idem("order:2"), expect: [200, 201] });
   await cashier.session.post(`/api/orders/${cash.orderId}/items`, { productId: cola.productId, quantity: 2 });
-  await expectError(cashier.session.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 10 }), 403, "Thu ngân giảm giá hóa đơn");
-  await expectError(owner.put(`/api/orders/${cash.orderId}/discount`, { type: "AMOUNT", value: 20001 }), 409, "giảm hóa đơn vượt tổng");
-  await owner.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 10 }, { expect: 204 });
+  await expectError(cashier.session.put(`/api/orders/${cash.orderId}/discount`, { type: "AMOUNT", value: 20001 }), 409, "giảm hóa đơn vượt tổng");
+  await cashier.session.put(`/api/orders/${cash.orderId}/discount`, { type: "PERCENT", value: 10 }, { expect: 204 });
   const discounted = await cashier.session.get(`/api/orders/${cash.orderId}`);
   assert(Number(discounted.orderDiscountAmount) === 2000 && Number(discounted.totalAmount) === 18000
     && discounted.items.every((i) => Number(i.orderDiscountShare) > 0), `giảm hóa đơn ${discounted.orderDiscountAmount}, phải thu ${discounted.totalAmount}`);

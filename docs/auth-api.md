@@ -145,7 +145,7 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | Bán hàng | `sales.order.cancel` | | ✓ | | | |
 | Bán hàng | `sales.return.create` | | ✓ | ✓ | ✓ | |
 | Bán hàng | `sales.return.approve` | | ✓ | | | |
-| Bán hàng | `sales.discount.manage` | | ✓ | | | |
+| Bán hàng | `sales.discount.manage` | | ✓ | | ✓ | |
 | Sản phẩm | `product.read` | | ✓ | ✓ | | |
 | Sản phẩm | `product.manage` | | ✓ | ✓ | | |
 | Sản phẩm | `product.export` | | ✓ | ✓ | | |

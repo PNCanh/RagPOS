@@ -92,6 +92,10 @@ class AuthFoundationIntegrationTest {
                 .hasSize(10)
                 .extracting(rp -> rp.getId().getPermissionCode())
                 .contains("product.read", "product.manage", "product.export", "customer.manage");
+        assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.SALES_STAFF))
+                .extracting(rp -> rp.getId().getPermissionCode())
+                .containsExactlyInAnyOrder("sales.order.create", "sales.order.read.own", "sales.return.create",
+                        "sales.discount.manage", "law.access");
 
         assertThat(userRepository.findFirstByRoleCodeOrderByCreatedAtAsc(RoleCode.SYSTEM_ADMIN))
                 .isPresent()
