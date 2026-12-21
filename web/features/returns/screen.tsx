@@ -80,6 +80,7 @@ export function ReturnsScreen() {
   const [selectedOrder, setSelectedOrder] = useState<OrderSummary | null>(null);
   const [deciding, setDeciding] = useState<{ request: ReturnRequest; mode: "approve" | "reject" } | null>(null);
   const [receiving, setReceiving] = useState<ReturnRequest | null>(null);
+  const [receiveDirty, setReceiveDirty] = useState(false);
   const [viewing, setViewing] = useState<ReturnRequest | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -288,8 +289,9 @@ export function ReturnsScreen() {
       )}
       {receiving && canReceive && user?.tenantId && (
         <Modal title={"Nhận hàng trả · "+receiving.orderNumber} wide
-          onClose={()=>{if(window.confirm("Đóng phiếu? Nội dung chưa gửi sẽ mất."))setReceiving(null);}}>
-          <ReturnReceiveDrawer returnId={receiving.returnId} ctx={{tenantId:user.tenantId,userId:user.userId,refresh:()=>{
+          onClose={()=>{if(!receiveDirty || window.confirm("Đóng phiếu? Nội dung chưa gửi sẽ mất.")){setReceiveDirty(false);setReceiving(null);}}}>
+          <ReturnReceiveDrawer onDirtyChange={setReceiveDirty} returnId={receiving.returnId} ctx={{tenantId:user.tenantId,userId:user.userId,refresh:()=>{
+            setReceiveDirty(false);
             setReceiving(null);
             notify("Kho đã ghi nhận phiếu. Đang đồng bộ với Sales.");
             reload();

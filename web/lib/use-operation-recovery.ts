@@ -481,6 +481,17 @@ export function useOperationSubmission<TResult>({
     [applyState],
   );
 
+  const releaseMissingNotFound = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur.status !== "RECOVERY_PAYLOAD_MISSING" || cur.lastLookupStatus !== "NOT_FOUND") {
+      return false;
+    }
+    applyState(createInitialSubmissionState());
+    setFieldErrors({});
+    setLineErrors([]);
+    return true;
+  }, [applyState]);
+
   const markEdited = useCallback(() => {
     if (!canEditForm(stateRef.current)) return;
     const next = onFormEdited(stateRef.current);
@@ -519,6 +530,7 @@ export function useOperationSubmission<TResult>({
     retryUncertain,
     checkStatus,
     verifyMissingPayload,
+    releaseMissingNotFound,
     markEdited,
     resetAfterResolved,
   };

@@ -468,6 +468,7 @@ export function CountSessionPanel({
     onLookupSucceeded: async () => {
       setCompletedResult(null);
       resetCountInputs();
+      onClearRecountTarget?.();
       onNotify("Phiên kiểm kê trước đó đã được mở trên máy chủ.");
       await loadActiveSession();
     },
@@ -1166,7 +1167,10 @@ export function CountSessionPanel({
                                   onClick={() =>
                                     void handleOpenSession({
                                       productId: item.productId,
-                                      sourceIncidentId,
+                                      sourceIncidentId:
+                                        initialProduct && item.productId !== initialProduct.productId
+                                          ? null
+                                          : sourceIncidentId,
                                       productMeta: {
                                         productId: item.productId,
                                         sku: item.sku,

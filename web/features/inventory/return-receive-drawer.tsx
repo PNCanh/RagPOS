@@ -4,7 +4,7 @@ import { lookupInventoryOperation } from "./api";
 import { classify } from "./return-helpers";
 import { confirmReceipt, reportIncident } from "./return-api";
 import { source, type ReceiptSource } from "./return-api";
-import { inflightRecoveryStore } from "@/lib/submission-guard";
+import { canonicalHash, inflightRecoveryStore } from "@/lib/submission-guard";
 import { progress } from "./return-helpers";
 
 export type Context = {tenantId:string; userId:string; refresh:()=>void};
@@ -61,11 +61,11 @@ export function PendingReceipts({ctx}:{ctx:Context}) {
   </div>)}</>;
 }
 
-export function ReturnReceiveDrawer({ctx,returnId}:{ctx:Context;returnId:string}) {
-  return <ReceiptForm key={[ctx.tenantId,ctx.userId,returnId].join("/")} ctx={ctx} returnId={returnId}/>;
+export function ReturnReceiveDrawer({ctx,returnId,onDirtyChange}:{ctx:Context;returnId:string;onDirtyChange?:(dirty:boolean)=>void}) {
+  return <ReceiptForm key={[ctx.tenantId,ctx.userId,returnId].join("/")} ctx={ctx} returnId={returnId} onDirtyChange={onDirtyChange}/>;
 }
 
-function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
+function ReceiptForm({ctx,returnId,onDirtyChange}:{ctx:Context;returnId:string;onDirtyChange?:(dirty:boolean)=>void}) {
   const [request,setRequest]=useState<ReceiptSource|null>(null);
   const [error,setError]=useState("");
   useEffect(()=>{
@@ -76,7 +76,11 @@ function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
   const [draft,setDraft]=useState<Record<string,Draft>>({});
   const [review,setReview]=useState(false);
   const {op,locked,actions}=useReturnMutation(ctx,"CONFIRM_RETURN_RECEIPT",returnId,confirmReceipt);
-  const dirty=Object.keys(draft).length>0 && !locked;
+  const dirty=Object.values(draft).some(v=>Boolean(v.actual.trim() || v.damaged.trim() || v.reason || v.detail.trim())) && !locked;
+  useEffect(()=>{
+    onDirtyChange?.(dirty);
+    return ()=>onDirtyChange?.(false);
+  },[dirty,onDirtyChange]);
   useEffect(()=>{
     if(!dirty)return;
     const leave=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
@@ -94,15 +98,19 @@ function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
   const rows=request.items.filter(x=>x.approvedQuantity>0).map(item=>{
     const value=draft[item.returnItemId]??empty;
     const remaining=item.remainingAllowed;
-    const sellable=classify(value.actual,value.damaged,remaining,item.quantityScale,value.reason,value.detail);
+    const limit=op.isPayloadMissing ? item.approvedQuantity : remaining;
+    const sellable=classify(value.actual,value.damaged,limit,item.quantityScale,value.reason,value.detail);
     return {item,value,remaining,sellable};
   });
   const selected=rows.filter(({value})=>value.actual || value.damaged || value.reason);
-  const body={returnId:request.returnId,lines:selected.map(({item,value})=>{
+  const buildBody=(expectedOverride?:number)=>({returnId:request.returnId,lines:selected.map(({item,value})=>{
     const bad=Number(value.damaged.replace(",","."));
-    return {returnItemId:item.returnItemId,expectedReceivedQuantity:item.receivedQuantity,receivedQuantity:Number(value.actual.replace(",",".")),damagedQuantity:bad,
+    return {returnItemId:item.returnItemId,expectedReceivedQuantity:expectedOverride??item.receivedQuantity,receivedQuantity:Number(value.actual.replace(",",".")),damagedQuantity:bad,
       damageReasonCode:bad?value.reason:null,damageReasonDetail:bad && value.reason==="OTHER"?value.detail:null};
-  })};
+  })});
+  const body=buildBody();
+  const canUnlockMissingNotFound=op.isPayloadMissing && op.state.lastLookupStatus==="NOT_FOUND" &&
+    (!request.canReceiveStock || request.items.some(i=>i.receivedQuantity>0));
   return <div className="stack">
     <p>Hàng chưa duyệt hoặc chưa rõ tình trạng cần để riêng và ghi nhãn.</p>
     {request.syncPending && <p role="status">Kho đã ghi nhận phiếu. Đang đồng bộ với Sales.</p>}
@@ -112,9 +120,10 @@ function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
         op.markEdited();
         setDraft(prev=>({...prev,[item.returnItemId]:{...value,...patch}}));
       };
+      const lineError=op.fieldErrors?.[item.returnItemId] ?? op.fieldErrors?.[item.productId];
       return <fieldset key={item.returnItemId} disabled={locked||review||(!op.isPayloadMissing && (!request.canReceiveStock||!remaining))} style={{minWidth:0}}>
         <legend>{item.productName}</legend>
-        {op.fieldErrors?.[item.returnItemId] && <p role="alert">{op.fieldErrors[item.returnItemId]}</p>}
+        {lineError && <p role="alert">{lineError}</p>}
         <p>Bán được {item.sellableQuantity} · Hỏng {item.damagedQuantity}</p>
         <p>Duyệt {item.approvedQuantity} · Đã nhận {item.receivedQuantity} · Còn {remaining} {item.unitCode}</p>
         <div className="row wrap">
@@ -132,14 +141,29 @@ function ReceiptForm({ctx,returnId}:{ctx:Context;returnId:string}) {
     {!request.canReceiveStock && !op.isPayloadMissing ? <p>Không còn hàng được phép nhận.</p> : !review ? <button disabled={locked||!selected.length||selected.some(x=>x.sellable===null)} onClick={()=>setReview(true)}>Xem lại phiếu</button> :
       <div className="row wrap"><button disabled={locked} onClick={()=>setReview(false)}>Sửa</button>
         <button disabled={locked} onClick={()=>{
-          if(op.isPayloadMissing){op.verifyMissingPayload(body);return;}
+          if(op.isPayloadMissing){
+            let candidate=body;
+            if(op.state.payloadHash && canonicalHash(candidate)!==op.state.payloadHash){
+              const zeroCandidate=buildBody(0);
+              if(canonicalHash(zeroCandidate)===op.state.payloadHash) candidate=zeroCandidate;
+            }
+            if(op.verifyMissingPayload(candidate)) setReview(false);
+            return;
+          }
           const other=inflightRecoveryStore.listActiveForUser(ctx.tenantId,ctx.userId).find(entry=>
             entry.ctx.operationType==="CONFIRM_RETURN_RECEIPT" && entry.ctx.resourceScopeId===returnId);
           if(other){setError("Đang có phiếu chờ đối chiếu. Mở lại để kiểm tra.");return;}
           void op.submit(body,"Nhận trả "+request.orderNumber,key=>confirmReceipt(key,body));
         }}>Xác nhận nhận hàng</button></div>}
+    {canUnlockMissingNotFound && <button type="button" onClick={()=>{
+      if(op.releaseMissingNotFound()){
+        setReview(false);
+        setDraft({});
+        void source(returnId).then(setRequest,()=>{});
+      }
+    }}>Mở khóa sau khi kiểm tra NOT_FOUND</button>}
     {error && <p role="alert">{error}</p>}
-    {Object.entries(op.fieldErrors??{}).filter(([key])=>!rows.some(x=>x.item.returnItemId===key)).map(([key,text])=><p key={key} role="alert">{String(text)}</p>)}
+    {Object.entries(op.fieldErrors??{}).filter(([key])=>key!=="remainingAllowed" && !rows.some(x=>x.item.returnItemId===key || x.item.productId===key)).map(([key,text])=><p key={key} role="alert">{String(text)}</p>)}
     {actions}
   </div>;
 }

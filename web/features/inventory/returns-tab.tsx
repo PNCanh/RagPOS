@@ -78,7 +78,8 @@ export function ReturnsTab({tenantId,userId,onCount,history=false}:{tenantId:str
   const [query,setQuery]=useState("");
   const historyQuery=history?query.trim():"";
   const [open,setOpen]=useState("");
-  const ctx={tenantId,userId,refresh:()=>{setOpen("");setStatus("Đang tải…");setRevision(n=>n+1);}};
+  const [drawerDirty,setDrawerDirty]=useState(false);
+  const ctx={tenantId,userId,refresh:()=>{setOpen("");setDrawerDirty(false);setStatus("Đang tải…");setRevision(n=>n+1);}};
   useEffect(()=>{
     let live=true;
     async function load() {
@@ -124,11 +125,11 @@ export function ReturnsTab({tenantId,userId,onCount,history=false}:{tenantId:str
         {open===r.receiptId && <button onClick={()=>{setOpen("");setPage(0);setQuery(r.returnId);}}>Các phiếu cùng yêu cầu</button>}
         {open===r.receiptId && <ReceiptDetail ctx={ctx} receipt={r} onCount={onCount}/>}
       </article>) : visible.map(r=><article key={r.returnId}>
-        <button onClick={()=>{if(!open || window.confirm("Đóng phiếu? Nội dung chưa gửi sẽ mất."))setOpen(open===r.returnId?"":r.returnId);}}>
+        <button onClick={()=>{if(!open || !drawerDirty || window.confirm("Đóng phiếu? Nội dung chưa gửi sẽ mất.")){setDrawerDirty(false);setOpen(open===r.returnId?"":r.returnId);}}}>
           Đơn {r.orderNumber} · {r.returnId}
         </button>
         <p>{progress(r.items)} dòng hoàn tất · {REFUND_STATUS_LABELS[r.refundStatus]}</p>
-        {open===r.returnId && <ReturnReceiveDrawer ctx={{...ctx,refresh:()=>{
+        {open===r.returnId && <ReturnReceiveDrawer onDirtyChange={setDrawerDirty} ctx={{...ctx,refresh:()=>{
           setNotice("Kho đã ghi nhận phiếu. Đang đồng bộ với Sales.");
           ctx.refresh();
           window.setTimeout(()=>{setNotice("");setRevision(n=>n+1);},3000);

@@ -317,7 +317,10 @@ export function InventoryScreen({
           permissions={profile.permissions}
           initialProduct={selectedCountProduct}
           initialSourceIncidentId={sourceIncidentId}
-          onClearInitialProduct={() => setSelectedCountProduct(null)}
+          onClearInitialProduct={() => {
+            setSelectedCountProduct(null);
+            setSourceIncidentId(null);
+          }}
           onInspectLedger={(productId) => {
             setLedgerProductFilter(productId);
             setActiveTab("ledger");
