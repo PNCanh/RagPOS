@@ -16,7 +16,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.profiles.active=test")
+@SpringBootTest(properties = {
+		"spring.profiles.active=test",
+		"inventory.count.expiry-scheduler-enabled=false",
+		"inventory.reservation.expiry-scheduler-enabled=false"
+})
 class InventoryOpenApiTests {
 
     @Autowired

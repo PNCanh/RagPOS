@@ -131,7 +131,7 @@ export function PageHeading({
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
-      {actions && <div className="row">{actions}</div>}
+      {actions && <div className="row wrap">{actions}</div>}
     </div>
   );
 }

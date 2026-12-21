@@ -33,7 +33,8 @@ export type InventoryOperationType =
   | "SUBMIT_COUNT"
   | "APPROVE_ADJUSTMENT"
   | "REJECT_ADJUSTMENT"
-  | "WITHDRAW_ADJUSTMENT";
+  | "WITHDRAW_ADJUSTMENT"
+  | "RECHECK_RESERVATION";
 
 export type CanonicalOperationType = ProductOperationType | InventoryOperationType;
 
@@ -371,7 +372,12 @@ export interface CountSessionView {
 
 export interface ActiveSessionResponse {
   activeSession: CountSessionView | null;
+  serverNow?: string | null;
 }
+
+export type ApprovalBlockedReason =
+  | "NO_OTHER_OWNER_APPROVER"
+  | "APPROVER_VERIFICATION_UNAVAILABLE";
 
 export interface CountPreviewResult {
   cutoffSystemQuantity: number;
@@ -392,7 +398,7 @@ export interface CountSubmissionResult {
   note: string | null;
   adjustmentId: string | null;
   adjustmentStatus: AdjustmentStatus | null;
-  approvalBlockedReason: string | null;
+  approvalBlockedReason: ApprovalBlockedReason | null;
   recountOfCountId: string | null;
   recountOfAdjustmentId: string | null;
   sourceIncidentId: string | null;
@@ -473,6 +479,102 @@ export interface AdjustmentHistoryView {
   canApprove: boolean;
   canWithdraw: boolean;
 }
+
+export type ReservationStatus = "ACTIVE" | "COMMITTED" | "RELEASED" | "EXPIRED";
+
+export type PriceVerificationStatus =
+  | "PENDING_POST_CHECK"
+  | "VERIFIED"
+  | "PRICE_MISMATCH_RELEASED";
+
+export type ReservationHistoryAction =
+  | "RESERVE"
+  | "RELEASE"
+  | "COMMIT"
+  | "EXPIRE"
+  | "RECONCILE";
+
+export interface ActiveReservationLine {
+  reservationId: string;
+  orderId: string;
+  quantity: number;
+  reservedAt: string;
+  expiresAt: string;
+  status: ReservationStatus;
+  priceVerificationStatus: PriceVerificationStatus;
+  requiresReconciliation: boolean;
+}
+
+export interface ProductReservationsView {
+  productId: string;
+  reservedTotal: number;
+  snapshotAt: string;
+  lines: ActiveReservationLine[];
+}
+
+export interface ReservationHistoryItem {
+  historyId: string;
+  reservationId: string;
+  orderId: string;
+  productId: string;
+  sku: string | null;
+  productName: string | null;
+  unitCode: string | null;
+  quantityScale: number | null;
+  action: ReservationHistoryAction;
+  quantityDelta: number;
+  reservedBefore: number;
+  reservedAfter: number;
+  actorUserId: string | null;
+  sourceService: string | null;
+  reason: string | null;
+  occurredAt: string;
+}
+
+export interface ReservationHistoryPage {
+  items: ReservationHistoryItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface ReconciliationItemView {
+  reservationId: string;
+  orderId: string;
+  status: ReservationStatus;
+  priceVerificationStatus: PriceVerificationStatus;
+  requiresReconciliation: boolean;
+  expiresAt: string;
+  lastReconciliationAt: string | null;
+  nextReconciliationAt: string | null;
+  reconciliationAttempts: number;
+  reconciliationAlertedAt: string | null;
+  lastOutcome: string | null;
+  lastDetail: string | null;
+  lastCheckedAt: string | null;
+  canManualRecheck: boolean;
+}
+
+export interface ReconciliationQueuePage {
+  items: ReconciliationItemView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface RecheckResult {
+  reconciliationId: string;
+  reservationId: string;
+  orderId: string;
+  reservationStatus: ReservationStatus;
+  requiresReconciliation: boolean;
+  outcome: string;
+  detail: string | null;
+  occurredAt: string;
+}
+
 
 export interface PagedAdjustmentsView {
   items: AdjustmentHistoryView[];

@@ -40,6 +40,7 @@ export interface UseOperationSubmissionOptions<TResult> {
   formatResultMessage?: (result: TResult) => string;
   onSuccess?: (result: TResult) => Promise<void> | void;
   onLookupSucceeded?: (lookup: OperationStatusView) => Promise<void> | void;
+  onRejected?: (err: ApiError) => Promise<void> | void;
 }
 
 export function extractExpectedResourceId(
@@ -124,6 +125,7 @@ export function useOperationSubmission<TResult>({
   formatResultMessage,
   onSuccess,
   onLookupSucceeded,
+  onRejected,
 }: UseOperationSubmissionOptions<TResult>) {
   const ctx: RecoveryContextKey = useMemo(
     () => ({
@@ -299,6 +301,10 @@ export function useOperationSubmission<TResult>({
           err.status,
         );
         applyState(afterOutcome);
+        if (afterOutcome.status === "REJECTED_EDITABLE" && onRejected) {
+          await onRejected(err);
+          return;
+        }
         if (
           afterOutcome.status === "CONFLICT_LOCKED" ||
           afterOutcome.status === "UNCERTAIN_LOCKED"
@@ -323,7 +329,7 @@ export function useOperationSubmission<TResult>({
       }
       await performLookup(fallback, runSig);
     },
-    [applyState, performLookup],
+    [applyState, onRejected, performLookup],
   );
 
   const handleWriteResult = useCallback(

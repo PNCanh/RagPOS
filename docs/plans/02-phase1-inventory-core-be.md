@@ -1,7 +1,7 @@
 # Phase 1 · Inventory Service Core (Backend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái:** Kế hoạch đã rà soát sau vòng review độc lập — chưa triển khai code, chưa sửa schema/migration, chưa cài dependency, chưa commit.
+> **Trạng thái (Đợt 14A):** *Implemented* & *Verified internally + PostgreSQL 17.10* (`InventoryCorePostgresIntegrationTest` [7] & unit/MockMvc/OpenAPI tests đạt; migration `inventory_db/002–003` + `verify_inventory_002/003` + `smoke_inventory.psql` + rerun đạt). *Pending external integration:* Auth service identity & quyền bù (`XN-AUTH-02`, `XN-AUTH-03`), Gateway bỏ `StripPrefix=2` (`XN-DB-01`), `AppShell` cảnh báo toàn workspace (`XN-FE-ALERTS`).
 
 **Goal:** Triển khai phần lõi của `services/inventory-service` trên nền `inventory_db` baseline Word, đáp ứng `FR-PROD06` (bước kho), `FR-INV01–03`, `FR-INV06`, `FR-INV07` (sổ S & tra cứu thao tác), `K01–K18`, cảnh báo Chủ hộ bền vững (`K08`, sẵn sàng cho `R15`, `R17`, `T11`, `T14`) và hạ tầng Outbox Dispatcher không dùng broker ngoài.
 

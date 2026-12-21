@@ -41,10 +41,12 @@
         "recountOfCountId" : null,
         "sourceIncidentId" : null,
         "resumedExisting" : false
-      }
+      },
+      "serverNow" : "2026-12-15T10:00:00Z"
     },
     "activeSessionEmpty" : {
-      "activeSession" : null
+      "activeSession" : null,
+      "serverNow" : "2026-12-15T10:00:00Z"
     },
     "extendSession" : {
       "sessionId" : "11111111-1111-4111-8111-111111111006",
@@ -390,17 +392,6 @@
       },
       "status" : 409
     },
-    "adjustmentBelowReserved" : {
-      "body" : {
-        "code" : "ADJUSTMENT_BELOW_RESERVED",
-        "rejectionClass" : "DEFINITIVE_BUSINESS_REJECTION",
-        "message" : "Không thể duyệt vì S' nhỏ hơn đặt trước R.",
-        "fieldErrors" : { },
-        "lineErrors" : [ ],
-        "timestamp" : "2026-12-15T10:00:00Z"
-      },
-      "status" : 409
-    },
     "invalidReasonCode" : {
       "body" : {
         "code" : "INVALID_REASON_CODE",
@@ -413,6 +404,17 @@
         "timestamp" : "2026-12-15T10:00:00Z"
       },
       "status" : 400
+    },
+    "adjustmentBelowReserved" : {
+      "body" : {
+        "code" : "ADJUSTMENT_BELOW_RESERVED",
+        "rejectionClass" : "DEFINITIVE_BUSINESS_REJECTION",
+        "message" : "Không thể duyệt vì S' nhỏ hơn đặt trước R.",
+        "fieldErrors" : { },
+        "lineErrors" : [ ],
+        "timestamp" : "2026-12-15T10:00:00Z"
+      },
+      "status" : 409
     }
   }
 }

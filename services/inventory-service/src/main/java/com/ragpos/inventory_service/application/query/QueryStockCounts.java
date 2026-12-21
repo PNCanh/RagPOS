@@ -69,7 +69,7 @@ public class QueryStockCounts {
 			throw InventoryException.forbidden("FORBIDDEN", "Không có quyền thực hiện kiểm kê tồn kho.");
 		}
 		CountSessionView session = stockCountStore.findActiveSessionForActor(tenantId, actorUserId).orElse(null);
-		return new ActiveSessionResponse(session);
+		return new ActiveSessionResponse(session, clock.instant());
 	}
 
 	public PagedSessionsView listSessions(
@@ -308,7 +308,10 @@ public class QueryStockCounts {
 		}
 	}
 
-	public record ActiveSessionResponse(CountSessionView activeSession) {
+	public record ActiveSessionResponse(CountSessionView activeSession, Instant serverNow) {
+		public ActiveSessionResponse(CountSessionView activeSession) {
+			this(activeSession, null);
+		}
 	}
 
 	public record PagedSessionsView(

@@ -1,0 +1,120 @@
+\set ON_ERROR_STOP on
+\connect inventory_db
+\echo 'Inventory post-005 smoke: P15 committed guard, reservation_reconciliations FK, and immutable reservation_history trigger'
+BEGIN;
+
+CREATE FUNCTION pg_temp.assert_true(condition boolean, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF condition IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'Assertion failed: %', description;
+    END IF;
+END;
+$$;
+
+CREATE FUNCTION pg_temp.expect_error(command text, expected_sqlstate text, description text)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE rejected boolean := false;
+BEGIN
+    BEGIN
+        EXECUTE command;
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE <> expected_sqlstate THEN
+            RAISE;
+        END IF;
+        rejected := true;
+    END;
+    IF NOT rejected THEN
+        RAISE EXCEPTION 'Expected SQLSTATE %: %', expected_sqlstate, description;
+    END IF;
+END;
+$$;
+
+DO $$
+DECLARE
+    tenant uuid := gen_random_uuid();
+    product uuid := gen_random_uuid();
+    order_id uuid := gen_random_uuid();
+    order_item_id uuid := gen_random_uuid();
+    res_id uuid := gen_random_uuid();
+    op_id uuid := gen_random_uuid();
+    t0 timestamptz := now();
+    assertions integer := 0;
+BEGIN
+    INSERT INTO inventory_balances (tenant_id, product_id, unit_code, quantity_scale, on_hand_quantity, reserved_quantity)
+    VALUES (tenant, product, 'cai', 0, 10, 0);
+
+    -- 1. ACTIVE or COMMITTED reservation without P15 price_verification_status must fail (D12-04 Phuong an A)
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at) VALUES (%L, %L, %L, ''ACTIVE'', %L, %L, %L)',
+        gen_random_uuid(), tenant, gen_random_uuid(), t0 + interval '10 minutes', t0, t0),
+        '23514', 'ACTIVE reservation without price_verification_status must be rejected');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.expect_error(format(
+        'INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, expires_at, created_at, updated_at) VALUES (%L, %L, %L, ''COMMITTED'', %L, %L, %L)',
+        gen_random_uuid(), tenant, gen_random_uuid(), t0 + interval '10 minutes', t0, t0),
+        '23514', 'New COMMITTED reservation without VERIFIED price_verification_status must be rejected');
+    assertions := assertions + 1;
+
+    -- 2. Create PENDING_POST_CHECK reservation and confirm COMMITTED is forbidden at DB layer until VERIFIED
+    INSERT INTO stock_reservations
+        (reservation_id, tenant_id, order_id, status, price_verification_status, expected_price_snapshot, expires_at, created_at, updated_at)
+    VALUES (
+        res_id, tenant, order_id, 'ACTIVE', 'PENDING_POST_CHECK',
+        jsonb_build_array(jsonb_build_object('productId', product, 'expectedUnitPrice', 10000)),
+        t0 + interval '10 minutes', t0, t0
+    );
+
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE stock_reservations SET status = ''COMMITTED'', committed_at = now() WHERE tenant_id = %L AND reservation_id = %L',
+        tenant, res_id),
+        '23514', 'PENDING_POST_CHECK reservation cannot transition directly to COMMITTED');
+    assertions := assertions + 1;
+
+    -- 3. Verify P15 & insert reservation items + history + reconciliations
+    UPDATE stock_reservations
+    SET price_verification_status = 'VERIFIED'
+    WHERE tenant_id = tenant AND reservation_id = res_id;
+
+    INSERT INTO stock_reservation_items (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
+    VALUES (tenant, res_id, order_id, order_item_id, product, 3);
+
+    INSERT INTO reservation_history
+        (tenant_id, reservation_id, product_id, action, quantity_delta, reserved_before, reserved_after, source_service, reason, occurred_at)
+    VALUES (tenant, res_id, product, 'RESERVE', 3, 0, 3, 'order-service', 'Reserve test', t0);
+
+    -- 3. Immutable trigger must reject UPDATE and DELETE on reservation_history (G4)
+    PERFORM pg_temp.expect_error(format(
+        'UPDATE reservation_history SET reason = ''tampered'' WHERE tenant_id = %L AND reservation_id = %L',
+        tenant, res_id),
+        '23514', 'UPDATE on reservation_history must be blocked');
+    assertions := assertions + 1;
+
+    PERFORM pg_temp.expect_error(format(
+        'DELETE FROM reservation_history WHERE tenant_id = %L AND reservation_id = %L',
+        tenant, res_id),
+        '23514', 'DELETE on reservation_history must be blocked');
+    assertions := assertions + 1;
+
+    -- 4. Log reconciliation and verify alert RESERVATION reference_type allowed
+    INSERT INTO reservation_reconciliations
+        (tenant_id, reservation_id, order_id, trigger_type, outcome, detail)
+    VALUES (tenant, res_id, order_id, 'EXPIRY_CHECK', 'UNKNOWN', 'Payment timeout during test');
+
+    INSERT INTO inventory_alerts
+        (tenant_id, alert_type, reference_type, reference_id, title, payload, summary_payload, status)
+    VALUES (
+        tenant, 'RECONCILIATION_OVERDUE', 'RESERVATION', res_id,
+        'Cảnh báo đối soát quá hạn', '{"overdue":true}'::jsonb, '{"overdue":true}'::jsonb, 'UNREAD'
+    );
+
+    PERFORM pg_temp.assert_true(
+        (SELECT COUNT(*) = 1 FROM reservation_reconciliations WHERE tenant_id = tenant AND reservation_id = res_id),
+        'reservation_reconciliations row stored');
+    assertions := assertions + 1;
+
+    RAISE NOTICE 'smoke_inventory_post_005 OK (% assertions passed, rolling back cleanly)', assertions;
+END $$;
+
+ROLLBACK;

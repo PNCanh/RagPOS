@@ -483,8 +483,8 @@ class StockCountPostgresIntegrationTest {
 			UUID resId = UUID.randomUUID();
 			UUID orderId = UUID.randomUUID();
 			jdbc.update("""
-					INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, requires_reconciliation, expires_at)
-					VALUES (?, ?, ?, 'ACTIVE', true, now() + interval '10 minutes')
+					INSERT INTO stock_reservations (reservation_id, tenant_id, order_id, status, price_verification_status, requires_reconciliation, expires_at)
+					VALUES (?, ?, ?, 'ACTIVE', 'VERIFIED', true, now() + interval '10 minutes')
 					""", resId, tenant, orderId);
 			jdbc.update("""
 					INSERT INTO stock_reservation_items (tenant_id, reservation_id, order_id, order_item_id, product_id, quantity)
@@ -2067,6 +2067,43 @@ class StockCountPostgresIntegrationTest {
 			assertEquals("COMPLETED", retriedSubmit11.sessionStatus());
 			assertEquals(1, jdbc.queryForObject(
 					"SELECT COUNT(*) FROM stock_adjustment_requests WHERE adjustment_id = ?", Integer.class, retriedSubmit11.adjustmentId()));
+
+			// 12. D11-05: Failure directly at stock_adjustment_requests INSERT AFTER stock_counts has already been inserted -> full rollback + clean same-key retry
+			UUID pFailAdjIns = UUID.randomUUID();
+			seedProductWithStock(tenant, pFailAdjIns, "SP-D1105-FA", new BigDecimal("60"));
+			CountSessionView s12 = openSession.open(tenant, USER_A, Set.of("inventory.count"), pFailAdjIns, "d1105-o12", null, null);
+			String adjFailFn = "pg_temp_d1105_adj_" + UUID.randomUUID().toString().replace("-", "");
+			String adjSubmitKey = "d1105-fa-sub-" + UUID.randomUUID();
+			jdbc.execute("CREATE OR REPLACE FUNCTION public." + adjFailFn + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'SIMULATED_ADJUSTMENT_INSERT_FAILURE'; END $$");
+			try {
+				jdbc.execute("CREATE TRIGGER trg_d1105_adj_fail BEFORE INSERT ON stock_adjustment_requests FOR EACH ROW WHEN (NEW.product_id = '" + pFailAdjIns + "'::uuid) EXECUTE FUNCTION public." + adjFailFn + "()");
+				assertThrows(Exception.class, () -> submitCount.submit(new SubmitCommand(
+						tenant, USER_A, false, Set.of("inventory.count"), s12.sessionId(), adjSubmitKey,
+						new BigDecimal("54"), DiscrepancyReason.DAMAGED, "Hư 6")));
+				assertEquals("OPEN", jdbc.queryForObject(
+						"SELECT status FROM stock_count_sessions WHERE session_id = ?", String.class, s12.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s12.sessionId()));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM stock_adjustment_requests WHERE tenant_id = ? AND product_id = ?", Integer.class, tenant, pFailAdjIns));
+				assertEquals(0, jdbc.queryForObject(
+						"SELECT COUNT(*) FROM operation_requests WHERE tenant_id = ? AND request_key = ?", Integer.class, tenant, adjSubmitKey));
+				assertTrue(activeCountLocks.isLockedForCount(tenant, pFailAdjIns));
+			} finally {
+				jdbc.execute("DROP TRIGGER IF EXISTS trg_d1105_adj_fail ON stock_adjustment_requests");
+				jdbc.execute("DROP FUNCTION IF EXISTS public." + adjFailFn + "()");
+			}
+			// Retry submit with SAME key succeeds cleanly with 1 count & 1 adjustment
+			CountSubmissionResult retriedSubmit12 = submitCount.submit(new SubmitCommand(
+					tenant, USER_A, false, Set.of("inventory.count"), s12.sessionId(), adjSubmitKey,
+					new BigDecimal("54"), DiscrepancyReason.DAMAGED, "Hư 6"));
+			assertEquals("COMPLETED", retriedSubmit12.sessionStatus());
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_counts WHERE count_session_id = ?", Integer.class, s12.sessionId()));
+			assertEquals(1, jdbc.queryForObject(
+					"SELECT COUNT(*) FROM stock_adjustment_requests WHERE adjustment_id = ? AND status = 'PENDING'",
+					Integer.class, retriedSubmit12.adjustmentId()));
+			assertFalse(activeCountLocks.isLockedForCount(tenant, pFailAdjIns));
 		} finally {
 			pool.shutdownNow();
 		}

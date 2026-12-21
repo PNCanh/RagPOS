@@ -70,7 +70,7 @@ public class JdbcOutboxStore implements OutboxStore {
 				FROM due
 				WHERE e.event_id = due.event_id
 				RETURNING e.event_id, e.tenant_id, e.event_type, e.schema_version,
-				          e.aggregate_type, e.aggregate_id, e.payload::text AS payload_json, e.attempt_count
+				          e.aggregate_type, e.aggregate_id, e.payload::text AS payload_json, e.attempt_count, e.created_at
 				""")
 				.param("now", Timestamp.from(now))
 				.param("limit", limit)
@@ -83,7 +83,8 @@ public class JdbcOutboxStore implements OutboxStore {
 						rs.getString("aggregate_type"),
 						rs.getObject("aggregate_id", UUID.class),
 						rs.getString("payload_json"),
-						rs.getInt("attempt_count")))
+						rs.getInt("attempt_count"),
+						rs.getTimestamp("created_at").toInstant()))
 				.list();
 	}
 

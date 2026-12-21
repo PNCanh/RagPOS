@@ -79,11 +79,19 @@ public class InternalInventoryController {
 	}
 
 	@GetMapping("/operations/{operationType}/{requestKey}")
-	public ResponseEntity<InternalOperationView> lookupInternalOperation(
+	public ResponseEntity<?> lookupInternalOperation(
+			HttpServletRequest httpRequest,
 			@PathVariable String operationType,
 			@PathVariable String requestKey,
 			@RequestParam("tenantId") UUID tenantId) {
-		return ResponseEntity.ok(operationLookupStore.findInternalInitialStockOp(tenantId, operationType, requestKey));
+		String caller = verifiedCaller(httpRequest);
+		if (InternalServiceAuthInterceptor.CALLER_ORDER.equals(caller)) {
+			return ResponseEntity.ok(operationLookupStore.findInternalOrderOp(tenantId, operationType, requestKey));
+		}
+		if (InternalServiceAuthInterceptor.CALLER_PRODUCT.equals(caller)) {
+			return ResponseEntity.ok(operationLookupStore.findInternalInitialStockOp(tenantId, operationType, requestKey));
+		}
+		throw InventoryException.forbidden("INTERNAL_SERVICE_FORBIDDEN", "Dịch vụ không được phép tra cứu thao tác nội bộ này.");
 	}
 
 	/**

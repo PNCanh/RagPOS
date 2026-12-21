@@ -32,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** User-JWT guard (ragpos-common filter + @RequirePermission) of the return-receipt endpoints. Runs on H2. */
+@org.springframework.test.context.TestPropertySource(properties = "inventory.count.expiry-scheduler-enabled=false")
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

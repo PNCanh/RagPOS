@@ -1,7 +1,7 @@
 # Phase 2 · Stock Count & Adjustment (Frontend) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **Trạng thái (Đợt 11):** *Implemented* & *Verified FE–BE* trên môi trường cô lập (Next.js `/inventory` ↔ `product-service` + `inventory-service` + PostgreSQL 17.10 với Auth test double). *Pending external integration:* Auth thật (`XN-AUTH-05`), Order/POS (`XN-ORDER-05`), Return `T14` (Plan 07), và `AppShell` dùng chung (`XN-FE-SHELL`). Chưa triển khai Plan 06/07.
+> **Trạng thái (Đợt 14A):** *Implemented*, *Verified internally* (Node `35/35`, Vitest `45/45` gồm D11-05 recovery tests, contract tests, `tsc`, `eslint`, `next build`) & *Verified live FE–BE + PostgreSQL 17.10* (với Auth test double cô lập; Desktop `1280x800`, Tablet `768x1024`, Mobile `390x844` qua trình duyệt). *Pending external integration:* Auth thật (`XN-AUTH-05`), Order/POS (`XN-ORDER-05`), Return `T14` (Plan 07), và `AppShell` dùng chung (`XN-FE-SHELL`). Chưa đưa code Plan 06/07 vào nhánh Phase 2.
 > **Lưu ý Next.js 16 (`web/AGENTS.md`):** Đọc hướng dẫn cục bộ tại `web/node_modules/next/dist/docs/` trước khi viết code.
 
 **Goal:** Xây dựng giao diện Kiểm kê & Duyệt chênh lệch trong `/inventory` kết nối trực tiếp API Plan 04, đáp ứng đầy đủ `FR-INV04`, `FR-INV05`, 25 quyết định kiểm kê (`SC01–SC25`), retry gia hạn an toàn (`F14`), máy trạng thái chống lặp `F08` và tiếp nhận tham chiếu sự cố trả hàng `T14` (`F12`).

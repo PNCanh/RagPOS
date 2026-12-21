@@ -41,13 +41,18 @@ BEGIN
         RAISE EXCEPTION 'inventory_db: missing migration 004_stock_count_sessions';
     END IF;
 
-    SELECT array_agg(table_name::TEXT ORDER BY table_name)
+    SELECT array_agg(table_name::TEXT ORDER BY table_name::text COLLATE "C")
     INTO actual_tables
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
+    -- Keep the stock-count assertions active in CI after the additive 005 migration.
+    IF EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version='005_sales_reconciliation') THEN
+        SELECT array_agg(name ORDER BY name COLLATE "C") INTO expected_tables
+        FROM unnest(array_append(expected_tables,'reservation_reconciliations')) AS names(name);
+    END IF;
     IF actual_tables IS DISTINCT FROM expected_tables THEN
-        RAISE EXCEPTION 'inventory_db: expected 15 public tables %, got %', expected_tables, actual_tables;
+        RAISE EXCEPTION 'inventory_db: expected public tables %, got %', expected_tables, actual_tables;
     END IF;
 
     -- Verify stock_count_sessions columns including legacy_count_session_id

@@ -30,9 +30,9 @@ class DispatchOutboxEventsTest {
 				store, List.of(publisher), Clock.fixed(fixedNow, ZoneOffset.UTC));
 
 		OutboxEventRecord okEvent = new OutboxEventRecord(
-				UUID.randomUUID(), UUID.randomUUID(), "STOCK_BALANCE_CHANGED", 1, "STOCK_VOUCHER", UUID.randomUUID(), "{}", 1);
+				UUID.randomUUID(), UUID.randomUUID(), "STOCK_BALANCE_CHANGED", 1, "STOCK_VOUCHER", UUID.randomUUID(), "{}", 1, Instant.EPOCH);
 		OutboxEventRecord failingEvent = new OutboxEventRecord(
-				UUID.randomUUID(), UUID.randomUUID(), "DAMAGE_LOSS_STOCK_OUT_ALERT", 1, "INVENTORY_ALERT", UUID.randomUUID(), "{}", 3);
+				UUID.randomUUID(), UUID.randomUUID(), "DAMAGE_LOSS_STOCK_OUT_ALERT", 1, "INVENTORY_ALERT", UUID.randomUUID(), "{}", 3, Instant.EPOCH);
 
 		when(store.claimDueBatch(eq(50), eq(fixedNow), any())).thenReturn(List.of(okEvent, failingEvent));
 		when(publisher.supports("STOCK_BALANCE_CHANGED")).thenReturn(true);
@@ -59,7 +59,7 @@ class DispatchOutboxEventsTest {
 				Clock.fixed(fixedNow, ZoneOffset.UTC));
 
 		OutboxEventRecord pendingEvent = new OutboxEventRecord(
-				UUID.randomUUID(), UUID.randomUUID(), "STOCK_BALANCE_CHANGED", 1, "STOCK_VOUCHER", UUID.randomUUID(), "{}", 1);
+				UUID.randomUUID(), UUID.randomUUID(), "STOCK_BALANCE_CHANGED", 1, "STOCK_VOUCHER", UUID.randomUUID(), "{}", 1, Instant.EPOCH);
 		when(store.claimDueBatch(eq(50), eq(fixedNow), any())).thenReturn(List.of(pendingEvent));
 
 		assertEquals(0, noConsumerDispatcher.dispatchDueEvents());

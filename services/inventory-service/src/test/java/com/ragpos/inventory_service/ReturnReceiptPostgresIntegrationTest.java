@@ -20,9 +20,9 @@ import com.ragpos.inventory_service.application.port.out.ActiveCountLockChecker;
 import com.ragpos.inventory_service.application.port.out.OrderPaymentStateClient;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient;
 import com.ragpos.inventory_service.application.port.out.ReservationStore;
-import com.ragpos.inventory_service.application.port.out.ReservationStore.CommitCommand;
+import com.ragpos.inventory_service.application.command.ManageReservations;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ReservationLine;
-import com.ragpos.inventory_service.application.port.out.ReservationStore.ReserveCommand;
+import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.ProductSummary;
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.ReceiptView;
 import com.ragpos.inventory_service.application.port.out.ReturnSalesPort;
 import com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReceivedLine;
@@ -59,7 +59,7 @@ class ReturnReceiptPostgresIntegrationTest {
 	private ManageReturnReceipts manage;
 
 	@Autowired
-	private ReservationStore reservations;
+	private ManageReservations reservations;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -89,6 +89,21 @@ class ReturnReceiptPostgresIntegrationTest {
 
 	private final UUID actor = UUID.randomUUID();
 
+	private void sell(UUID tenant, UUID orderId, List<ReservationLine> lines) {
+		var products = new java.util.HashMap<UUID, ProductSummary>();
+		for (var line : lines) {
+			products.put(line.productId(), new ProductSummary(line.productId(), "SKU", null, "SP", "cai",
+					line.quantityScale(), BigDecimal.TEN, "VND", "ACTIVE", 1L));
+		}
+		org.mockito.Mockito.doReturn(products).when(productCatalog).findByIds(
+				org.mockito.Mockito.eq(tenant), org.mockito.Mockito.any());
+		var view = reservations.reserve(tenant, actor, "order-service", UUID.randomUUID().toString(),
+				new ManageReservations.ReserveRequest(orderId, lines));
+		reservations.commit(tenant, actor, "order-service", view.reservationId(),
+				new ManageReservations.CommitRequest(orderId, UUID.randomUUID(), UUID.randomUUID(), java.time.Instant.now(),
+						lines.stream().map(i -> new ReservationStore.IssueLineInput(i.orderItemId(), i.productId(), i.quantity())).toList()));
+	}
+
 	/** Gives the product an on-hand balance, then sells {@code qty} through the real reserve + commit. */
 	private Sale sold(UUID tenant, UUID orderId, String onHand, String qty, int scale) {
 		UUID product = UUID.randomUUID();
@@ -97,9 +112,7 @@ class ReturnReceiptPostgresIntegrationTest {
 				VALUES (?, ?, 'cai', ?, ?)
 				""", tenant, product, scale, new BigDecimal(onHand));
 		UUID item = UUID.randomUUID();
-		var view = reservations.reserve(new ReserveCommand(tenant, null, "order-service", "rk-" + UUID.randomUUID(), orderId,
-				List.of(new ReservationLine(item, product, new BigDecimal(qty))), 15));
-		reservations.commit(new CommitCommand(tenant, null, "order-service", view.reservationId(), orderId));
+		sell(tenant, orderId, List.of(new ReservationLine(item, product, new BigDecimal(qty), "cai", scale, BigDecimal.TEN, 1L)));
 		return new Sale(orderId, item, product);
 	}
 
@@ -115,9 +128,8 @@ class ReturnReceiptPostgresIntegrationTest {
 		}
 		UUID ia = UUID.randomUUID();
 		UUID ib = UUID.randomUUID();
-		var view = reservations.reserve(new ReserveCommand(tenant, null, "order-service", "rk-" + UUID.randomUUID(), orderId,
-				List.of(new ReservationLine(ia, pa, new BigDecimal(qtyA)), new ReservationLine(ib, pb, new BigDecimal(qtyB))), 15));
-		reservations.commit(new CommitCommand(tenant, null, "order-service", view.reservationId(), orderId));
+		sell(tenant, orderId, List.of(new ReservationLine(ia, pa, new BigDecimal(qtyA), "cai", 0, BigDecimal.TEN, 1L),
+				new ReservationLine(ib, pb, new BigDecimal(qtyB), "cai", 0, BigDecimal.TEN, 1L)));
 		return new Sale[] {new Sale(orderId, ia, pa), new Sale(orderId, ib, pb)};
 	}
 

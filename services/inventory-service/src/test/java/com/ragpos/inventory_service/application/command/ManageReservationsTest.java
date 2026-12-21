@@ -1,125 +1,80 @@
 package com.ragpos.inventory_service.application.command;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import com.ragpos.common.web.DomainException;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import com.ragpos.inventory_service.application.command.ManageReservations.ReserveRequest;
-import com.ragpos.inventory_service.application.port.out.OrderPaymentStateClient;
-import com.ragpos.inventory_service.application.port.out.OrderPaymentStateClient.Found;
-import com.ragpos.inventory_service.application.port.out.OrderPaymentStateClient.NotFound;
-import com.ragpos.inventory_service.application.port.out.OrderPaymentStateClient.Unreachable;
 import com.ragpos.inventory_service.application.port.out.ReservationStore;
-import com.ragpos.inventory_service.application.port.out.ReservationStore.ExpiryCandidate;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ReservationLine;
-import com.ragpos.inventory_service.application.port.out.ReservationStore.ReserveCommand;
-import java.math.BigDecimal;
-import java.util.List;
+import com.ragpos.inventory_service.domain.model.InventoryException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
+import java.util.List;
+import java.math.BigDecimal;
+import java.time.Clock;
 
 class ManageReservationsTest {
-
-	private final ReservationStore store = mock(ReservationStore.class);
-	private final OrderPaymentStateClient orders = mock(OrderPaymentStateClient.class);
-	private final ManageReservations manage = new ManageReservations(store, orders, 15);
-
 	private final UUID tenant = UUID.randomUUID();
 	private final UUID order = UUID.randomUUID();
+	private final ReservationStore store = mock(ReservationStore.class);
+	private final ManageReservations manage = new ManageReservations(mock(ReservationStore.OrderAccess.class),
+			new ReserveOrderStock(store, null, Clock.systemUTC()), null, null);
 
 	private static ReservationLine line(UUID item, UUID product, String qty) {
-		return new ReservationLine(item, product, new BigDecimal(qty));
+		return new ReservationLine(item, product, new BigDecimal(qty), "chai", 3, BigDecimal.TEN, 1L);
 	}
 
 	@Test
 	void reserveRequiresIdempotencyKeyAndValidLines() {
 		ReserveRequest ok = new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "1")));
 		assertEquals("MISSING_IDEMPOTENCY_KEY",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "order-service", " ", ok)).getErrorCode());
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", " ", ok)).code());
 		assertEquals("INVALID_IDEMPOTENCY_KEY",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "x", "k".repeat(129), ok)).getErrorCode());
-		assertEquals("VALIDATION_ERROR",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "x", "k", new ReserveRequest(order, List.of()))).getErrorCode());
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", "k".repeat(129), ok)).code());
+		assertEquals("ITEMS_REQUIRED",
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", UUID.randomUUID().toString(), new ReserveRequest(order, List.of()))).code());
 		assertEquals("INVALID_QUANTITY",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "x", "k",
-						new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "0"))))).getErrorCode());
-		assertEquals("INVALID_QUANTITY",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "x", "k",
-						new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "1.0001"))))).getErrorCode());
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", UUID.randomUUID().toString(),
+						new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "0"))))).code());
+		assertEquals("INVALID_QUANTITY_SCALE",
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", UUID.randomUUID().toString(),
+						new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "1.0001"))))).code());
 		UUID product = UUID.randomUUID();
-		assertEquals("DUPLICATE_LINE",
-				assertThrows(DomainException.class, () -> manage.reserve(tenant, null, "x", "k",
-						new ReserveRequest(order, List.of(line(UUID.randomUUID(), product, "1"), line(UUID.randomUUID(), product, "2"))))).getErrorCode());
-		verify(store, never()).reserve(any());
+		assertEquals("DUPLICATE_ORDER_PRODUCT",
+				assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "order-service", UUID.randomUUID().toString(),
+						new ReserveRequest(order, List.of(line(UUID.randomUUID(), product, "1"), line(UUID.randomUUID(), product, "2"))))).code());
+		verifyNoInteractions(store);
 	}
 
 	@Test
-	void reservePassesHoldMinutesAndTruncatedSource() {
-		manage.reserve(tenant, null, "s".repeat(80), " key-1 ",
-				new ReserveRequest(order, List.of(line(UUID.randomUUID(), UUID.randomUUID(), "1.500"))));
-		ArgumentCaptor<ReserveCommand> captor = ArgumentCaptor.forClass(ReserveCommand.class);
-		verify(store).reserve(captor.capture());
-		assertEquals(15, captor.getValue().holdMinutes());
-		assertEquals("key-1", captor.getValue().requestKey());
-		assertEquals(50, captor.getValue().sourceService().length());
+	void legacyPayloadCannotSkipPriceVerification() {
+		var line = new ReservationLine(UUID.randomUUID(), UUID.randomUUID(), BigDecimal.ONE, null, null, null, null);
+		assertEquals("PRICE_EVIDENCE_REQUIRED", assertThrows(InventoryException.class, () -> manage.reserve(tenant, null,
+				"order-service", UUID.randomUUID().toString(), new ReserveRequest(order, List.of(line)))).code());
 	}
 
 	@Test
-	void commitAndGuaranteeRequireOrderId() {
-		UUID rid = UUID.randomUUID();
-		assertThrows(DomainException.class, () -> manage.commit(tenant, null, "x", rid, null));
-		assertThrows(DomainException.class, () -> manage.guarantee(tenant, null, "x", rid, null, UUID.randomUUID()));
+	void legacyCancelAndCommitNeedEvidence() {
+		UUID id = UUID.randomUUID();
+		assertEquals("PAYMENT_NOT_CLOSED", assertThrows(InventoryException.class, () -> manage.release(tenant, null,
+				"order-service", id, new ManageReservations.ReleaseRequest("cancel", null, null, null, null))).code());
+		assertEquals("PAYMENT_PROOF_REQUIRED", assertThrows(InventoryException.class, () -> manage.commit(tenant, null,
+				"order-service", id, new ManageReservations.CommitRequest(order, null, null, null, null))).code());
 	}
 
 	@Test
-	void expiresOnlyWhenNoPaymentAndOrderAwaitingOrCancelled() {
-		assertTrue(ManageReservations.mayExpire(new Found("AWAITING_PAYMENT", "NONE")));
-		assertTrue(ManageReservations.mayExpire(new Found("CANCELLED", "NONE")));
-		assertFalse(ManageReservations.mayExpire(new Found("AWAITING_PAYMENT", "PENDING")));
-		assertFalse(ManageReservations.mayExpire(new Found("PAID_PENDING_STOCK", "SUCCEEDED")));
-		assertFalse(ManageReservations.mayExpire(new Found("COMPLETED", "NONE")));
+	void guaranteeRequiresOrderAndOperation() {
+		assertThrows(InventoryException.class, () -> manage.guarantee(tenant, null, "order-service", order, null, order));
+		assertThrows(InventoryException.class, () -> manage.guarantee(tenant, null, "payment-service", order, order, null));
 	}
 
 	@Test
-	void schedulerPassExpiresKeepsOrFlagsPerOrderAnswer() {
-		ExpiryCandidate expire = new ExpiryCandidate(tenant, UUID.randomUUID(), UUID.randomUUID());
-		ExpiryCandidate pending = new ExpiryCandidate(tenant, UUID.randomUUID(), UUID.randomUUID());
-		ExpiryCandidate down = new ExpiryCandidate(tenant, UUID.randomUUID(), UUID.randomUUID());
-		ExpiryCandidate unknown = new ExpiryCandidate(tenant, UUID.randomUUID(), UUID.randomUUID());
-		ExpiryCandidate boom = new ExpiryCandidate(tenant, UUID.randomUUID(), UUID.randomUUID());
-		when(store.findExpiryCandidates(50)).thenReturn(List.of(boom, expire, pending, down, unknown));
-		when(orders.paymentState(tenant, boom.orderId())).thenThrow(new IllegalStateException("boom"));
-		when(orders.paymentState(tenant, expire.orderId())).thenReturn(new Found("AWAITING_PAYMENT", "NONE"));
-		when(orders.paymentState(tenant, pending.orderId())).thenReturn(new Found("AWAITING_PAYMENT", "PENDING"));
-		when(orders.paymentState(tenant, down.orderId())).thenReturn(new Unreachable("timeout"));
-		when(orders.paymentState(tenant, unknown.orderId())).thenReturn(new NotFound());
-		when(store.expireIfDue(expire)).thenReturn(true);
-
-		assertEquals(1, manage.expireOverdue(50));
-
-		verify(store).expireIfDue(expire);
-		verify(store, never()).expireIfDue(pending);
-		verify(store, never()).expireIfDue(down);
-		verify(store, never()).expireIfDue(unknown);
-		verify(store).markChecked(tenant, pending.reservationId(), false);
-		verify(store).markChecked(tenant, down.reservationId(), false);
-		verify(store).markChecked(tenant, unknown.reservationId(), true);
+	void rejectUnknownCallerRatherThanTruncatingSource() {
+		assertThrows(InventoryException.class, () -> manage.reserve(tenant, null, "x".repeat(80), "k", null));
 	}
 
 	@Test
-	void holdMinutesMustBePositive() {
-		assertThrows(IllegalStateException.class, () -> new ManageReservations(store, orders, 0));
-		verify(store, never()).findExpiryCandidates(anyInt());
-		verify(store, never()).markChecked(any(), any(), anyBoolean());
+	void paymentMayNotIssue() {
+		assertEquals("INTERNAL_SERVICE_FORBIDDEN", assertThrows(InventoryException.class,
+				() -> manage.commit(tenant, null, "payment-service", order, null)).code());
 	}
 }

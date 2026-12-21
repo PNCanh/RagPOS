@@ -48,17 +48,28 @@ export async function openCountSession(
   });
 }
 
+function parseExtendStepFromKey(key: string): number | undefined {
+  const m = key.match(/(?:-|:step:)(1|2)$/);
+  return m ? Number(m[1]) : undefined;
+}
+
 export async function extendCountSession(
   sessionId: string,
   idempotencyKey: string,
+  expectedExtensionCount?: number,
 ): Promise<CountSessionView> {
+  const expectedStep = expectedExtensionCount ?? parseExtendStepFromKey(idempotencyKey);
   return apiFetch<CountSessionView>(
     `/api/inventory/counts/sessions/${encodeURIComponent(sessionId)}/extend`,
     {
       method: "POST",
       idempotencyKey,
       validateResponse: (v): v is CountSessionView =>
-        isCountSessionView(v, { sessionId, status: "OPEN", minExtensionCount: 1 }),
+        isCountSessionView(v, {
+          sessionId,
+          status: "OPEN",
+          ...(expectedStep !== undefined ? { extensionCount: expectedStep } : { minExtensionCount: 1 }),
+        }),
     },
   );
 }
@@ -104,6 +115,7 @@ export async function submitCountSession(
     note?: string | null;
   },
   idempotencyKey: string,
+  options?: { expectedProductId?: string },
 ): Promise<CountSubmissionResult> {
   return apiFetch<CountSubmissionResult>(
     `/api/inventory/counts/sessions/${encodeURIComponent(sessionId)}/submit`,
@@ -112,7 +124,11 @@ export async function submitCountSession(
       idempotencyKey,
       body: payload,
       validateResponse: (v): v is CountSubmissionResult =>
-        isCountSubmissionResult(v, sessionId),
+        isCountSubmissionResult(v, {
+          sessionId,
+          productId: options?.expectedProductId,
+          actualQuantity: payload.actualQuantity,
+        }),
     },
   );
 }

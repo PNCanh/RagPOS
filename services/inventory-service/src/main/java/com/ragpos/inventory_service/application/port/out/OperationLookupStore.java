@@ -20,6 +20,11 @@ public interface OperationLookupStore {
 			String operationType,
 			String requestKey);
 
+	InternalOrderOperationView findInternalOrderOp(
+			UUID tenantId,
+			String operationType,
+			String requestKey);
+
 	record OperationStatusView(
 			String operationType,
 			String requestKey,
@@ -56,6 +61,26 @@ public interface OperationLookupStore {
 			return new InternalOperationView(
 					operationType, requestKey, "NOT_FOUND",
 					null, null, tenantId, null, null, null, null, null, null);
+		}
+	}
+
+	record InternalOrderOperationView(
+			String operationType,
+			String requestKey,
+			String status,
+			UUID resourceId,
+			UUID reservationId,
+			UUID orderId,
+			UUID tenantId,
+			String errorCode,
+			String rejectionClass,
+			String errorMessage,
+			Instant updatedAt) {
+
+		public static InternalOrderOperationView notFound(String operationType, String requestKey, UUID tenantId) {
+			return new InternalOrderOperationView(
+					operationType, requestKey, "NOT_FOUND",
+					null, null, null, tenantId, null, null, null, null);
 		}
 	}
 }

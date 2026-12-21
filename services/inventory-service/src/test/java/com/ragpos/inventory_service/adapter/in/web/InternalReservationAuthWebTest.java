@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * Reservation endpoints are guarded by the ragpos-common shared-secret filter; legacy /internal/inventory/** endpoints
  * keep the credential-map InternalServiceAuthInterceptor. Runs on H2 (test profile), no PostgreSQL needed.
  */
+@org.springframework.test.context.TestPropertySource(properties = "inventory.count.expiry-scheduler-enabled=false")
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -61,13 +62,14 @@ class InternalReservationAuthWebTest {
 	private ReservationView view() {
 		return new ReservationView(reservationId, orderId, "ACTIVE", Instant.parse("2030-01-01T00:15:00Z"), false, false,
 				Instant.parse("2030-01-01T00:00:00Z"), null, null, null,
-				List.of(new ReservationLine(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("2"))));
+				List.of(new ReservationLine(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("2"), null, null, null, null)));
 	}
 
 	@Test
 	void reserveWithoutInternalTokenIs401AndNeverReachesService() throws Exception {
 		mvc.perform(post("/internal/inventory/reservations")
 						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service")
 						.header("Idempotency-Key", "k1")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(reserveBody()))
@@ -80,7 +82,8 @@ class InternalReservationAuthWebTest {
 	void wrongTokenOnSubPathsIs401() throws Exception {
 		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
 						.header("X-Internal-Token", "wrong")
-						.header("X-Tenant-Id", tenantId.toString()))
+						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.errorCode").value("INVALID_INTERNAL_TOKEN"));
 		mvc.perform(post("/internal/inventory/reservations/{id}/commit", reservationId)
@@ -108,11 +111,12 @@ class InternalReservationAuthWebTest {
 		UUID opId = UUID.randomUUID();
 		UUID itemId = UUID.randomUUID();
 		UUID productId = UUID.randomUUID();
-		when(reservations.commit(eq(tenantId), any(), any(), eq(reservationId), eq(orderId)))
+		when(reservations.commit(eq(tenantId), any(), any(), eq(reservationId), any()))
 				.thenReturn(new CommitResult(reservationId, orderId, opId, List.of(new CommitLine(itemId, productId, txId))));
 		mvc.perform(post("/internal/inventory/reservations/{id}/commit", reservationId)
 						.header("X-Internal-Token", SECRET)
 						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"orderId\":\"" + orderId + "\"}"))
 				.andExpect(status().isOk())
@@ -127,6 +131,7 @@ class InternalReservationAuthWebTest {
 		mvc.perform(post("/internal/inventory/reservations/{id}/release", reservationId)
 						.header("X-Internal-Token", SECRET)
 						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"reason\":\"cancel\"}"))
 				.andExpect(status().isConflict())
@@ -134,7 +139,8 @@ class InternalReservationAuthWebTest {
 
 		mvc.perform(get("/internal/inventory/reservations/not-a-uuid")
 						.header("X-Internal-Token", SECRET)
-						.header("X-Tenant-Id", tenantId.toString()))
+						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
 	}
@@ -152,7 +158,8 @@ class InternalReservationAuthWebTest {
 		// The shared secret must not open legacy endpoints: the credential-map interceptor still answers.
 		mvc.perform(get("/internal/inventory/operations/INIT_ZERO_BALANCE/k1")
 						.header("X-Internal-Token", SECRET)
-						.header("X-Tenant-Id", tenantId.toString()))
+						.header("X-Tenant-Id", tenantId.toString())
+						.header("X-Source-Service", "order-service"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_INTERNAL_CREDENTIAL"));
 		mvc.perform(post("/internal/inventory/balances/initialize")
@@ -160,5 +167,27 @@ class InternalReservationAuthWebTest {
 						.content("{}"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_INTERNAL_CREDENTIAL"));
+	}
+
+	@Test
+	void tokenRequiresAnAllowedSource() throws Exception {
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET).header("X-Tenant-Id", tenantId))
+				.andExpect(status().isForbidden());
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET).header("X-Tenant-Id", tenantId)
+				.header("X-Source-Service", "product-service")).andExpect(status().isForbidden());
+		verify(reservations, never()).get(any(), any());
+	}
+
+	@Test
+	void mixedCredentialsMustNeverSelectTheTokenRoute() throws Exception {
+		mvc.perform(get("/internal/inventory/reservations/{id}", reservationId)
+				.header("X-Internal-Token", SECRET)
+				.header("X-Internal-Service-Credential", UUID.randomUUID())
+				.header("X-Tenant-Id", tenantId)
+				.header("X-Source-Service", "order-service"))
+				.andExpect(status().isUnauthorized());
+		verify(reservations, never()).get(any(), any());
 	}
 }

@@ -153,6 +153,7 @@ small {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 .muted {
   color: var(--color-muted-foreground);
@@ -699,6 +700,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
+  width: 100%;
+  min-width: 0;
   max-width: 1800px;
   margin: auto;
 }
@@ -747,6 +750,8 @@ textarea {
   overflow: hidden;
   background: var(--color-card);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
 }
 .panel-heading {
   padding: 20px var(--space-lg);
@@ -827,6 +832,7 @@ textarea {
 }
 .table-scroll {
   overflow-x: auto;
+  max-width: 100%;
 }
 .table-limited {
   overflow: auto;

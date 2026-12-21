@@ -316,6 +316,12 @@ export function InventoryScreen({
             setActiveTab("ledger");
           }}
           onSessionChanged={handleSessionChanged}
+          onHistoryChanged={() => {
+            if (!canCount) return;
+            void getActiveCountSession()
+              .then((res) => setActiveCountSession(res.activeSession))
+              .catch(() => {});
+          }}
           onNotify={setToast}
         />
       )}

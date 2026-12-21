@@ -39,6 +39,7 @@ public interface OutboxStore {
 			String aggregateType,
 			UUID aggregateId,
 			String payloadJson,
-			int attemptCount) {
+			int attemptCount,
+			Instant occurredAt) {
 	}
 }

@@ -15,7 +15,11 @@ public enum InventoryOperationType {
 	SUBMIT_COUNT(true),
 	APPROVE_ADJUSTMENT(true),
 	REJECT_ADJUSTMENT(true),
-	WITHDRAW_ADJUSTMENT(true);
+	WITHDRAW_ADJUSTMENT(true),
+	RESERVE_ORDER(false),
+	RELEASE_RESERVATION(false),
+	ISSUE_ORDER(false),
+	RECHECK_RESERVATION(true);
 
 	private final boolean publicLookupAllowed;
 

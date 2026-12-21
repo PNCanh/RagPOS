@@ -1,9 +1,9 @@
 package com.ragpos.inventory_service.adapter.in.scheduler;
 
-import com.ragpos.inventory_service.application.command.ManageReservations;
+import com.ragpos.inventory_service.application.command.ReconcileReservations;
+import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -17,23 +17,19 @@ public class ReservationExpiryScheduler {
 
 	private static final Logger log = LoggerFactory.getLogger(ReservationExpiryScheduler.class);
 
-	private final ManageReservations manageReservations;
-	private final int batchSize;
+	private final ReconcileReservations reconcileReservations;
+	private final Clock clock;
 
-	public ReservationExpiryScheduler(
-			ManageReservations manageReservations,
-			@Value("${inventory.reservation.expiry-batch-size:50}") int batchSize) {
-		this.manageReservations = manageReservations;
-		this.batchSize = batchSize;
+	public ReservationExpiryScheduler(ReconcileReservations reconcileReservations, Clock clock) {
+		this.reconcileReservations = reconcileReservations;
+		this.clock = clock;
 	}
 
-	@Scheduled(
-			fixedDelayString = "${inventory.reservation.expiry-poll-ms:30000}",
-			initialDelayString = "${inventory.reservation.expiry-poll-ms:30000}")
-	public void pollOverdueReservations() {
-		int expired = manageReservations.expireOverdue(batchSize);
-		if (expired > 0) {
-			log.info("Expired {} overdue stock reservation(s).", expired);
+	@Scheduled(initialDelayString = "${inventory.reservation.expiry-poll-ms:30000}", fixedDelayString = "${inventory.reservation.expiry-poll-ms:30000}")
+	public void pollDueReservations() {
+		int processed = reconcileReservations.processDueReservations(clock.instant());
+		if (processed > 0) {
+			log.info("Processed {} overdue or pending reservation reconciliation(s).", processed);
 		}
 	}
 }

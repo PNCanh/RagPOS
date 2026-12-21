@@ -5,6 +5,8 @@ import com.ragpos.inventory_service.application.command.ManageReservations;
 import com.ragpos.inventory_service.application.command.ManageReservations.ReserveRequest;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.CommitResult;
 import com.ragpos.inventory_service.application.port.out.ReservationStore.ReservationView;
+import com.ragpos.inventory_service.application.command.ManageReservations.CommitRequest;
+import com.ragpos.inventory_service.application.command.ManageReservations.ReleaseRequest;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * filter (X-Internal-Token); tenant comes from X-Tenant-Id. Excluded from the legacy credential-map interceptor.
  */
 @RestController
-@RequestMapping("/internal/inventory/reservations")
+@RequestMapping(value = "/internal/inventory/reservations", headers = "X-Internal-Token")
 public class InternalReservationController {
 
 	public static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
@@ -32,14 +34,10 @@ public class InternalReservationController {
 		this.reservations = reservations;
 	}
 
-	public record ReleaseRequest(String reason) {
-	}
 
 	public record GuaranteeRequest(UUID orderId, UUID operationId) {
 	}
 
-	public record CommitRequest(UUID orderId) {
-	}
 
 	@PostMapping
 	public ResponseEntity<ReservationView> reserve(
@@ -62,7 +60,7 @@ public class InternalReservationController {
 			@PathVariable UUID reservationId,
 			@RequestBody(required = false) ReleaseRequest body) {
 		return reservations.release(principal.requireTenantId(), principal.userId(), principal.sourceService(),
-				reservationId, body == null ? null : body.reason());
+				reservationId, body);
 	}
 
 	@PostMapping("/{reservationId}/guarantee")
@@ -80,6 +78,6 @@ public class InternalReservationController {
 			@PathVariable UUID reservationId,
 			@RequestBody(required = false) CommitRequest body) {
 		return reservations.commit(principal.requireTenantId(), principal.userId(), principal.sourceService(),
-				reservationId, body == null ? null : body.orderId());
+				reservationId, body);
 	}
 }

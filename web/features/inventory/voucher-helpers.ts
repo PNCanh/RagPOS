@@ -330,6 +330,14 @@ export interface ParsedAlertSummary {
   reasonDetail?: string;
   sku?: string;
   productName?: string;
+  orderId?: string;
+  reservationId?: string;
+  paymentId?: string;
+  reservationStatus?: string;
+  expiresAt?: string;
+  paidAt?: string;
+  detectedAt?: string;
+  note?: string;
   humanText: string;
 }
 
@@ -349,12 +357,30 @@ export function parseAlertSummary(summaryPayloadJson: string): ParsedAlertSummar
     const totalLines = typeof parsed.totalLines === "number" ? parsed.totalLines : undefined;
     const reasonCode = typeof parsed.reasonCode === "string" ? parsed.reasonCode : undefined;
     const reasonDetail = typeof parsed.reasonDetail === "string" ? parsed.reasonDetail : undefined;
+    const orderId = typeof parsed.orderId === "string" ? parsed.orderId : undefined;
+    const reservationId =
+      typeof parsed.reservationId === "string" ? parsed.reservationId : undefined;
+    const paymentId = typeof parsed.paymentId === "string" ? parsed.paymentId : undefined;
+    const reservationStatus =
+      typeof parsed.reservationStatus === "string" ? parsed.reservationStatus : undefined;
+    const expiresAt = typeof parsed.expiresAt === "string" ? parsed.expiresAt : undefined;
+    const paidAt = typeof parsed.paidAt === "string" ? parsed.paidAt : undefined;
+    const detectedAt = typeof parsed.detectedAt === "string" ? parsed.detectedAt : undefined;
+    const note = typeof parsed.note === "string" ? parsed.note : undefined;
 
     if (voucherCode) parts.push(`Phiếu: ${voucherCode}`);
+    if (orderId) parts.push(`Đơn hàng: ${orderId}`);
+    if (reservationId) parts.push(`Giữ chỗ: ${reservationId}`);
+    if (paymentId) parts.push(`Thanh toán: ${paymentId}`);
+    if (reservationStatus) parts.push(`Trạng thái: ${reservationStatus}`);
     if (sku || productName) parts.push(`Sản phẩm: ${[sku, productName].filter(Boolean).join(" - ")}`);
     if (totalLines !== undefined) parts.push(`Số dòng: ${totalLines}`);
     if (reasonCode) parts.push(`Lý do: ${reasonCode}`);
     if (reasonDetail) parts.push(`Chi tiết: ${reasonDetail}`);
+    if (expiresAt) parts.push(`Hết hạn giữ: ${expiresAt}`);
+    if (paidAt) parts.push(`Thanh toán lúc: ${paidAt}`);
+    if (detectedAt && !paidAt) parts.push(`Phát hiện lúc: ${detectedAt}`);
+    if (note) parts.push(note);
     if (parts.length === 0) {
       for (const [k, v] of Object.entries(parsed)) {
         if (v !== null && v !== undefined && (typeof v === "string" || typeof v === "number")) {
@@ -369,6 +395,14 @@ export function parseAlertSummary(summaryPayloadJson: string): ParsedAlertSummar
       reasonDetail,
       sku,
       productName,
+      orderId,
+      reservationId,
+      paymentId,
+      reservationStatus,
+      expiresAt,
+      paidAt,
+      detectedAt,
+      note,
       humanText: parts.join(" · ") || "Cảnh báo nghiệp vụ kho.",
     };
   } catch {

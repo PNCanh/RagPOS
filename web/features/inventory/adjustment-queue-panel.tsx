@@ -178,6 +178,18 @@ export function AdjustmentQueuePanel({
       onQueueChanged?.();
       await refreshQueue();
     },
+    onRejected: async (err) => {
+      pendingAdvanceRef.current = null;
+      if (
+        err.code === "ALREADY_DECIDED" ||
+        err.code === "ADJUSTMENT_ALREADY_DECIDED" ||
+        err.code === "ADJUSTMENT_BELOW_RESERVED" ||
+        err.code === "INSUFFICIENT_AVAILABLE_FOR_ADJUSTMENT"
+      ) {
+        onQueueChanged?.();
+        await refreshQueue();
+      }
+    },
   });
 
   const rejectSub = useOperationSubmission<AdjustmentDecisionResult>({
@@ -202,6 +214,15 @@ export function AdjustmentQueuePanel({
       onNotify("Yêu cầu từ chối trước đó đã hoàn tất trên máy chủ.");
       onQueueChanged?.();
       await refreshQueue();
+    },
+    onRejected: async (err) => {
+      if (err.code === "ALREADY_DECIDED" || err.code === "ADJUSTMENT_ALREADY_DECIDED") {
+        setRejectTarget(null);
+        setRejectReason("");
+        setRejectInputError("");
+        onQueueChanged?.();
+        await refreshQueue();
+      }
     },
   });
 
@@ -299,7 +320,7 @@ export function AdjustmentQueuePanel({
 
   return (
     <div className="stack">
-      {(approveSub.isLocked || approveSub.state.errorMessage) && (
+      {(approveSub.isLocked || approveSub.state.errorMessage || approveSub.refreshError) && (
         <RecoveryBanner
           state={approveSub.state}
           formError={approveErrorText}
@@ -317,7 +338,7 @@ export function AdjustmentQueuePanel({
         />
       )}
 
-      {!rejectTarget && (rejectSub.isLocked || rejectSub.state.errorMessage) && (
+      {!rejectTarget && (rejectSub.isLocked || rejectSub.state.errorMessage || rejectSub.refreshError) && (
         <RecoveryBanner
           state={rejectSub.state}
           formError={rejectErrorText}

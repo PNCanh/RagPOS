@@ -230,7 +230,7 @@ export function CountHistoryPanel({
     userId,
     operationType: "CANCEL_COUNT_SESSION",
     resourceScopeId: effectiveCancelId ? `cancel-${effectiveCancelId}` : null,
-    isAuthorized: true,
+    isAuthorized: canCount || isOwner,
     lookupFn: lookupInventoryOperation,
     onSuccess: async () => {
       setCancelTarget(null);
@@ -247,6 +247,20 @@ export function CountHistoryPanel({
       onHistoryChanged?.();
       await loadSessions();
     },
+    onRejected: async (err) => {
+      if (
+        err.code === "SESSION_EXPIRED" ||
+        err.code === "COUNT_SESSION_EXPIRED" ||
+        err.code === "SESSION_ALREADY_CLOSED" ||
+        err.code === "COUNT_SESSION_ALREADY_CLOSED"
+      ) {
+        setCancelTarget(null);
+        setCancelReason("");
+        setCancelInputError("");
+        onHistoryChanged?.();
+        await loadSessions();
+      }
+    },
   });
 
   const withdrawSub = useOperationSubmission<AdjustmentDecisionResult>({
@@ -254,7 +268,7 @@ export function CountHistoryPanel({
     userId,
     operationType: "WITHDRAW_ADJUSTMENT",
     resourceScopeId: effectiveWithdrawId ? `withdraw-${effectiveWithdrawId}` : null,
-    isAuthorized: true,
+    isAuthorized: canCount,
     lookupFn: lookupInventoryOperation,
     onSuccess: async () => {
       setWithdrawTarget(null);
@@ -270,6 +284,15 @@ export function CountHistoryPanel({
       onNotify("Lệnh rút yêu cầu trước đó đã hoàn tất trên máy chủ.");
       onHistoryChanged?.();
       await loadAdjustments();
+    },
+    onRejected: async (err) => {
+      if (err.code === "ALREADY_DECIDED" || err.code === "ADJUSTMENT_ALREADY_DECIDED") {
+        setWithdrawTarget(null);
+        setWithdrawReason("");
+        setWithdrawInputError("");
+        onHistoryChanged?.();
+        await loadAdjustments();
+      }
     },
   });
 
@@ -367,7 +390,7 @@ export function CountHistoryPanel({
         </Button>
       </div>
 
-      {!cancelTarget && (cancelSub.isLocked || cancelSub.state.errorMessage) && (
+      {!cancelTarget && (cancelSub.isLocked || cancelSub.state.errorMessage || cancelSub.refreshError) && (
         <RecoveryBanner
           state={cancelSub.state}
           formError={cancelErrorText}
@@ -385,7 +408,7 @@ export function CountHistoryPanel({
         />
       )}
 
-      {!withdrawTarget && (withdrawSub.isLocked || withdrawSub.state.errorMessage) && (
+      {!withdrawTarget && (withdrawSub.isLocked || withdrawSub.state.errorMessage || withdrawSub.refreshError) && (
         <RecoveryBanner
           state={withdrawSub.state}
           formError={withdrawErrorText}
@@ -430,7 +453,7 @@ export function CountHistoryPanel({
           ) : !sessionsData || sessionsData.items.length === 0 ? (
             <EmptyState text="Chưa có phiên kiểm kê nào phù hợp." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
@@ -657,7 +680,7 @@ export function CountHistoryPanel({
           ) : !adjustmentsData || adjustmentsData.items.length === 0 ? (
             <EmptyState text="Không có yêu cầu điều chỉnh nào phù hợp." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-scroll">
               <table>
                 <thead>
                   <tr>

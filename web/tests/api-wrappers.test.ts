@@ -561,5 +561,79 @@ describe("D6-05: runtime response schema validators across ALL Product & Invento
       withdrawnAt: null,
       replayed: false,
     });
+
+    // D11-04: extendCountSession enforces exact step & 35m max window
+    await expectInvalidSchema(() => extendCountSession("s-1", "extend-s-1-2", 2), {
+      sessionId: "s-1",
+      productId: "p-1",
+      status: "OPEN",
+      openedAt: "2026-12-15T10:00:00Z",
+      expiresAt: "2026-12-15T10:25:00Z",
+      extensionCount: 1,
+      maxExtensions: 2,
+      recountOfAdjustmentId: null,
+      recountOfCountId: null,
+      sourceIncidentId: null,
+      resumedExisting: false,
+    });
+    await expectInvalidSchema(() => extendCountSession("s-1", "extend-s-1-2", 2), {
+      sessionId: "s-1",
+      productId: "p-1",
+      status: "OPEN",
+      openedAt: "2026-12-15T10:00:00Z",
+      expiresAt: "2026-12-15T10:36:00Z",
+      extensionCount: 2,
+      maxExtensions: 2,
+      recountOfAdjustmentId: null,
+      recountOfCountId: null,
+      sourceIncidentId: null,
+      resumedExisting: false,
+    });
+
+    // D11-04: submitCountSession validates productId, actualQuantity, reasonCode, and allowed approvalBlockedReason
+    await expectInvalidSchema(
+      () => submitCountSession("s-1", { actualQuantity: 8, reasonCode: "DAMAGED" }, "k-sub", { expectedProductId: "p-1" }),
+      {
+        countId: "c-1",
+        sessionId: "s-1",
+        productId: "p-other",
+        sessionStatus: "COMPLETED",
+        systemQuantity: 10,
+        actualQuantity: 8,
+        deltaQuantity: -2,
+        reasonCode: "DAMAGED",
+        note: null,
+        adjustmentId: "a-1",
+        adjustmentStatus: "PENDING",
+        approvalBlockedReason: null,
+        recountOfCountId: null,
+        recountOfAdjustmentId: null,
+        sourceIncidentId: null,
+        countedAt: "2026-12-15T10:05:00Z",
+        newlySubmitted: true,
+      },
+    );
+    await expectInvalidSchema(
+      () => submitCountSession("s-1", { actualQuantity: 8, reasonCode: "DAMAGED" }, "k-sub-arb", { expectedProductId: "p-1" }),
+      {
+        countId: "c-1",
+        sessionId: "s-1",
+        productId: "p-1",
+        sessionStatus: "COMPLETED",
+        systemQuantity: 10,
+        actualQuantity: 8,
+        deltaQuantity: -2,
+        reasonCode: "DAMAGED",
+        note: null,
+        adjustmentId: null,
+        adjustmentStatus: null,
+        approvalBlockedReason: "arbitrary",
+        recountOfCountId: null,
+        recountOfAdjustmentId: null,
+        sourceIncidentId: null,
+        countedAt: "2026-12-15T10:05:00Z",
+        newlySubmitted: true,
+      },
+    );
   });
 });

@@ -30,7 +30,21 @@ public interface ProductCatalogClient {
 			int quantityScale,
 			BigDecimal sellingPrice,
 			String currency,
-			String status) {
+			String status,
+			Long version) {
+
+		public ProductSummary(
+				UUID productId,
+				String sku,
+				String barcode,
+				String productName,
+				String unitCode,
+				int quantityScale,
+				BigDecimal sellingPrice,
+				String currency,
+				String status) {
+			this(productId, sku, barcode, productName, unitCode, quantityScale, sellingPrice, currency, status, null);
+		}
 
 		public boolean isDiscontinued() {
 			return "DISCONTINUED".equalsIgnoreCase(status);
