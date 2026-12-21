@@ -127,4 +127,26 @@ class RemoteSessionVerifierTest {
         noSecret.setInternalSecret("");
         assertThatThrownBy(() -> new RemoteSessionVerifier(noSecret)).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void mustChangePasswordTrueIs403() throws IOException {
+        String url = startAuthStub(200, "{\"valid\":true,\"mustChangePassword\":true,\"mustSetupPin\":false}");
+
+        assertThatThrownBy(() -> new RemoteSessionVerifier(properties(url)).verify(token(UUID.randomUUID(), UUID.randomUUID(), null)))
+                .isInstanceOfSatisfying(DomainException.class, ex -> {
+                    assertThat(ex.getStatus().value()).isEqualTo(403);
+                    assertThat(ex.getErrorCode()).isEqualTo("PASSWORD_CHANGE_REQUIRED");
+                });
+    }
+
+    @Test
+    void mustSetupPinTrueIs403() throws IOException {
+        String url = startAuthStub(200, "{\"valid\":true,\"mustChangePassword\":false,\"mustSetupPin\":true}");
+
+        assertThatThrownBy(() -> new RemoteSessionVerifier(properties(url)).verify(token(UUID.randomUUID(), UUID.randomUUID(), null)))
+                .isInstanceOfSatisfying(DomainException.class, ex -> {
+                    assertThat(ex.getStatus().value()).isEqualTo(403);
+                    assertThat(ex.getErrorCode()).isEqualTo("PIN_SETUP_REQUIRED");
+                });
+    }
 }

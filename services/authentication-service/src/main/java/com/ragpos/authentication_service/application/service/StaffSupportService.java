@@ -185,7 +185,7 @@ public class StaffSupportService implements StaffSupportUseCase {
             String auditAction,
             Instant now
     ) {
-        ActiveSessionContext callerContext = sessionSupport.requireActiveSession(rawAccessToken, now);
+        ActiveSessionContext callerContext = sessionSupport.requireCompletedOnboardingSession(rawAccessToken, now);
         UserEntity caller = callerContext.user();
         if (callerContext.tenant() == null || caller.getTenantId() == null) {
             throw AuthException.forbidden(

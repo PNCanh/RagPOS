@@ -7,10 +7,10 @@ export async function fetchSessionProfile(): Promise<AuthProfile> {
   return apiFetch<AuthProfile>("/api/auth/me");
 }
 
-export async function loginWithPassword(loginIdentifier: string, password: string): Promise<void> {
+export async function loginWithPassword(identifier: string, password: string): Promise<void> {
   await apiFetch("/api/auth/login", {
     method: "POST",
-    body: { loginIdentifier, password },
+    body: { identifier, password },
     skipAuthRefresh: true,
   });
 }

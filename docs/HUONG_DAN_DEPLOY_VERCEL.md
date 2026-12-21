@@ -17,7 +17,7 @@ Chỉ deploy phần `web/` (Next.js). Backend Spring Boot không chạy trên Ve
 
 - Mỗi lần push lên `main` Vercel tự build lại production. Mỗi nhánh khác được một URL preview riêng (xem trong tab *Deployments*).
 - Đổi nhánh production: *Settings → Git → Production Branch*.
-- Khi có backend công khai, thêm vào *Settings → Environment Variables* các biến mà `web/proxy.ts` đọc: `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL` (cũng phục vụ `/api/returns`), `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` (URL gốc, không có `/api`), rồi *Redeploy*. `API_BASE_URL` không được proxy đọc; proxy không có route `/api/payments`. Cookie phiên HttpOnly cần cùng origin nên mọi gọi API đi qua `/api/*` của web.
+- Khi có backend công khai, thêm vào *Settings → Environment Variables* **1 biến duy nhất** `API_GATEWAY_URL` (URL gốc của `api-gateway`, không có `/api`), rồi *Redeploy*. Đồng thời **bắt buộc** thêm domain Vercel (ví dụ `https://ragpos-<tên>.vercel.app`) vào `CORS_ALLOWED_ORIGINS` của `api-gateway` để các request ghi có cookie vượt qua kiểm tra CORS/CSRF (`CsrfOriginGuardFilter`). Cookie phiên HttpOnly cần cùng origin nên mọi gọi API đi qua `/api/*` của web (không proxy `/api/payments`, trừ `POST /api/payments/:id/mock/confirm` khi `PAYMENT_MOCK_ENABLED=true`).
 - Node runtime: Vercel dùng Node 22 theo `package.json`/mặc định; `output: "standalone"` trong `next.config.ts` không ảnh hưởng Vercel.
 
 ## Kiểm tra sau deploy

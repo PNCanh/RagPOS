@@ -85,6 +85,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-service:8087
       PAYMENT_SERVICE_URL: http://payment-service:8088
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:${WEB_PORT:-3000},http://127.0.0.1:${WEB_PORT:-3000}}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
     healthcheck:
@@ -108,6 +109,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env.local-db}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local-db}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Lax}
     ports:
       - "127.0.0.1:${AUTH_PORT:-8081}:8081"
     depends_on:
@@ -238,6 +242,7 @@ services:
       ORDER_INVENTORY_CREDENTIAL: ${ORDER_INVENTORY_CREDENTIAL:-}
       PAYMENT_SERVICE_URL: http://payment-service:8088
       PAYMENT_INTERNAL_TOKEN: ${PAYMENT_INTERNAL_TOKEN:?Set PAYMENT_INTERNAL_TOKEN}
+      ORDER_INVENTORY_CLOSE_CREDENTIAL: ${ORDER_INVENTORY_CLOSE_CREDENTIAL:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
       SPRING_DATASOURCE_USERNAME: ragpos_sales_app
       SPRING_DATASOURCE_PASSWORD: ${SALES_DB_PASSWORD:?Set SALES_DB_PASSWORD in .env.local-db}
@@ -365,7 +370,6 @@ services:
       NODE_ENV: production
       APP_ENV: ${APP_ENV:-local}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
-      API_BASE_URL: http://api-gateway:8080
       API_GATEWAY_URL: http://api-gateway:8080
       AUTHENTICATION_SERVICE_URL: http://authentication-service:8081
       PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:8086}
@@ -374,7 +378,6 @@ services:
       RAG_SERVICE_URL: http://rag-service:8084
       REPORT_SERVICE_URL: http://report-service:8085
       CUSTOMER_SERVICE_URL: http://customer-service:8087
-      AUTH_SERVICE_URL: http://authentication-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8088
       PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
     ports:

@@ -75,7 +75,7 @@ File `.env.local-db` do script tạo ra chứa mật khẩu riêng của máy b�
 
 Local chỉ mở các cổng trên loopback. Đổi cổng host bằng `.env.local-db`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
 
-Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite từng nhóm đường dẫn (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) thẳng tới service tương ứng theo các biến `AUTH_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `INVENTORY_SERVICE_URL`, `ORDER_SERVICE_URL`, `RAG_SERVICE_URL`, `REPORT_SERVICE_URL`, `CUSTOMER_SERVICE_URL` (mặc định `http://127.0.0.1:<cổng>`), nên cookie phiên HttpOnly hoạt động mà không cần CORS. `/api/payments` chưa có trong proxy (web không gọi trực tiếp). API Gateway (`/api/<domain>/**`, `/api-docs/*`) dành cho client khác và Swagger; đường `/internal/**` giữa các service không đi qua Gateway.
+Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite toàn bộ các nhóm đường dẫn cho phép (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) — cùng `POST /api/payments/:id/mock/confirm` khi `PAYMENT_MOCK_ENABLED=true` — tập trung qua `API_GATEWAY_URL` (`http://api-gateway:8080` trong Compose, mặc định `http://127.0.0.1:8080` khi dev ngoài Docker), nên mọi traffic từ trình duyệt đều đi qua lớp bảo vệ biên của API Gateway trong khi cookie phiên HttpOnly vẫn hoạt động cùng origin. Đường `/internal/**` giữa các service không đi qua Gateway.
 
 ## Cấu trúc repository
 

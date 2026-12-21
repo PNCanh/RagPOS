@@ -83,12 +83,6 @@ spring.cloud.gateway.server.webmvc.routes:
           - Path=/api-docs/customer-service
       filters:
           - SetPath=/v3/api-docs
-    - id: product-service-api-docs
-      uri: ${PRODUCT_SERVICE_URL:http://localhost:8086}
-      predicates:
-          - Path=/api-docs/product-service
-      filters:
-          - SetPath=/v3/api-docs
     - id: payment-service-api-docs
       uri: ${PAYMENT_SERVICE_URL:http://localhost:8088}
       predicates:
@@ -120,3 +114,7 @@ springdoc:
               url: /api-docs/customer-service
             - name: Payment Service
               url: /api-docs/payment-service
+ragpos:
+    gateway:
+        cors:
+            allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}

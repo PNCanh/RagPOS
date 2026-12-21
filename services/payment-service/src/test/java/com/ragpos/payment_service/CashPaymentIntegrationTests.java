@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.ragpos.payment_service.application.command.CashPayment;
+import com.ragpos.payment_service.application.command.CashPayment.CloseOutcome;
 import com.ragpos.payment_service.application.command.CashPayment.Outcome;
 import com.ragpos.payment_service.application.command.CashPayment.Request;
 import org.junit.jupiter.api.AfterAll;
@@ -200,6 +201,8 @@ class CashPaymentIntegrationTests {
             try {
                 assertTrue(entered.await(10, TimeUnit.SECONDS));
                 assertFalse(payment.closeUnpaid(request.tenantId(), request.orderId(), request.actorId()));
+                assertEquals(CloseOutcome.UNKNOWN,
+                        payment.verifyAndCloseUnpaid(request.tenantId(), request.orderId()).outcome());
                 var second = new Request(request.tenantId(), request.actorId(), request.orderId(),
                         request.reservationId(), UUID.randomUUID(), request.amount(), "VND", request.cashReceived());
                 assertEquals(Outcome.PAYMENT_PENDING, payment.collect(second).outcome());
@@ -210,6 +213,24 @@ class CashPaymentIntegrationTests {
         }
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM payments WHERE tenant_id = ? AND order_id = ?",
                 Integer.class, request.tenantId(), request.orderId()));
+        var paid = payment.lookup(request.tenantId(), request.orderId(), request.operationId());
+        var verified = payment.verifyAndCloseUnpaid(request.tenantId(), request.orderId());
+        assertEquals(CloseOutcome.PAID, verified.outcome());
+        assertEquals(paid.paymentId(), verified.paymentId());
+        assertEquals(paid.paidAt(), verified.paidAt());
+    }
+
+    @Test
+    void verifiedCloseCanBeReplayedAndBlocksCashBeforeContactingInventory() {
+        Request request = request("45000", "50000");
+        var closed = payment.verifyAndCloseUnpaid(request.tenantId(), request.orderId());
+        assertEquals(CloseOutcome.CLOSED_UNPAID, closed.outcome());
+        assertEquals(closed, payment.verifyAndCloseUnpaid(request.tenantId(), request.orderId()));
+        assertEquals(Outcome.CASH_REFUSED, payment.collect(request).outcome());
+        verifyNoInteractions(inventory);
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM operation_requests WHERE tenant_id = ? AND operation_type = 'CLOSE_UNPAID'
+                """, Integer.class, request.tenantId()));
     }
 
     @Test

@@ -89,6 +89,17 @@ class InternalPaymentController {
         }
     }
 
+    @PostMapping("/verify-and-close-unpaid")
+    CashPayment.CloseResult verifyAndCloseUnpaid(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestBody VerifyClose body) {
+        requireService(auth);
+        if (body.tenantId() == null || body.orderId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment identifiers are required");
+        }
+        return payment.verifyAndCloseUnpaid(body.tenantId(), body.orderId());
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }
@@ -98,6 +109,9 @@ class InternalPaymentController {
     }
 
     record Close(UUID tenantId, UUID orderId, UUID actorId) {
+    }
+
+    record VerifyClose(UUID tenantId, UUID orderId) {
     }
 
     record Receipt(UUID paymentId, Instant paidAt) {

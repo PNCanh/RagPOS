@@ -20,6 +20,21 @@ try {
         Add-Content -Encoding ASCII $envFile "$key=$value"
     }
 } finally { $rng.Dispose() }
+# Add non-secret Auth/Gateway defaults missing from .env.local-db without overwriting existing values.
+$existingPort = (Get-Content $envFile | Where-Object { $_ -match '^WEB_PORT=' } | Select-Object -Last 1) -replace '^WEB_PORT=', ''
+$webPort = if ($existingPort) { $existingPort } else { '3000' }
+$defaults = [ordered]@{
+    'SPRING_PROFILES_ACTIVE' = 'local'
+    'AUTH_COOKIE_SECURE'     = 'false'
+    'AUTH_COOKIE_SAME_SITE'  = 'Lax'
+    'SWAGGER_ENABLED'        = 'true'
+    'CORS_ALLOWED_ORIGINS'   = "http://localhost:$webPort,http://127.0.0.1:$webPort"
+}
+$existing = Get-Content $envFile | ForEach-Object { ($_ -split '=', 2)[0] }
+foreach ($entry in $defaults.GetEnumerator()) {
+    if ($existing -contains $entry.Key) { continue }
+    Add-Content -Encoding ASCII $envFile "$($entry.Key)=$($entry.Value)"
+}
 docker compose --env-file $envFile -f compose.local.yaml up --build -d --wait --wait-timeout 600
 if ($LASTEXITCODE -ne 0) { throw 'Startup failed. Inspect docker compose --env-file .env.local-db -f compose.local.yaml logs --tail=100.' }
 & (Join-Path $PSScriptRoot 'check-database.ps1')
