@@ -7,7 +7,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   if (orderId !== undefined && (typeof orderId !== "string" || !/^[\da-f-]{36}$/i.test(orderId))) notFound();
   return (
     <Access permissions={["sales.order.create"]}>
-      <SalesScreen key={orderId} id={orderId} mockEnabled={process.env.PAYMENT_MOCK_ENABLED === "true"} />
+      <SalesScreen key={orderId} id={orderId} />
     </Access>
   );
 }

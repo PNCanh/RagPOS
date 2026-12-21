@@ -208,7 +208,6 @@ services:
       REPORT_EVENTS_URL: http://report-service:8085/internal/events
       RAGPOS_OUTBOX_ENABLED: "true"
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET}
-      PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
       PAYMENT_QR_EXPIRY_MINUTES: "10"
       SERVER_PORT: 8088
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
@@ -300,7 +299,6 @@ services:
       REPORT_SERVICE_URL: http://report-service:8085
       CUSTOMER_SERVICE_URL: http://customer-service:8087
       PAYMENT_SERVICE_URL: http://payment-service:8088
-      PAYMENT_MOCK_ENABLED: ${PAYMENT_MOCK_ENABLED:-false}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

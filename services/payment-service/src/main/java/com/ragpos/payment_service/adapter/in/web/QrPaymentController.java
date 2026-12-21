@@ -41,20 +41,6 @@ class QrPaymentController {
         return payments.byOrder(principal.requireTenantId(), orderId);
     }
 
-    /** Demo helper: the customer paid. 404 MOCK_DISABLED unless PAYMENT_MOCK_ENABLED=true. */
-    @PostMapping("/{paymentId}/mock/confirm")
-    @RequirePermission("sales.order.create")
-    PaymentView mockConfirm(AuthenticatedPrincipal principal, @PathVariable UUID paymentId) {
-        return payments.simulate(principal.requireTenantId(), paymentId, true);
-    }
-
-    /** Demo helper: the bank declined. 404 MOCK_DISABLED unless PAYMENT_MOCK_ENABLED=true. */
-    @PostMapping("/{paymentId}/mock/fail")
-    @RequirePermission("sales.order.create")
-    PaymentView mockFail(AuthenticatedPrincipal principal, @PathVariable UUID paymentId) {
-        return payments.simulate(principal.requireTenantId(), paymentId, false);
-    }
-
     /** Provider callback: public path, authenticated by the HMAC-SHA256 {@code X-Signature} of the raw body. */
     @PostMapping("/webhooks/{provider}")
     @SecurityRequirements

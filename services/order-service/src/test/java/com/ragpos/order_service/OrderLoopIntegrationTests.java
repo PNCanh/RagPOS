@@ -138,6 +138,7 @@ class OrderLoopIntegrationTests {
         sales.execute(java.nio.file.Files.readString(sql.resolve("common/operation_requests.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales.sql")));
+        sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_order_discount.sql")));
         registry.add("spring.datasource.url", () -> database(SCHEMA).getURL());
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());

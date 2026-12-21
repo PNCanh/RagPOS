@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -117,6 +118,47 @@ class AuthInternalSessionVerifyIntegrationTest {
                         .content("{"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_INTERNAL_SECRET"));
+    }
+
+    @Test
+    void hasOtherApproverCountsOnlyOtherActiveOwnersOfTheSameTenant() throws Exception {
+        TenantEntity tenantA = createActiveTenant("0318300001", "Cửa hàng A");
+        TenantEntity tenantB = createActiveTenant("0318300002", "Cửa hàng B");
+        UserEntity ownerA1 = createUser(tenantA.getTenantId(), RoleCode.OWNER, "owner-a1@ragpos.vn", "0904000001", "Owner@123");
+        UserEntity ownerA2 = createUser(tenantA.getTenantId(), RoleCode.OWNER, "owner-a2@ragpos.vn", "0904000002", "Owner@123");
+        createUser(tenantA.getTenantId(), RoleCode.MANAGER, "manager-a@ragpos.vn", "0904000003", "Staff@123");
+        UserEntity ownerB = createUser(tenantB.getTenantId(), RoleCode.OWNER, "owner-b@ragpos.vn", "0904000004", "Owner@123");
+        String path = "/internal/auth/tenants/{tenantId}/has-other-approver";
+
+        mockMvc.perform(get(path, tenantA.getTenantId())
+                        .param("permission", "inventory.adjust.approve")
+                        .param("excludeUserId", ownerA1.getUserId().toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_INTERNAL_SECRET"));
+
+        mockMvc.perform(get(path, tenantA.getTenantId())
+                        .header("X-Internal-Secret", INTERNAL_SECRET)
+                        .param("permission", "inventory.adjust.approve")
+                        .param("excludeUserId", ownerA1.getUserId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasOtherApprover").value(true));
+
+        ownerA2.setStatus(UserStatus.LOCKED);
+        userRepository.save(ownerA2);
+        // The manager does not count: only an OWNER may approve an adjustment.
+        mockMvc.perform(get(path, tenantA.getTenantId())
+                        .header("X-Internal-Secret", INTERNAL_SECRET)
+                        .param("permission", "inventory.adjust.approve")
+                        .param("excludeUserId", ownerA1.getUserId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasOtherApprover").value(false));
+
+        mockMvc.perform(get(path, tenantB.getTenantId())
+                        .header("X-Internal-Secret", INTERNAL_SECRET)
+                        .param("permission", "inventory.adjust.approve")
+                        .param("excludeUserId", ownerB.getUserId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasOtherApprover").value(false));
     }
 
     @Test

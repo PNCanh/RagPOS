@@ -11,6 +11,8 @@ import { errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { ORDER_STATUS_LABELS, type Order, type OrderPage, type OrderStatus } from "@/types/order";
 import { RETURN_STATUS_LABELS, REFUND_STATUS_LABELS, type ReturnRequest } from "@/types/return";
+import { invoiceApi, type InvoiceHeader } from "./api";
+import { PrintableInvoice, type PaperSize } from "./printable-invoice";
 
 function dateTime(value: string) {
   return new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -96,6 +98,8 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
   const [order, setOrder] = useState<Order>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [customer, setCustomer] = useState("");
+  const [header, setHeader] = useState<InvoiceHeader>();
+  const [paper, setPaper] = useState<PaperSize>("80mm");
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [returning, setReturning] = useState(false);
   const [error, setError] = useState("");
@@ -114,6 +118,7 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
           if (!stopped) setCustomer(name);
         }).catch(() => { if (!stopped) setCustomer("Không tải được khách hàng"); }),
         sold && pos.receipt(id).then(data => { if (!stopped) setReceipt(data); }),
+        sold && invoiceApi.header(data.createdBy).then(data => { if (!stopped) setHeader(data); }).catch(() => undefined),
         sold && canReadReturns && returnApi.list({ orderId: id, size: 100 }).then(data => {
           if (!stopped) setReturns(data.items);
         }),
@@ -123,7 +128,7 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
     return () => { stopped = true; };
   }, [id, reload, canReadReturns]);
 
-  return <div className="stack">
+  return <><div className="stack no-print">
     <div className="row between no-print">
       <Link className="text-link" href="/invoices">← Danh sách hóa đơn</Link>
       <Button variant="secondary" onClick={() => { setError(""); setReload(v => v + 1); }}>Làm mới</Button>
@@ -136,7 +141,11 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
           {["DRAFT", "AWAITING_PAYMENT", "PAID_PENDING_STOCK"].includes(order.status) &&
             user?.userId === order.createdBy && hasPermission("sales.order.create") &&
             <Link className="button button-primary" href={"/sales?orderId=" + id}>Tiếp tục đơn</Link>}
-          {receipt && <Button variant="secondary" onClick={() => window.print()}>In biên nhận</Button>}
+          {receipt && <select aria-label="Khổ giấy" value={paper} onChange={e => setPaper(e.target.value as PaperSize)}>
+            <option value="80mm">Khổ 80mm</option>
+            <option value="a4">Khổ A4</option>
+          </select>}
+          {receipt && <Button variant="secondary" onClick={() => window.print()}>In / Lưu PDF</Button>}
           {receipt && order.status !== "RETURNED" && hasPermission("sales.return.create") &&
             <Button onClick={() => setReturning(true)}>Trả hàng</Button>}
         </div>} />
@@ -148,11 +157,13 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
           <tbody>{order.items.map(item => <tr key={item.productId}>
             <td>{item.name}<p className="subtle">{item.sku}</p></td>
             <td>{item.quantity} {item.unit}</td><td>{formatMoney(item.unitPrice)}</td>
-            <td>{formatMoney(item.discountAmount)}</td><td>{formatMoney(item.totalAmount)}</td>
+            <td>{formatMoney(item.discountAmount)}</td><td>{formatMoney(item.grossAmount - item.discountAmount)}</td>
           </tr>)}</tbody>
         </table></div>
         <div className="row between">Tiền hàng <span>{formatMoney(order.grossAmount)}</span></div>
-        <div className="row between">Giảm giá <span>{formatMoney(order.discountAmount)}</span></div>
+        <div className="row between">Giảm theo dòng <span>{formatMoney(order.lineDiscountAmount)}</span></div>
+        <div className="row between">Giảm hóa đơn{order.orderDiscountType === "PERCENT" ? ` (${order.orderDiscountValue}%)` : ""}
+          <span>{formatMoney(order.orderDiscountAmount)}</span></div>
         <div className="row between total-line">Tổng đơn <strong>{formatMoney(order.totalAmount)}</strong></div>
         {receipt && <>
           <h2>Biên nhận · {dateTime(receipt.completedAt)}</h2>
@@ -177,5 +188,9 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
         setReload(v => v + 1);
       }} />}
     </>}
-  </div>;
+  </div>
+  {order && receipt && <div className="print-only">
+    <PrintableInvoice order={order} receipt={receipt} header={header} paper={paper} fallbackStoreName={user?.businessName} />
+  </div>}
+  </>;
 }

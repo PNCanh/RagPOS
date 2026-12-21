@@ -1,7 +1,6 @@
 package com.ragpos.payment_service.application.command;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,13 +9,14 @@ import com.ragpos.common.web.DomainException;
 import com.ragpos.payment_service.application.port.out.PaymentProviderPort;
 import com.ragpos.payment_service.application.query.PaymentView;
 import com.ragpos.payment_service.application.query.WebhookResult;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * QR collection: Sales opens a QR session, the provider settles it by a signed callback (or the demo mock),
+ * QR collection: Sales opens a QR session, the provider settles it by a signed callback,
  * and Sales is told about every final state after the payment row is committed.
+ * No provider is bundled: until one is configured, opening a QR answers 503 QR_INTEGRATION_UNAVAILABLE
+ * and every webhook answers 404 UNKNOWN_PROVIDER. The POS currently collects cash only.
  * Transactions live in the {@link Store}; this class only validates, verifies signatures and notifies.
  */
 @Service
@@ -25,18 +25,16 @@ public class QrPayments {
     private static final int EXPIRY_BATCH = 100;
 
     private final Store store;
-    private final PaymentProviderPort provider;
+    private final Optional<PaymentProviderPort> provider;
     private final OrderNotifier orderNotifier;
     private final ObjectMapper objectMapper;
-    private final boolean mockEnabled;
 
-    public QrPayments(Store store, PaymentProviderPort provider, OrderNotifier orderNotifier, ObjectMapper objectMapper,
-                      @Value("${ragpos.payment.mock-enabled:false}") boolean mockEnabled) {
+    public QrPayments(Store store, Optional<PaymentProviderPort> provider, OrderNotifier orderNotifier,
+                      ObjectMapper objectMapper) {
         this.store = store;
         this.provider = provider;
         this.orderNotifier = orderNotifier;
         this.objectMapper = objectMapper;
-        this.mockEnabled = mockEnabled;
     }
 
     public PaymentView create(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, BigDecimal amount,
@@ -54,6 +52,12 @@ public class QrPayments {
         String code = currency == null || currency.isBlank() ? "VND" : currency.trim().toUpperCase();
         if (!code.matches("[A-Z]{3}")) {
             throw DomainException.badRequest("INVALID_CURRENCY", "Mã tiền tệ phải gồm 3 chữ cái.");
+        }
+        if (provider.isEmpty()) {
+            // 409, not 503: order-service reads 5xx as "the QR may exist" and keeps the attempt open, which would
+            // block cash on the order. A 4xx makes it close the attempt as NOT_CREATED.
+            throw DomainException.conflict("QR_INTEGRATION_UNAVAILABLE",
+                    "Chưa cấu hình nhà cung cấp thanh toán QR.");
         }
         return store.create(new Create(tenantId, actorId, orderId, reservationId, amount.setScale(2), code,
                 idempotencyKey.trim(), sourceService));
@@ -86,10 +90,11 @@ public class QrPayments {
 
     /** Provider callback: signature first, nothing is stored for an unsigned or malformed body. */
     public WebhookResult handleWebhook(String providerName, String rawBody, String signature) {
-        if (!provider.name().equalsIgnoreCase(providerName)) {
+        PaymentProviderPort acquirer = provider.orElse(null);
+        if (acquirer == null || !acquirer.name().equalsIgnoreCase(providerName)) {
             return new WebhookResult(404, "UNKNOWN_PROVIDER", null, null);
         }
-        if (!provider.verifySignature(rawBody, signature)) {
+        if (!acquirer.verifySignature(rawBody, signature)) {
             return new WebhookResult(401, "INVALID_SIGNATURE", null, null);
         }
         ProviderEvent event;
@@ -101,30 +106,7 @@ public class QrPayments {
         if (event == null || blankOrLong(event.eventId()) || blankOrLong(event.transactionId())) {
             return new WebhookResult(400, "MALFORMED_PAYLOAD", null, null);
         }
-        return apply(event, rawBody);
-    }
-
-    /** Demo only (PAYMENT_MOCK_ENABLED=true): applies the result a real acquirer would send. */
-    public PaymentView simulate(UUID tenantId, UUID paymentId, boolean success) {
-        if (!mockEnabled) {
-            throw DomainException.notFound("MOCK_DISABLED", "Chế độ giả lập thanh toán đang tắt.");
-        }
-        PaymentView payment = store.find(tenantId, paymentId)
-                .orElseThrow(() -> DomainException.notFound("PAYMENT_NOT_FOUND", "Không tìm thấy giao dịch thanh toán."));
-        if (!"QR".equals(payment.method())) {
-            throw DomainException.badRequest("NOT_QR", "Chỉ giả lập được giao dịch QR.");
-        }
-        ProviderEvent event = new ProviderEvent("mock-" + UUID.randomUUID(), payment.providerTransactionId(),
-                success ? "SUCCEEDED" : "FAILED", payment.amount(), payment.currency(), Instant.now().toString());
-        WebhookResult result = apply(event, objectMapper.writeValueAsString(event));
-        if (!"APPLIED".equals(result.code())) {
-            throw DomainException.conflict(result.code(), "Không áp dụng được kết quả giả lập: " + result.code());
-        }
-        return get(tenantId, paymentId);
-    }
-
-    private WebhookResult apply(ProviderEvent event, String rawBody) {
-        Applied applied = store.applyProviderResult(provider.name(), event, rawBody);
+        Applied applied = store.applyProviderResult(acquirer.name(), event, rawBody);
         if (applied.changed() != null) {
             orderNotifier.paymentResult(applied.changed());
         }
@@ -145,7 +127,7 @@ public class QrPayments {
                          String currency, String idempotencyKey, String sourceService) {
     }
 
-    /** Body of a provider callback (also produced by the mock confirm/fail endpoints). */
+    /** Body of a provider callback. */
     public record ProviderEvent(String eventId, String transactionId, String status, BigDecimal amount,
                                 String currency, String paidAt) {
     }

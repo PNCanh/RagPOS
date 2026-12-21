@@ -5,9 +5,12 @@
 //   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Result: tenant "Tạp hóa Hoa Mai" (ACTIVE) with Chủ hộ, Quản lý, Thu ngân and Nhân viên kho (passwords below, PIN
-// for the three staff), 5 categories, 30 products with opening stock and low-stock thresholds, 4 customers.
+// for the three staff), 1 category, 10 products with opening stock and low-stock thresholds, 4 customers, and 15
+// completed cash orders sold by the cashier (some with line or invoice discounts set by the Owner). Orders are
+// completed at the time the seed runs, so they all land on that day in the reports. Sales take BK-009 and BK-010
+// under their thresholds so the dashboard shows stock alerts.
 // Not seeded: the discount policy (this backend has none; line discounts are set per order by the Owner).
-import { ApiError, Session, assert, ok, readOptions, rows, run, step, waitFor } from "./lib/ragpos-client.mjs";
+import { ApiError, Session, assert, ok, readOptions, rows, run, step, todayIn, waitFor } from "./lib/ragpos-client.mjs";
 
 export const DEMO = {
   tenant: {
@@ -22,7 +25,7 @@ export const DEMO = {
     { fullName: "Phạm Văn Tuấn", email: "warehouse.tuan@example.com", phone: "0901234570", role: "WAREHOUSE_STAFF", password: "Warehouse@12345", pin: "345678" },
   ],
   temporaryPassword: "Temp@12345",
-  categories: ["Đồ uống", "Bánh kẹo", "Gia vị", "Đồ gia dụng", "Vệ sinh cá nhân"],
+  categories: ["Bánh kẹo"],
   // Regular customers the cashier can attach at checkout (phone is the idempotency key, unique per tenant).
   customers: [
     { fullName: "Nguyễn Thị Bích", phone: "0912345001", email: "bich.nguyen@example.com", address: "25 Trần Hưng Đạo, Phường Cầu Ông Lãnh" },
@@ -36,36 +39,36 @@ export const DEMO = {
 // The unit is one of the 10 fixed product-service codes (cai, chai, lon, hop, goi, tui, thung, bo, kg, lit); kg is the
 // only one here that allows decimals (scale 3). The pack is part of the name, e.g. "lốc 10" is unit bo.
 const PRODUCTS = [
-  ["DU-001", "8934588012345", "Nước suối Lavie 500ml", "Đồ uống", "chai", 6000, 120, 24],
-  ["DU-002", "8934588023456", "Coca-Cola lon 330ml", "Đồ uống", "lon", 10000, 96, 24],
-  ["DU-003", "8934588034567", "Trà xanh Không Độ 455ml", "Đồ uống", "chai", 10000, 48, 12],
-  ["DU-004", "8934588045678", "Sữa tươi Vinamilk 1L", "Đồ uống", "hop", 32000, 30, 10],
-  ["DU-005", "8934588056789", "Cà phê sữa Highlands lon", "Đồ uống", "lon", 15000, 40, 12],
-  ["DU-006", "8934588067890", "Bia Saigon lon 330ml", "Đồ uống", "lon", 14000, 72, 24],
-  ["BK-001", "8934588112345", "Bánh Oreo 133g", "Bánh kẹo", "goi", 15000, 40, 10],
-  ["BK-002", "8934588123456", "Bánh gạo One One 150g", "Bánh kẹo", "goi", 18000, 36, 10],
-  ["BK-003", "8934588134567", "Kẹo Alpenliebe gói 115g", "Bánh kẹo", "goi", 12000, 50, 10],
-  ["BK-004", "8934588145678", "Snack Oishi 42g", "Bánh kẹo", "goi", 7000, 80, 20],
-  ["BK-005", "8934588156789", "Chocopie hộp 12 cái", "Bánh kẹo", "hop", 45000, 20, 6],
-  ["BK-006", "8934588167890", "Bánh mì sandwich Kinh Đô", "Bánh kẹo", "goi", 20000, 15, 5],
-  ["GV-001", "8934588212345", "Nước mắm Nam Ngư 900ml", "Gia vị", "chai", 42000, 24, 6],
-  ["GV-002", "8934588223456", "Dầu ăn Tường An 1L", "Gia vị", "chai", 52000, 24, 6],
-  ["GV-003", "8934588234567", "Hạt nêm Knorr 400g", "Gia vị", "goi", 28000, 30, 8],
-  ["GV-004", "8934588245678", "Đường Biên Hòa 1kg", "Gia vị", "kg", 24000, 50, 10],
-  ["GV-005", "8934588256789", "Gạo ST25 (cân)", "Gia vị", "kg", 32000, 150, 30],
-  ["GV-006", "8934588267890", "Muối i-ốt 500g", "Gia vị", "goi", 6000, 40, 10],
-  ["GD-001", "8934588312345", "Nước rửa chén Sunlight 750g", "Đồ gia dụng", "chai", 35000, 30, 8],
-  ["GD-002", "8934588323456", "Bột giặt OMO 3kg", "Đồ gia dụng", "tui", 145000, 12, 4],
-  ["GD-003", "8934588334567", "Túi rác cuộn 3 cuộn", "Đồ gia dụng", "bo", 25000, 30, 8],
-  ["GD-004", "8934588345678", "Pin Panasonic AA vỉ 4", "Đồ gia dụng", "bo", 28000, 25, 6],
-  ["GD-005", "8934588356789", "Bóng đèn LED 9W", "Đồ gia dụng", "cai", 45000, 18, 5],
-  ["GD-006", "8934588367890", "Giấy vệ sinh Pulppy lốc 10", "Đồ gia dụng", "bo", 55000, 20, 6],
-  ["VS-001", "8934588412345", "Dầu gội Clear 650g", "Vệ sinh cá nhân", "chai", 125000, 15, 4],
-  ["VS-002", "8934588423456", "Sữa tắm Lifebuoy 850g", "Vệ sinh cá nhân", "chai", 110000, 15, 4],
-  ["VS-003", "8934588434567", "Kem đánh răng P/S 180g", "Vệ sinh cá nhân", "cai", 32000, 30, 8],
-  ["VS-004", "8934588445678", "Bàn chải Colgate", "Vệ sinh cá nhân", "cai", 15000, 40, 10],
-  ["VS-005", "8934588456789", "Xà bông Lifebuoy 90g", "Vệ sinh cá nhân", "cai", 9000, 60, 12],
-  ["VS-006", "8934588467890", "Khăn giấy Tempo gói 10", "Vệ sinh cá nhân", "goi", 12000, 50, 10],
+  ["BK-001", "8934588110016", "Bánh quy Oreo kem vani 133g", "Bánh kẹo", "goi", 18000, 48, 12],
+  ["BK-002", "8934588110023", "Bánh ChocoPie Orion hộp 12 cái", "Bánh kẹo", "hop", 59000, 24, 6],
+  ["BK-003", "8934588110030", "Bánh quy bơ sữa Cosy 132g", "Bánh kẹo", "goi", 19000, 36, 8],
+  ["BK-004", "8934588110047", "Bánh quy AFC vị rau 200g", "Bánh kẹo", "hop", 32000, 24, 6],
+  ["BK-005", "8934588110054", "Bánh xốp KitKat 4 thanh 35g", "Bánh kẹo", "goi", 23000, 48, 12],
+  ["BK-006", "8934588110061", "Kẹo sữa Alpenliebe caramel 120g", "Bánh kẹo", "tui", 18000, 40, 10],
+  ["BK-007", "8934588110078", "Kẹo nhai Mentos bạc hà thỏi 37g", "Bánh kẹo", "goi", 10000, 60, 15],
+  ["BK-008", "8934588110085", "Kẹo ngậm Halls bạc hà thỏi 34g", "Bánh kẹo", "goi", 12000, 48, 12],
+  ["BK-009", "8934588110092", "Bánh quy bơ Danisa hộp thiếc 454g", "Bánh kẹo", "hop", 145000, 12, 3],
+  ["BK-010", "8934588110108", "Kẹo dừa Bến Tre vị sầu riêng 250g", "Bánh kẹo", "goi", 35000, 20, 5],
+];
+
+// Orders sold by the cashier: customer (index in DEMO.customers or null), lines [sku, quantity, line discount],
+// invoice discount set by the Owner. Each order has its own Idempotency-Key, so a rerun resumes or skips it.
+const ORDERS = [
+  { customer: null, lines: [["BK-001", 2], ["BK-007", 3]] },
+  { customer: 0, lines: [["BK-002", 1], ["BK-009", 2]], discount: { type: "PERCENT", value: 5 } },
+  { customer: null, lines: [["BK-005", 4]] },
+  { customer: 1, lines: [["BK-003", 2], ["BK-006", 1], ["BK-008", 2]] },
+  { customer: null, lines: [["BK-010", 6, 10000]] },
+  { customer: 2, lines: [["BK-009", 3]], discount: { type: "AMOUNT", value: 20000 } },
+  { customer: null, lines: [["BK-001", 1], ["BK-005", 2], ["BK-007", 2]] },
+  { customer: 3, lines: [["BK-004", 2], ["BK-010", 5]] },
+  { customer: null, lines: [["BK-008", 3]] },
+  { customer: 0, lines: [["BK-009", 3], ["BK-002", 1, 4000]], discount: { type: "PERCENT", value: 10 } },
+  { customer: null, lines: [["BK-006", 2], ["BK-007", 4]] },
+  { customer: 1, lines: [["BK-003", 3], ["BK-004", 1]] },
+  { customer: null, lines: [["BK-010", 5], ["BK-001", 2]] },
+  { customer: 2, lines: [["BK-009", 2, 15000], ["BK-005", 2]] },
+  { customer: null, lines: [["BK-002", 2], ["BK-008", 1]] },
 ];
 
 async function login(session, identifier, password) {
@@ -146,11 +149,11 @@ async function ensureCatalog(owner) {
   for (const name of DEMO.categories) {
     if (categories.has(name)) continue;
     const created = await owner.post("/api/categories", { categoryName: name },
-      { headers: { "Idempotency-Key": `seed-demo:category:${DEMO.categories.indexOf(name)}` }, expect: [200, 201] });
+      { headers: { "Idempotency-Key": `seed-demo:category:${encodeURIComponent(name)}` }, expect: [200, 201] });
     categories.set(name, created);
     ok(`Danh mục ${name}`);
   }
-  const page = await owner.get("/api/products?size=100"); // 100 is the page-size cap; the demo set is 30 rows
+  const page = await owner.get("/api/products?size=100"); // 100 is the page-size cap
   const products = new Map(rows(page).map((p) => [p.sku, p]));
   const fresh = new Set();
   for (const [sku, barcode, productName, category, unitCode, sellingPrice, opening] of PRODUCTS) {
@@ -200,6 +203,67 @@ async function ensureCustomers(owner) {
   ok(`${created} khách hàng mới, ${DEMO.customers.length} khách hàng demo`);
 }
 
+/** Cash received: the total rounded up to the next 10.000đ, so most receipts show change. */
+const cashFor = (total) => Math.ceil((total + 1) / 10000) * 10000;
+
+async function ensureOrders(baseUrl, owner, { products }) {
+  const cashierInfo = DEMO.staff.find((person) => person.role === "SALES_STAFF");
+  const cashier = new Session(baseUrl, "cashier");
+  await login(cashier, cashierInfo.email, cashierInfo.password);
+  const customerIds = [];
+  for (const person of DEMO.customers) {
+    customerIds.push(rows(await owner.get(`/api/customers?phone=${person.phone}`))[0]?.customerId ?? null);
+  }
+  const today = todayIn();
+  let created = 0;
+  let todaySales = 0;
+  for (const [index, spec] of ORDERS.entries()) {
+    const no = String(index + 1).padStart(2, "0");
+    const { orderId } = await cashier.post("/api/orders", undefined,
+      { headers: { "Idempotency-Key": `seed-demo:order:${no}` }, expect: [200, 201] });
+    const path = `/api/orders/${orderId}`;
+    let order = await cashier.get(path);
+    if (order.status === "DRAFT") {
+      const current = new Map(order.items.map((item) => [item.productId, Number(item.quantity)]));
+      for (const [sku, quantity] of spec.lines) {
+        const { productId } = products.get(sku);
+        if (!current.has(productId)) await cashier.post(`${path}/items`, { productId, quantity });
+        else if (current.get(productId) !== quantity) await cashier.patch(`${path}/items/${productId}`, { quantity });
+      }
+      for (const [sku, , amount] of spec.lines) {
+        if (amount) await owner.put(`${path}/items/${products.get(sku).productId}/discount`, { amount });
+      }
+      if (spec.discount) await owner.put(`${path}/discount`, spec.discount, { expect: 204 });
+      const customerId = spec.customer === null ? null : customerIds[spec.customer];
+      if (customerId) await cashier.put(`${path}/customer`, { customerId });
+      await cashier.post(`${path}/confirm`, undefined, { expect: 204 });
+      order = await cashier.get(path);
+    }
+    if (order.status === "AWAITING_PAYMENT") {
+      await cashier.post(`${path}/payments/cash`, { cashReceived: cashFor(Number(order.totalAmount)) },
+        { headers: { "Idempotency-Key": `seed-demo:cash:${no}` }, expect: 204 });
+      created += 1;
+    }
+    order = await waitFor(`đơn ${order.orderNumber} hoàn tất`, async () => {
+      const view = await cashier.get(path);
+      return ["DRAFT", "AWAITING_PAYMENT", "PAID_PENDING_STOCK"].includes(view.status) ? null : view;
+    }, { timeoutMs: 60_000, intervalMs: 1_000 });
+    assert(order.status === "COMPLETED", `đơn ${order.orderNumber} ở trạng thái ${order.status}`);
+    const receipt = await cashier.get(`${path}/receipt`);
+    const completedOn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(receipt.completedAt));
+    if (completedOn === today) todaySales += Number(order.totalAmount);
+  }
+  ok(`${created} đơn tiền mặt mới, ${ORDERS.length} đơn demo đã hoàn tất`);
+  if (todaySales > 0) {
+    // Report pulls OrderCompleted from order-service on a schedule; wait until today's figure includes the seed.
+    const report = await waitFor("báo cáo doanh thu nhận các đơn demo", async () => {
+      const view = await owner.get(`/api/reports/revenue?from=${today}&to=${today}&groupBy=day`);
+      return Number(view.totals.salesAmount) >= todaySales ? view : null;
+    }, { timeoutMs: 120_000, intervalMs: 3_000 });
+    ok(`Báo cáo hôm nay: ${report.totals.completedOrderCount} đơn, doanh thu bán ${report.totals.salesAmount}đ`);
+  }
+}
+
 run(async () => {
   const { baseUrl, adminPassword, adminEmail } = readOptions();
   console.log(`Seed demo RagPOS qua ${baseUrl}`);
@@ -223,6 +287,9 @@ run(async () => {
 
   step("Khách hàng thân thiết");
   await ensureCustomers(owner);
+
+  step("Đơn bán tiền mặt (Thu ngân), có giảm giá dòng và giảm hóa đơn");
+  await ensureOrders(baseUrl, owner, catalog);
 
   console.log("\nTài khoản demo:");
   console.log(`  Chủ hộ         ${DEMO.owner.email} / ${DEMO.owner.password}`);

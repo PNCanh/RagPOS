@@ -99,7 +99,8 @@ public class AuthCatalogSeeder implements ApplicationRunner {
                     "law.access"
             ),
             RoleCode.SALES_STAFF, List.of(
-                    "sales.order.create", "sales.order.read.own", "sales.return.create", "law.access"
+                    "sales.order.create", "sales.order.read.own", "sales.return.create", "sales.discount.manage",
+                    "law.access"
             ),
             RoleCode.WAREHOUSE_STAFF, List.of(
                     "inventory.read", "inventory.stock_in", "inventory.stock_out",

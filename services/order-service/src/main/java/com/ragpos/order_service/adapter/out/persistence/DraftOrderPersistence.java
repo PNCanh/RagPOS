@@ -29,8 +29,11 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
     public Optional<FindOrder.Result> find(UUID tenantId, UUID actorUserId, boolean canReadAll, UUID orderId) {
         return jdbc.sql("""
                 SELECT order_id, order_number, created_by, created_at, status, gross_amount, discount_amount,
-                       total_amount, currency, updated_at, cancelled_at, cancellation_reason
-                FROM orders
+                       total_amount, currency, updated_at, cancelled_at, cancellation_reason,
+                       order_discount_type, order_discount_value,
+                       (SELECT COALESCE(SUM(i.order_discount_share), 0) FROM order_items i
+                        WHERE i.tenant_id = o.tenant_id AND i.order_id = o.order_id) AS order_discount_amount
+                FROM orders o
                 WHERE tenant_id = :tenantId AND order_id = :orderId
                   AND (:canReadAll OR created_by = :actorUserId)
                 """)
@@ -46,7 +49,10 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
                         findItems(tenantId, orderId), row.getObject("updated_at", OffsetDateTime.class).toInstant(),
                         Optional.ofNullable(row.getObject("cancelled_at", OffsetDateTime.class))
                                 .map(OffsetDateTime::toInstant).orElse(null),
-                        row.getString("cancellation_reason")))
+                        row.getString("cancellation_reason"),
+                        row.getBigDecimal("discount_amount").subtract(row.getBigDecimal("order_discount_amount")),
+                        row.getString("order_discount_type"), row.getBigDecimal("order_discount_value"),
+                        row.getBigDecimal("order_discount_amount")))
                 .optional();
     }
 
@@ -86,7 +92,7 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
     private List<FindOrder.Item> findItems(UUID tenantId, UUID orderId) {
         return jdbc.sql("""
                 SELECT order_item_id, product_id, sku_snapshot, product_name_snapshot, unit_snapshot, quantity, unit_price,
-                       gross_line_amount, line_discount_amount, line_total_amount FROM order_items
+                       gross_line_amount, line_discount_amount, line_total_amount, order_discount_share FROM order_items
                 WHERE tenant_id = :tenantId AND order_id = :orderId
                 ORDER BY created_at, order_item_id
                 """)
@@ -97,7 +103,8 @@ class DraftOrderPersistence implements Store, FindOrder.Store {
                         row.getString("sku_snapshot"), row.getString("product_name_snapshot"),
                         row.getString("unit_snapshot"), row.getBigDecimal("quantity"),
                         row.getBigDecimal("unit_price"), row.getBigDecimal("gross_line_amount"),
-                        row.getBigDecimal("line_discount_amount"), row.getBigDecimal("line_total_amount")))
+                        row.getBigDecimal("line_discount_amount"), row.getBigDecimal("line_total_amount"),
+                        row.getBigDecimal("order_discount_share")))
                 .list();
     }
 

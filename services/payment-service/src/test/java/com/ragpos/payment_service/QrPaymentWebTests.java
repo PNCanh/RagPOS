@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-/** HTTP-level checks of the new QR paths without a database: filter scope, webhook signature, mock switch. */
+/** HTTP-level checks of the QR paths without a database or QR provider: filter scope, QR unavailable, no mock. */
 @SpringBootTest(properties = {
         "PAYMENT_INTERNAL_TOKEN=test-only-payment-internal-token-123456",
         "ragpos.payment.webhook-secret=web-test-webhook-secret",
@@ -53,12 +53,12 @@ class QrPaymentWebTests {
     }
 
     @Test
-    void webhookIsPublicButRejectsBadSignatureWithoutStateChange() throws Exception {
+    void webhookIsPublicButNoProviderIsConfigured() throws Exception {
         mvc.perform(post("/api/payments/webhooks/MOCK_VIETQR").contentType(MediaType.APPLICATION_JSON)
                         .header("X-Signature", "00ff")
                         .content("{\"eventId\":\"e\",\"transactionId\":\"MQR-x\",\"status\":\"SUCCEEDED\",\"amount\":1}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_PROVIDER"));
         verifyNoInteractions(store, notifier, jdbcClient);
     }
 
@@ -89,11 +89,23 @@ class QrPaymentWebTests {
     }
 
     @Test
-    void mockConfirmIsNotFoundWhenDisabled() throws Exception {
+    void mockConfirmEndpointIsGone() throws Exception {
         mvc.perform(post("/api/payments/" + UUID.randomUUID() + "/mock/confirm")
                         .header("Authorization", "Bearer " + token(List.of("sales.order.create"))))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.errorCode").value("MOCK_DISABLED"));
+                .andExpect(status().isNotFound());
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void createQrIsUnavailableWithoutAProvider() throws Exception {
+        mvc.perform(post("/internal/qr-payments").header("X-Internal-Token", "payment-test-internal-secret")
+                        .header("X-Tenant-Id", UUID.randomUUID().toString())
+                        .header("Idempotency-Key", "k1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"%s\",\"reservationId\":\"%s\",\"amount\":1,\"currency\":\"VND\",\"actorId\":\"%s\"}"
+                                .formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("QR_INTEGRATION_UNAVAILABLE"));
         verifyNoInteractions(store);
     }
 

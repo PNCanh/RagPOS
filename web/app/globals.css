@@ -996,11 +996,6 @@ tfoot {
   stroke: var(--color-border);
   stroke-dasharray: 4 4;
 }
-.chart-line {
-  fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 2.5;
-}
 .chart-point {
   fill: var(--color-card);
   stroke: var(--color-primary);
@@ -1370,30 +1365,6 @@ tfoot {
   pointer-events: auto;
   font-size: var(--text-2xl);
 }
-.demo-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-.demo-grid button {
-  min-height: 90px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  text-align: left;
-  transition:
-    border-color var(--motion-fast),
-    background var(--motion-fast);
-}
-.demo-grid button:hover {
-  border-color: var(--color-primary);
-  background: var(--color-info-bg);
-}
-.demo-grid small {
-  display: block;
-  color: var(--color-muted-foreground);
-  margin-top: 5px;
-}
 .skip-link {
   position: fixed;
   left: 12px;
@@ -1589,10 +1560,7 @@ tfoot {
     flex-direction: column;
     padding: 14px var(--space-md);
   }
-  .demo-grid {
-    grid-template-columns: 1fr;
-  }
-  .tabs {
+    .tabs {
     gap: var(--space-md);
     font-size: var(--text-md);
     overflow: auto;
@@ -1682,17 +1650,6 @@ tfoot {
   text-align: left;
   background: var(--surface-muted, #f8fafc);
   border-radius: 8px;
-}
-.mock-box {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-muted, #f8fafc);
-  font-size: 13px;
 }
 .receipt {
   width: 100%;
@@ -1784,6 +1741,91 @@ tfoot {
     max-width: 80mm;
     border: none;
   }
+}
+/* Printed invoice: store, issuer, lines, totals. Paper is picked by class; @page size is set by the component. */
+.invoice-print {
+  margin: 0 auto;
+  color: #000;
+  background: #fff;
+  font-family: var(--font-body, sans-serif);
+  line-height: 1.35;
+}
+.invoice-print.paper-a4 {
+  width: 100%;
+  font-size: 12px;
+}
+.invoice-print.paper-80mm {
+  width: 72mm;
+  font-size: 10px;
+}
+.invoice-print section {
+  padding: 6px 0;
+  border-bottom: 1px dashed #777;
+}
+.invoice-print section:last-child {
+  border-bottom: none;
+}
+.invoice-print h2 {
+  font-size: 1.5em;
+  text-align: center;
+}
+.invoice-print h3 {
+  margin-top: 6px;
+  font-size: 1.2em;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+.invoice-store p {
+  text-align: center;
+}
+.invoice-print p {
+  margin: 1px 0;
+}
+.invoice-print table {
+  font-size: inherit;
+}
+.invoice-print th,
+.invoice-print td {
+  padding: 3px 0 3px 6px;
+  background: none;
+  color: #000;
+  font-size: inherit;
+  border-top: none;
+  border-bottom: 1px solid #ccc;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.invoice-print th:nth-child(2),
+.invoice-print td:nth-child(2) {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.invoice-print th:first-child,
+.invoice-print td:first-child {
+  text-align: center;
+  padding-left: 0;
+}
+.invoice-totals div {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0;
+}
+.invoice-totals .invoice-note {
+  display: block;
+  color: #444;
+  font-size: 0.9em;
+}
+.invoice-totals .invoice-grand {
+  padding-top: 4px;
+  border-top: 1px solid #000;
+  font-size: 1.25em;
+}
+.invoice-print .invoice-foot {
+  margin-top: 8px;
+  text-align: center;
+  font-style: italic;
 }
 /* Report chart (dataviz): thin columns, 4px rounded data end, hairline grid, per-mark tooltip. */
 .revenue-chart .chart-grid {

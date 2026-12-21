@@ -2,17 +2,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
 import { Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
 import { customerApi } from "@/features/customers/api";
 import { useSession } from "@/features/session/provider";
 import { ApiRequestError, errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { Customer } from "@/types/customer";
-import { ORDER_STATUS_LABELS, type Order, type OrderItem } from "@/types/order";
+import { ORDER_STATUS_LABELS, type DiscountType, type Order, type OrderItem } from "@/types/order";
 import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
 
-export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnabled?: boolean }) {
+export function SalesScreen({ id }: { id?: string }) {
   const router = useRouter();
   const { user, hasPermission } = useSession();
   const [order, setOrder] = useState<Order>();
@@ -26,7 +25,6 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
   const lock = useRef(false);
   const generation = useRef(0);
   const createKey = useRef("");
-  const qrKey = useRef("");
   const refresh = () => setRevision(v => v + 1);
 
   useEffect(() => {
@@ -139,18 +137,20 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
           {draft && editable && <Button disabled={busy} onClick={() => setPicker("product")}>Thêm sản phẩm</Button>}
         </div>
         {!order.items.length && <EmptyState text="Chưa có sản phẩm trong đơn." />}
-        {order.items.map(line => <div className="order-item" key={line.productId}>
-          <div className="item-description">
-            <strong>{line.name}</strong>
-            <p className="subtle">{line.sku} · {line.quantity} {line.unit} × {formatMoney(line.unitPrice)}</p>
-            {line.discountAmount > 0 && <p>Giảm {formatMoney(line.discountAmount)}</p>}
-          </div>
-          <strong>{formatMoney(line.totalAmount)}</strong>
-          {draft && editable && <>
-            <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
-          </>}
-        </div>)}
+        {order.items.length > 0 && <div className="table-scroll"><table>
+          <thead><tr><th>Tên sản phẩm</th><th>Đơn giá</th><th>SL</th><th>Giảm</th><th>Thành tiền</th>{draft && editable && <th />}</tr></thead>
+          <tbody>{order.items.map(line => <tr key={line.productId}>
+            <td><strong>{line.name}</strong><p className="subtle">{line.sku}</p></td>
+            <td>{formatMoney(line.unitPrice)}</td>
+            <td>{line.quantity} {line.unit}</td>
+            <td>{line.discountAmount > 0 ? formatMoney(line.discountAmount) : "—"}</td>
+            <td><strong>{formatMoney(line.grossAmount - line.discountAmount)}</strong></td>
+            {draft && editable && <td><div className="row">
+              <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
+            </div></td>}
+          </tr>)}</tbody>
+        </table></div>}
       </section>
       <section className="panel summary-panel">
         <h2>Tóm tắt hóa đơn</h2>
@@ -158,29 +158,17 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
           {draft && editable && <Button variant="ghost" disabled={busy} onClick={() => setPicker("customer")}>Chọn khách</Button>}
         </div>
         <div className="row between">Tiền hàng <strong>{formatMoney(order.grossAmount)}</strong></div>
-        <div className="row between">Giảm giá <strong>{formatMoney(order.discountAmount)}</strong></div>
-        <div className="row between total-line">Tổng <strong>{formatMoney(order.totalAmount)}</strong></div>
+        <div className="row between">Giảm theo dòng <strong>{formatMoney(order.lineDiscountAmount)}</strong></div>
+        <div className="row between">Giảm hóa đơn{order.orderDiscountType === "PERCENT" ? ` (${order.orderDiscountValue}%)` : ""}
+          <strong>{formatMoney(order.orderDiscountAmount)}</strong></div>
+        {draft && editable && hasPermission("sales.discount.manage") && order.items.length > 0 &&
+          <OrderDiscountForm order={order} busy={busy} run={run} />}
+        <div className="row between total-line">Khách phải trả <strong>{formatMoney(order.totalAmount)}</strong></div>
         {draft && editable && <Button disabled={busy || !order.items.length} onClick={() => run(() => pos.confirm(id))}>Xác nhận và giữ hàng</Button>}
         {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
         {editable && payment && (awaiting || stock) && <>
-          {pending && <div className="stack">
-            <strong>QR mô phỏng · Không chuyển tiền thật</strong>
-            {payment.qrPayload && <QRCodeSVG value={payment.qrPayload} size={208} marginSize={4} />}
-            <p>Chờ xác nhận từ Payment {payment.expiresAt && "đến " + new Date(payment.expiresAt).toLocaleTimeString("vi-VN")}</p>
-            {mockEnabled && awaiting && payment.paymentId && <Button disabled={busy}
-              onClick={() => run(() => pos.simulate(payment.paymentId!))}>Mô phỏng ngân hàng xác nhận</Button>}
-            {awaiting && <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await pos.cancelQr(id); qrKey.current = ""; })}>Hủy QR</Button>}
-          </div>}
-          {awaiting && !pending && payment.status !== "SUCCEEDED" && <>
-            {["EXPIRED","FAILED"].includes(payment.status) && <p>QR trước đã hết hạn hoặc không thành công.</p>}
-            <CashForm order={order} busy={busy} run={run} />
-            {!sessionStorage.getItem("cash:" + order.createdBy + ":" + id) &&
-            <Button variant="secondary" disabled={busy || order.totalAmount <= 0} onClick={() => run(async () => {
-              qrKey.current ||= newIdempotencyKey();
-              await pos.qr(id, qrKey.current);
-              qrKey.current = "";
-            })}>Tạo mã QR mô phỏng</Button>}
-          </>}
+          {pending && <p role="status">Đang có giao dịch thanh toán trước chờ xử lý. Đơn sẽ tự cập nhật khi giao dịch đó kết thúc.</p>}
+          {awaiting && !pending && payment.status !== "SUCCEEDED" && <CashForm order={order} busy={busy} run={run} />}
           {!pending && payment.status !== "SUCCEEDED" && <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.recover(id))}>Kiểm tra và hoàn tất đơn tiền mặt</Button>}
         </>}
         {editable && (draft || awaiting) && !pending && hasPermission("sales.order.cancel") &&
@@ -216,6 +204,29 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
       </Modal>}
     </div>}
   </>;
+}
+
+function OrderDiscountForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {
+  const [type, setType] = useState<DiscountType>(order.orderDiscountType ?? "AMOUNT");
+  const [value, setValue] = useState(String(order.orderDiscountValue ?? ""));
+  return <form className="stack" aria-label="Giảm giá hóa đơn" onSubmit={event => {
+    event.preventDefault();
+    void run(() => pos.orderDiscount(order.orderId, type, Number(value)));
+  }}>
+    <div className="row">
+      <Field label="Mức giảm hóa đơn" type="number" min="0" max={type === "PERCENT" ? 100 : undefined} step="any"
+        required value={value} onChange={event => setValue(event.target.value)} />
+      <select aria-label="Kiểu giảm giá" value={type} onChange={event => setType(event.target.value as DiscountType)}>
+        <option value="AMOUNT">đ</option>
+        <option value="PERCENT">%</option>
+      </select>
+    </div>
+    <div className="row">
+      <Button variant="secondary" disabled={busy}>Áp dụng</Button>
+      {order.orderDiscountType && <Button type="button" variant="ghost" disabled={busy}
+        onClick={() => run(() => pos.clearOrderDiscount(order.orderId))}>Bỏ giảm hóa đơn</Button>}
+    </div>
+  </form>;
 }
 
 function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {

@@ -79,6 +79,7 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | `POST` | `/api/auth/logout` | Authenticated | `200` | Thu hồi phiên hiện tại, xóa cookie → `MessageResponse` |
 | `GET` | `/api/auth/me` | Authenticated | `200` | `UserProfileResponse` (kèm `permissions`, `mustChangePassword`, `mustSetupPin`) |
 | `GET` | `/api/auth/pos/staff` | Authenticated (đã qua onboarding) | `200` | `List<PosStaffResponse>` nhân sự POS trong tenant |
+| `GET` | `/api/auth/invoice-header` | Authenticated, thuộc tenant (`InvoiceHeaderController`) | `200` | Query `issuedBy?` (userId người lập đơn) → `{businessName, taxCode, address, issuedByName}` của tenant người gọi; `issuedByName = null` nếu `issuedBy` không thuộc tenant. System Admin → `403 TENANT_CONTEXT_REQUIRED` |
 | `POST` | `/api/auth/pin/setup` | Authenticated (không bị chặn bởi `mustSetupPin`) | `200` | `{pin, confirmPin}` → `PinSetupResponse` |
 | `POST` | `/api/auth/login/pin` | Device session (tenant context) | `200` | `{tenantId, userId, pin}` → set cookies + `AuthSessionResponse` |
 | `POST` | `/api/auth/password/change` | Authenticated (không bị chặn bởi `mustChangePassword`) | `200` | `{currentPassword, newPassword, confirmNewPassword}` → thu hồi toàn bộ phiên cũ, xóa cookie → `MessageResponse` |
@@ -116,10 +117,11 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | `PUT` | `/api/auth/admin/security-policies` | `policy.manage` (`SYSTEM_ADMIN`) | `200` | `{policies: {key: value}}` → cập nhật cấu hình → `SecurityPoliciesResponse` |
 | `GET` | `/api/auth/admin/audit-logs` | `audit.view.system` (`SYSTEM_ADMIN`) | `200` | Query `tenantId?`, `actorUserId?`, `action?`, `result?`, `from?`, `to?`, `page=0`, `size=20` → `AuditLogPageResponse` |
 
-### 4.5. Endpoint nội bộ (`InternalAuthController` — 1 endpoint, KHÔNG đi qua Gateway)
+### 4.5. Endpoint nội bộ (`InternalAuthController` — 2 endpoint, KHÔNG đi qua Gateway)
 | Method | Path | Xác thực | HTTP | Request / Response chính |
 |---|---|---|---|---|
 | `POST` | `/internal/auth/verify-session` | Header `X-Internal-Secret` | `200` | `{sessionId, userId, tenantId?, userAuthVersion, tenantAuthVersion?}` → `{valid, reason?, roleCode?, permissions[], mustChangePassword, mustSetupPin}` |
+| `GET` | `/internal/auth/tenants/{tenantId}/has-other-approver` | Header `X-Internal-Secret` | `200` | Query `permission`, `excludeUserId` → `{hasOtherApprover}`: còn **OWNER** ACTIVE khác (≠ `excludeUserId`) có `permission` sau override. Inventory gọi khi Chủ hộ kiểm kê lệch (XN-AUTH-05) |
 
 ---
 
@@ -143,7 +145,7 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | Bán hàng | `sales.order.cancel` | | ✓ | | | |
 | Bán hàng | `sales.return.create` | | ✓ | ✓ | ✓ | |
 | Bán hàng | `sales.return.approve` | | ✓ | | | |
-| Bán hàng | `sales.discount.manage` | | ✓ | | | |
+| Bán hàng | `sales.discount.manage` | | ✓ | | ✓ | |
 | Sản phẩm | `product.read` | | ✓ | ✓ | | |
 | Sản phẩm | `product.manage` | | ✓ | ✓ | | |
 | Sản phẩm | `product.export` | | ✓ | ✓ | | |

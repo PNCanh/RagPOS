@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SalesScreen } from "@/features/sales/screen";
 import { ReturnsScreen } from "@/features/returns/screen";
@@ -19,7 +19,9 @@ afterEach(() => {
 const order = {
   orderId: "o", orderNumber: "DH001", createdBy: "u", createdAt: "2026-12-18T05:00:00Z",
   grossAmount: 25000, totalAmount: 25000, discountAmount: 0,
-  items: [{ productId: "p", orderItemId: "line", name: "Trà", quantity: 1, unitPrice: 25000, totalAmount: 25000 }],
+  lineDiscountAmount: 0, orderDiscountType: null, orderDiscountValue: null, orderDiscountAmount: 0,
+  items: [{ productId: "p", orderItemId: "line", name: "Trà", quantity: 1, unitPrice: 25000, grossAmount: 25000,
+    discountAmount: 0, orderDiscountShare: 0, totalAmount: 25000 }],
 };
 const root = "/api/orders/o";
 function mockServer(status: string, qr = "NONE") {
@@ -30,18 +32,17 @@ function mockServer(status: string, qr = "NONE") {
     if (url === root) return Response.json({ ...order, status });
     if (url === root + "/customer") return Response.json({ customerId: null });
     if (url === root + "/confirm") status = "AWAITING_PAYMENT";
-    else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: "MOCK", paymentId: "pay" });
-    else if (url === "/api/payments/pay/mock/confirm") status = "COMPLETED";
+    else if (url === root + "/payment-status") return Response.json({ orderStatus: status, status: qr, qrPayload: null, paymentId: "pay" });
     else if (url.startsWith("/api/orders/products?")) return Response.json([{ productId: "p", productName: "Trà xanh", sellingPrice: 25000 }]);
     else if (url === root + "/items/p") return new Response(null, { status: 204 });
-    else if (url === root + "/payments/qr") qr = "PENDING";
-    else if (url === root + "/payments/qr/cancel") qr = "EXPIRED";
+    else if (url === root + "/discount") return new Response(null, { status: 204 });
     else if (url === root + "/payments/cash") {
       calls.push(init);
       if (calls.length === 1) throw new TypeError("offline");
       status = "COMPLETED";
     } else if (url === root + "/receipt") return Response.json({ cashReceived: 30000, cashChange: 5000, paymentId: "pay", completedAt: order.createdAt });
     else if (url.startsWith("/api/returns?")) return Response.json({ items: [] });
+    else if (url === "/api/auth/invoice-header?issuedBy=u") return Response.json({ businessName: "Tạp hóa Minh Anh", taxCode: "0318200001", address: "12 Lê Lợi, Q.1", issuedByName: "An Thu Ngân" });
     else throw new Error(url);
     return new Response(null, { status: 204 });
   });
@@ -67,7 +68,7 @@ it("confirms stock, retries cash with the same amount and key after reload, then
   fireEvent.change(await screen.findByLabelText("Tiền khách đưa (đ)"), { target: { value: "30000" } });
   fireEvent.click(screen.getByText("Thu tiền mặt"));
   await screen.findByText("Thử lại cùng giao dịch");
-  expect(screen.queryByText("Tạo mã QR mô phỏng")).toBeNull();
+  expect(screen.queryByText(/QR/)).toBeNull();
   first.unmount();
   render(<SalesScreen id="o" />);
   fireEvent.click(await screen.findByText("Thử lại cùng giao dịch"));
@@ -78,15 +79,33 @@ it("confirms stock, retries cash with the same amount and key after reload, then
   expect(calls[1]).toEqual(calls[0]);
 });
 
-it("blocks cash until a pending QR is cancelled", async () => {
+it("offers cash only, with no QR payment option", async () => {
   mockServer("AWAITING_PAYMENT");
   render(<SalesScreen id="o" />);
-  fireEvent.click(await screen.findByText("Tạo mã QR mô phỏng"));
-  const cancel = await screen.findByText("Hủy QR");
-  expect(screen.queryByText("Mô phỏng ngân hàng xác nhận")).toBeNull();
-  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
-  fireEvent.click(cancel);
   await screen.findByText("Thu tiền mặt");
+  expect(screen.queryByText(/QR/)).toBeNull();
+});
+
+it("blocks cash while an earlier payment is still pending", async () => {
+  mockServer("AWAITING_PAYMENT", "PENDING");
+  render(<SalesScreen id="o" />);
+  await screen.findByText(/giao dịch thanh toán trước chờ xử lý/);
+  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
+});
+
+it("shows unit price and line total, and applies a discount on the whole invoice", async () => {
+  const { fetch } = mockServer("DRAFT");
+  render(<SalesScreen id="o" />);
+  expect(await screen.findByText("Tên sản phẩm")).toBeTruthy();
+  expect(screen.getByText("Đơn giá")).toBeTruthy();
+  expect(screen.getByText("Thành tiền")).toBeTruthy();
+  expect(screen.getByText("Khách phải trả")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mức giảm hóa đơn"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Kiểu giảm giá"), { target: { value: "PERCENT" } });
+  fireEvent.click(screen.getByText("Áp dụng"));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(root + "/discount", expect.objectContaining({
+    method: "PUT", body: '{"type":"PERCENT","value":10}',
+  })));
 });
 
 it("uses the server catalog and updates the existing line instead of creating a duplicate", async () => {
@@ -97,13 +116,6 @@ it("uses the server catalog and updates the existing line instead of creating a 
   expect(fetch).toHaveBeenCalledWith(root + "/items/p", expect.objectContaining({
     method: "PATCH", body: '{"quantity":2}',
   }));
-});
-
-it("only shows success after the simulated payment completes the order", async () => {
-  mockServer("AWAITING_PAYMENT", "PENDING");
-  render(<SalesScreen id="o" mockEnabled />);
-  fireEvent.click(await screen.findByText("Mô phỏng ngân hàng xác nhận"));
-  await screen.findByText("Thanh toán thành công");
 });
 
 it("retries a failed refund on the same return and hides retry after settlement", async () => {
@@ -130,8 +142,34 @@ it("loads the invoice list, saved lines, receipt and return action", async () =>
   expect((await screen.findByText("DH001")).getAttribute("href")).toBe("/invoices/o");
   list.unmount();
   render(<InvoiceDetailScreen id="o" />);
-  await screen.findByText("Trà");
-  await screen.findByText("5.000đ");
+  await screen.findAllByText("Trà");
+  await screen.findAllByText("5.000đ");
   fireEvent.click(screen.getByText("Trả hàng"));
   await screen.findByRole("dialog");
+});
+
+it("prints the invoice in four sections, on A4 or 80mm paper", async () => {
+  mockServer("COMPLETED");
+  render(<InvoiceDetailScreen id="o" />);
+  const invoice = await screen.findByRole("article", { name: "Hóa đơn in" });
+  const section = (name: string) => within(invoice).getByRole("region", { name });
+  await within(invoice).findByText("Nhân viên: An Thu Ngân");
+  expect(section("Thông tin cửa hàng").textContent).toContain("Tạp hóa Minh Anh");
+  expect(section("Thông tin cửa hàng").textContent).toContain("12 Lê Lợi, Q.1");
+  expect(section("Thông tin cửa hàng").textContent).toContain("MST: 0318200001");
+  expect(section("Nhân viên xuất hóa đơn").textContent).toContain("DH001");
+  const rows = within(section("Danh sách hàng")).getAllByRole("row").map(row => row.textContent);
+  expect(rows).toEqual(["STTTên sản phẩmSLĐơn giáGiảmThành tiền", "1Trà1 25.000đ—25.000đ"]);
+  const totals = section("Tổng").textContent;
+  for (const text of ["Tiền hàng 25.000đ", "Tổng giảm giá 0đ", "Thành tiền 25.000đ", "Tiền khách đưa 30.000đ", "Tiền thừa 5.000đ"]) {
+    expect(totals).toContain(text);
+  }
+  expect(invoice.className).toContain("paper-80mm");
+  fireEvent.change(screen.getByLabelText("Khổ giấy"), { target: { value: "a4" } });
+  expect(invoice.className).toContain("paper-a4");
+  expect(invoice.querySelector("style")?.textContent).toContain("size: A4");
+  const print = vi.fn();
+  vi.stubGlobal("print", print);
+  fireEvent.click(screen.getByText("In / Lưu PDF"));
+  expect(print).toHaveBeenCalled();
 });

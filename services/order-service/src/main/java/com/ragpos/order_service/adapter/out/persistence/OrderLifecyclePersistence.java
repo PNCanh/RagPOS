@@ -121,7 +121,7 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
         }
         boolean totalsMatch = orderSql("""
                 SELECT COALESCE(SUM(i.gross_line_amount), 0) = o.gross_amount
-                   AND COALESCE(SUM(i.line_discount_amount), 0) = o.discount_amount
+                   AND COALESCE(SUM(i.line_discount_amount + i.order_discount_share), 0) = o.discount_amount
                 FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.order_id
                 WHERE o.tenant_id = :tenant AND o.order_id = :order
                 GROUP BY o.gross_amount, o.discount_amount

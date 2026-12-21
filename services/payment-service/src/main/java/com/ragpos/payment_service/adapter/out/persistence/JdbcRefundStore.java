@@ -107,7 +107,8 @@ class JdbcRefundStore implements Refunds.Store {
         UUID refundId = UUID.randomUUID();
         Instant refundedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         String providerName = payment.providerName() == null ? "CASH" : payment.providerName();
-        // Cash and the mock VietQR provider refund synchronously; a real provider would answer PENDING here.
+        // Refunds settle synchronously: no QR provider is wired since the mock was removed; a real one would
+        // answer PENDING here.
         String providerRefundId = payment.providerName() == null ? null : "MRF-" + refundId;
         jdbc.sql("""
                 INSERT INTO refunds (refund_id, tenant_id, payment_id, order_id, return_id, status, amount, currency,

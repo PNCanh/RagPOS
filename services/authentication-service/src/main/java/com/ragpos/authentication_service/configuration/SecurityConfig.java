@@ -33,7 +33,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/actuator/health/**", "/actuator/info").permitAll();
                     auth.requestMatchers("/api/auth/**").permitAll();
-                    auth.requestMatchers("/internal/auth/verify-session").permitAll();
+                    // InternalSecretInterceptor checks X-Internal-Secret on every /internal/** call.
+                    auth.requestMatchers("/internal/auth/verify-session", "/internal/auth/tenants/*/has-other-approver").permitAll();
                     if (openApiEnabled) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }

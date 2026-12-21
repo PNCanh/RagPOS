@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import type { Order, OrderPage, OrderSearchParams } from "@/types/order";
+import type { DiscountType, Order, OrderPage, OrderSearchParams } from "@/types/order";
 
 export const orderApi = {
   /** `GET /api/orders`: summaries without lines. */
@@ -50,6 +50,9 @@ export const pos = {
     api.delete<void>(`/api/orders/${id}/items/${productId}`),
   discount: (id: string, productId: string, amount: number) =>
     api.put<void>(`/api/orders/${id}/items/${productId}/discount`, { amount }),
+  orderDiscount: (id: string, type: DiscountType, value: number) =>
+    api.put<void>(`/api/orders/${id}/discount`, { type, value }),
+  clearOrderDiscount: (id: string) => api.delete<void>(`/api/orders/${id}/discount`),
   customer: (id: string) => api.get<{ customerId: string | null }>(`/api/orders/${id}/customer`),
   link: (id: string, customerId: string | null) =>
     api.put(`/api/orders/${id}/customer`, { customerId }),
@@ -58,10 +61,6 @@ export const pos = {
   cash: (id: string, cashReceived: number, idempotencyKey: string) =>
     api.post<void>(`/api/orders/${id}/payments/cash`, { cashReceived }, { idempotencyKey }),
   recover: (id: string) => api.post<void>(`/api/orders/${id}/payments/cash/recover`),
-  qr: (id: string, idempotencyKey: string) =>
-    api.post(`/api/orders/${id}/payments/qr`, undefined, { idempotencyKey }),
-  cancelQr: (id: string) => api.post(`/api/orders/${id}/payments/qr/cancel`),
-  simulate: (paymentId: string) => api.post(`/api/payments/${paymentId}/mock/confirm`),
   status: (id: string) => api.get<PaymentStatus>(`/api/orders/${id}/payment-status`),
   receipt: (id: string) => api.get<Receipt>(`/api/orders/${id}/receipt`),
 };

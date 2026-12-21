@@ -30,7 +30,11 @@ export type OrderItem = {
   quantity: number;
   unitPrice: number;
   grossAmount: number;
+  /** Line discount only. */
   discountAmount: number;
+  /** Part of the order discount carried by this line (already deducted from `totalAmount`). */
+  orderDiscountShare: number;
+  /** What the customer pays for the line: gross − line discount − order discount share. */
   totalAmount: number;
 };
 
@@ -65,6 +69,11 @@ export type Order = {
   updatedAt: string;
   cancelledAt: string | null;
   cancellationReason: string | null;
+  /** `discountAmount` = `lineDiscountAmount` + `orderDiscountAmount`. */
+  lineDiscountAmount: number;
+  orderDiscountType: DiscountType | null;
+  orderDiscountValue: number | null;
+  orderDiscountAmount: number;
 };
 
 export type DiscountType = "PERCENT" | "AMOUNT";

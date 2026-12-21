@@ -13,8 +13,8 @@ import com.ragpos.payment_service.application.query.RefundView;
 import org.springframework.stereotype.Service;
 
 /**
- * Money side of a return: one refund per approved return, never above what was collected. Cash and the mock
- * provider refund synchronously, so the refund is SUCCEEDED when the call returns and Sales needs no callback.
+ * Money side of a return: one refund per approved return, never above what was collected. Refunds settle
+ * synchronously (no QR provider is wired), so the refund is SUCCEEDED when the call returns and Sales needs no callback.
  * Transactions (payment row lock, idempotency, outbox) live in the {@link Store}.
  */
 @Service

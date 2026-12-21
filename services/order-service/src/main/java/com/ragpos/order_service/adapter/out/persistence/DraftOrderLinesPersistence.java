@@ -1,6 +1,7 @@
 package com.ragpos.order_service.adapter.out.persistence;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 import com.ragpos.order_service.application.command.EditDraftOrder;
@@ -64,7 +65,8 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
             return;
         }
         itemSql("""
-                UPDATE order_items SET quantity = :quantity, gross_line_amount = :gross, updated_at = CURRENT_TIMESTAMP
+                UPDATE order_items SET quantity = :quantity, gross_line_amount = :gross, order_discount_share = 0,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
                 """, tenantId, orderId, productId).param("quantity", quantity).param("gross", gross).update();
         saveChange(tenantId, actorId, orderId, productId, "CHANGE_ITEM_QUANTITY");
@@ -101,10 +103,69 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
             return;
         }
         itemSql("""
-                UPDATE order_items SET line_discount_amount = :discount, updated_at = CURRENT_TIMESTAMP
+                UPDATE order_items SET line_discount_amount = :discount, order_discount_share = 0,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant AND order_id = :order AND product_id = :product
                 """, tenantId, orderId, productId).param("discount", amount).update();
         saveChange(tenantId, actorId, orderId, productId, "SET_ITEM_DISCOUNT", line.discount(), amount);
+    }
+
+    @Override
+    @Transactional
+    public void setOrderDiscount(UUID tenantId, UUID actorId, UUID orderId, String type, BigDecimal value) {
+        lockDraft(tenantId, actorId, orderId, true);
+        BigDecimal previous = orderDiscountTotal(tenantId, orderId);
+        jdbc.sql("""
+                UPDATE orders SET order_discount_type = :type, order_discount_value = :value, updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = :tenant AND order_id = :order
+                """).param("type", type).param("value", value).param("tenant", tenantId).param("order", orderId)
+                .update();
+        // Shares are rebuilt from zero so that no intermediate row breaks line discount + share <= gross.
+        jdbc.sql("""
+                UPDATE order_items SET order_discount_share = 0 WHERE tenant_id = :tenant AND order_id = :order
+                """).param("tenant", tenantId).param("order", orderId).update();
+        saveChange(tenantId, actorId, orderId, null, type == null ? "CLEAR_ORDER_DISCOUNT" : "SET_ORDER_DISCOUNT",
+                previous, null);
+    }
+
+    /** Spreads the order discount over the lines again; every draft change ends here before the totals. */
+    private BigDecimal reallocateOrderDiscount(UUID tenantId, UUID orderId) {
+        OrderDiscount discount = jdbc.sql("""
+                SELECT order_discount_type, order_discount_value, currency FROM orders
+                WHERE tenant_id = :tenant AND order_id = :order
+                """).param("tenant", tenantId).param("order", orderId)
+                .query((row, index) -> new OrderDiscount(row.getString("order_discount_type"),
+                        row.getBigDecimal("order_discount_value"), row.getString("currency").trim()))
+                .single();
+        List<Line> lines = jdbc.sql("""
+                SELECT order_item_id, gross_line_amount - line_discount_amount AS net, order_discount_share
+                FROM order_items WHERE tenant_id = :tenant AND order_id = :order ORDER BY order_item_id
+                """).param("tenant", tenantId).param("order", orderId)
+                .query((row, index) -> new Line(row.getObject("order_item_id", UUID.class), row.getBigDecimal("net"),
+                        row.getBigDecimal("order_discount_share")))
+                .list();
+        List<BigDecimal> nets = lines.stream().map(Line::net).toList();
+        BigDecimal net = nets.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal amount = EditDraftOrder.orderDiscountAmount(discount.type(), discount.value(), net,
+                discount.currency());
+        List<BigDecimal> shares = EditDraftOrder.allocate(amount, nets, discount.currency());
+        for (int i = 0; i < lines.size(); i++) {
+            if (shares.get(i).compareTo(lines.get(i).share()) != 0) {
+                jdbc.sql("""
+                        UPDATE order_items SET order_discount_share = :share
+                        WHERE tenant_id = :tenant AND order_id = :order AND order_item_id = :item
+                        """).param("share", shares.get(i)).param("tenant", tenantId).param("order", orderId)
+                        .param("item", lines.get(i).itemId()).update();
+            }
+        }
+        return amount;
+    }
+
+    private BigDecimal orderDiscountTotal(UUID tenantId, UUID orderId) {
+        return jdbc.sql("""
+                SELECT COALESCE(SUM(order_discount_share), 0) FROM order_items
+                WHERE tenant_id = :tenant AND order_id = :order
+                """).param("tenant", tenantId).param("order", orderId).query(BigDecimal.class).single();
     }
 
     private String lockDraft(UUID tenantId, UUID actorId, UUID orderId, boolean canManageDiscount) {
@@ -146,9 +207,13 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
         if (updatedGross.precision() > 18) {
             throw new EditDraftOrder.InvalidItem("Order amount exceeds the supported range");
         }
+        BigDecimal orderDiscount = reallocateOrderDiscount(tenantId, orderId);
+        if ("SET_ORDER_DISCOUNT".equals(action) || "CLEAR_ORDER_DISCOUNT".equals(action)) {
+            discount = orderDiscount;
+        }
         jdbc.sql("""
                 UPDATE orders SET gross_amount = :gross, discount_amount = (
-                    SELECT COALESCE(SUM(line_discount_amount), 0) FROM order_items
+                    SELECT COALESCE(SUM(line_discount_amount + order_discount_share), 0) FROM order_items
                     WHERE tenant_id = :tenant AND order_id = :order
                 ), updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant AND order_id = :order
@@ -173,5 +238,11 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
     }
 
     private record LineAmounts(BigDecimal gross, BigDecimal discount) {
+    }
+
+    private record OrderDiscount(String type, BigDecimal value, String currency) {
+    }
+
+    private record Line(UUID itemId, BigDecimal net, BigDecimal share) {
     }
 }

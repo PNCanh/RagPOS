@@ -13,25 +13,21 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 import com.ragpos.payment_service.application.port.out.PaymentProviderPort;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 /**
- * In-process stand-in for a VietQR acquirer (ported from af5194d): builds an EMVCo-style payload
- * (NAPAS 247 layout) and verifies webhooks signed with HMAC-SHA256 over the raw body.
+ * Test-only VietQR acquirer: builds an EMVCo-style payload (NAPAS 247 layout) and verifies webhooks signed with
+ * HMAC-SHA256 over the raw body. Production bundles no provider; tests register this one to drive the QR flow.
  */
-@Component
-public class MockVietQrProvider implements PaymentProviderPort {
+public class TestVietQrProvider implements PaymentProviderPort {
 
-    public static final String NAME = "MOCK_VIETQR";
+    public static final String NAME = "TEST_VIETQR";
     private static final String DEMO_BANK_BIN = "970422";
     private static final String DEMO_ACCOUNT = "RAGPOSDEMO";
 
     private final byte[] webhookSecret;
     private final Duration qrLifetime;
 
-    public MockVietQrProvider(@Value("${ragpos.payment.webhook-secret:}") String webhookSecret,
-                              @Value("${ragpos.payment.qr-expiry-minutes:10}") long qrExpiryMinutes) {
+    public TestVietQrProvider(String webhookSecret, long qrExpiryMinutes) {
         this.webhookSecret = webhookSecret == null ? new byte[0] : webhookSecret.getBytes(StandardCharsets.UTF_8);
         this.qrLifetime = Duration.ofMinutes(qrExpiryMinutes);
     }

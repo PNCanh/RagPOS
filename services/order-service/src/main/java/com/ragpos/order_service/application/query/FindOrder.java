@@ -46,7 +46,8 @@ public class FindOrder {
     public record Result(UUID orderId, String orderNumber, UUID createdBy, Instant createdAt,
                          String status, BigDecimal grossAmount, BigDecimal discountAmount, BigDecimal totalAmount,
                          String currency, List<Item> items, Instant updatedAt, Instant cancelledAt,
-                         String cancellationReason) {
+                         String cancellationReason, BigDecimal lineDiscountAmount, String orderDiscountType,
+                         BigDecimal orderDiscountValue, BigDecimal orderDiscountAmount) {
     }
 
     public record Filters(String orderNumber, OrderStatus status, Instant createdFrom, Instant createdTo,
@@ -80,7 +81,7 @@ public class FindOrder {
 
     public record Item(UUID orderItemId, UUID productId, String sku, String name, String unit, BigDecimal quantity,
                        BigDecimal unitPrice, BigDecimal grossAmount, BigDecimal discountAmount,
-                       BigDecimal totalAmount) {
+                       BigDecimal totalAmount, BigDecimal orderDiscountShare) {
     }
 
     public record Receipt(UUID orderId, String orderNumber, Instant completedAt, UUID paymentId,

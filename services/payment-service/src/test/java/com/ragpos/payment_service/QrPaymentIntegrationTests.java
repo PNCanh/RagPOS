@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.ragpos.common.web.DomainException;
-import com.ragpos.payment_service.adapter.out.provider.MockVietQrProvider;
+import com.ragpos.payment_service.adapter.out.provider.TestVietQrProvider;
 import com.ragpos.payment_service.application.command.CashPayment;
 import com.ragpos.payment_service.application.command.CashPayment.Outcome;
 import com.ragpos.payment_service.application.command.QrPayments;
@@ -25,6 +25,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -38,7 +40,16 @@ class QrPaymentIntegrationTests {
 
     @Autowired QrPayments qr;
     @Autowired CashPayment cash;
-    @Autowired MockVietQrProvider provider;
+    @Autowired TestVietQrProvider provider;
+
+    /** Production bundles no QR provider; the QR flow is exercised through the test acquirer. */
+    @TestConfiguration
+    static class QrProvider {
+        @Bean
+        TestVietQrProvider testVietQrProvider() {
+            return new TestVietQrProvider("qr-integration-webhook-secret", 10);
+        }
+    }
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CashPayment.Inventory inventory;
     @MockitoBean QrPayments.OrderNotifier notifier;
@@ -60,7 +71,6 @@ class QrPaymentIntegrationTests {
         registry.add("spring.datasource.password", ds::getPassword);
         registry.add("PAYMENT_INTERNAL_TOKEN", () -> UUID.randomUUID().toString().replace("-", ""));
         registry.add("ragpos.payment.webhook-secret", () -> "qr-integration-webhook-secret");
-        registry.add("ragpos.payment.mock-enabled", () -> "true");
     }
 
     @AfterAll
@@ -82,7 +92,7 @@ class QrPaymentIntegrationTests {
         PaymentView created = order.qr("k1", "45000");
         assertEquals("QR", created.method());
         assertEquals("PENDING", created.status());
-        assertEquals("MOCK_VIETQR", created.providerName());
+        assertEquals("TEST_VIETQR", created.providerName());
         assertEquals("MQR-" + created.paymentId(), created.providerTransactionId());
         assertTrue(created.qrPayload().startsWith("000201"));
         assertNotNull(created.expiresAt());
@@ -145,13 +155,13 @@ class QrPaymentIntegrationTests {
         Order order = new Order();
         PaymentView created = order.qr("k1", "45000");
         String body = event("evt-" + UUID.randomUUID(), created.providerTransactionId(), "SUCCEEDED", "45000");
-        WebhookResult applied = qr.handleWebhook("MOCK_VIETQR", body, provider.sign(body));
+        WebhookResult applied = qr.handleWebhook("TEST_VIETQR", body, provider.sign(body));
         assertEquals(200, applied.httpStatus());
         assertEquals("APPLIED", applied.code());
         PaymentView paid = qr.get(order.tenant, created.paymentId());
         assertEquals("SUCCEEDED", paid.status());
         assertNotNull(paid.paidAt());
-        assertEquals("DUPLICATE_IGNORED", qr.handleWebhook("MOCK_VIETQR", body, provider.sign(body)).code());
+        assertEquals("DUPLICATE_IGNORED", qr.handleWebhook("TEST_VIETQR", body, provider.sign(body)).code());
         verify(notifier, times(1)).paymentResult(any());
         assertEquals(1, count("SELECT count(*) FROM payment_notifications WHERE payment_id = ? AND processing_status = 'APPLIED'",
                 created.paymentId()));
@@ -163,10 +173,10 @@ class QrPaymentIntegrationTests {
         Order order = new Order();
         PaymentView created = order.qr("k1", "45000");
         String body = event("evt-" + UUID.randomUUID(), created.providerTransactionId(), "SUCCEEDED", "45000");
-        assertEquals(401, qr.handleWebhook("MOCK_VIETQR", body, "00").httpStatus());
+        assertEquals(401, qr.handleWebhook("TEST_VIETQR", body, "00").httpStatus());
         assertEquals(0, count("SELECT count(*) FROM payment_notifications WHERE payment_id = ?", created.paymentId()));
         String wrongAmount = event("evt-" + UUID.randomUUID(), created.providerTransactionId(), "SUCCEEDED", "1");
-        assertEquals(409, qr.handleWebhook("MOCK_VIETQR", wrongAmount, provider.sign(wrongAmount)).httpStatus());
+        assertEquals(409, qr.handleWebhook("TEST_VIETQR", wrongAmount, provider.sign(wrongAmount)).httpStatus());
         assertEquals("PENDING", qr.get(order.tenant, created.paymentId()).status());
         verifyNoInteractions(notifier);
     }
@@ -177,7 +187,7 @@ class QrPaymentIntegrationTests {
         PaymentView created = order.qr("k1", "45000");
         jdbc.update("UPDATE payments SET expires_at = now() - interval '1 minute' WHERE payment_id = ?", created.paymentId());
         String body = event("evt-" + UUID.randomUUID(), created.providerTransactionId(), "SUCCEEDED", "45000");
-        WebhookResult late = qr.handleWebhook("MOCK_VIETQR", body, provider.sign(body));
+        WebhookResult late = qr.handleWebhook("TEST_VIETQR", body, provider.sign(body));
         assertEquals("QR_EXPIRED", late.code());
         assertEquals("EXPIRED", late.status());
         assertEquals(1, count("SELECT count(*) FROM payment_notifications WHERE payment_id = ? AND processing_status = 'REJECTED'",
@@ -189,20 +199,6 @@ class QrPaymentIntegrationTests {
         jdbc.update("UPDATE payments SET expires_at = now() - interval '1 minute' WHERE payment_id = ?", overdue.paymentId());
         assertTrue(qr.expireOverdue() >= 1);
         assertEquals("EXPIRED", qr.get(other.tenant, overdue.paymentId()).status());
-    }
-
-    @Test
-    void mockConfirmAndFailGoThroughTheSameRules() {
-        Order order = new Order();
-        PaymentView created = order.qr("k1", "45000");
-        assertEquals("FAILED", qr.simulate(order.tenant, created.paymentId(), false).status());
-        assertEquals("PAYMENT_NOT_PENDING", assertThrows(DomainException.class,
-                () -> qr.simulate(order.tenant, created.paymentId(), true)).getErrorCode());
-        Order second = new Order();
-        PaymentView next = second.qr("k1", "45000");
-        assertEquals("SUCCEEDED", qr.simulate(second.tenant, next.paymentId(), true).status());
-        assertEquals("PAYMENT_NOT_FOUND", assertThrows(DomainException.class,
-                () -> qr.simulate(UUID.randomUUID(), next.paymentId(), true)).getErrorCode());
     }
 
     @Test

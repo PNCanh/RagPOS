@@ -19,11 +19,9 @@ const GATEWAY_PATHS = [
 
 describe("web proxy gateway routing", () => {
   const originalGatewayUrl = process.env.API_GATEWAY_URL;
-  const originalPaymentMockEnabled = process.env.PAYMENT_MOCK_ENABLED;
 
   beforeEach(() => {
     delete process.env.API_GATEWAY_URL;
-    delete process.env.PAYMENT_MOCK_ENABLED;
   });
 
   afterEach(() => {
@@ -31,12 +29,6 @@ describe("web proxy gateway routing", () => {
       delete process.env.API_GATEWAY_URL;
     } else {
       process.env.API_GATEWAY_URL = originalGatewayUrl;
-    }
-
-    if (originalPaymentMockEnabled === undefined) {
-      delete process.env.PAYMENT_MOCK_ENABLED;
-    } else {
-      process.env.PAYMENT_MOCK_ENABLED = originalPaymentMockEnabled;
     }
   });
 
@@ -66,42 +58,18 @@ describe("web proxy gateway routing", () => {
     );
   });
 
-  it("gates mock payment confirm behind PAYMENT_MOCK_ENABLED === 'true' and POST", () => {
-    const url = `http://localhost:3000/api/payments/${SAMPLE_PAYMENT_ID}/mock/confirm`;
-
-    const unsetResponse = proxy(new NextRequest(url, { method: "POST" }));
-    expect(unsetResponse.headers.get("x-middleware-rewrite")).toBeNull();
-    expect(unsetResponse.headers.get("x-middleware-next")).toBe("1");
-
-    process.env.PAYMENT_MOCK_ENABLED = "false";
-    const disabledResponse = proxy(new NextRequest(url, { method: "POST" }));
-    expect(disabledResponse.headers.get("x-middleware-rewrite")).toBeNull();
-    expect(disabledResponse.headers.get("x-middleware-next")).toBe("1");
-
-    process.env.PAYMENT_MOCK_ENABLED = "true";
+  it("passes through internal, payment (incl. the removed mock confirm), and page routes", () => {
     process.env.API_GATEWAY_URL = "http://api-gateway:8080";
-    const enabledPostResponse = proxy(new NextRequest(url, { method: "POST" }));
-    expect(enabledPostResponse.headers.get("x-middleware-rewrite")).toBe(
-      `http://api-gateway:8080/api/payments/${SAMPLE_PAYMENT_ID}/mock/confirm`
-    );
-
-    const enabledGetResponse = proxy(new NextRequest(url, { method: "GET" }));
-    expect(enabledGetResponse.headers.get("x-middleware-rewrite")).toBeNull();
-    expect(enabledGetResponse.headers.get("x-middleware-next")).toBe("1");
-  });
-
-  it("passes through internal, non-mock payment, and page routes", () => {
-    process.env.API_GATEWAY_URL = "http://api-gateway:8080";
-    process.env.PAYMENT_MOCK_ENABLED = "true";
 
     const passThroughPaths = [
       "/internal/auth/verify-session",
       `/api/payments/${SAMPLE_PAYMENT_ID}`,
+      `/api/payments/${SAMPLE_PAYMENT_ID}/mock/confirm`,
       "/login",
     ];
 
     for (const path of passThroughPaths) {
-      const response = proxy(new NextRequest(`http://localhost:3000${path}`));
+      const response = proxy(new NextRequest(`http://localhost:3000${path}`, { method: "POST" }));
       expect(response.headers.get("x-middleware-rewrite")).toBeNull();
       expect(response.headers.get("x-middleware-next")).toBe("1");
     }
