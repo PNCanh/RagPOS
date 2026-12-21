@@ -285,7 +285,82 @@ it("D21-02: clears sourceIncidentId after opening incident count so subsequent n
   expect(openBodies[1].sourceIncidentId).toBeNull();
 });
 
-it("D21-04: RECOVERY_PAYLOAD_MISSING allows hash verification when remainingAllowed dropped to 0 and allows safe unlock on NOT_FOUND", async () => {
+it("D20-08: timeout -> reload -> NOT_FOUND/PROCESSING stays locked with same requestKey, and late commit resolves on lookup or retry", async () => {
+  const postedKeys: string[] = [];
+  const postedBodies: string[] = [];
+  let lookupPhase = 0;
+  let postAttempt = 0;
+
+  vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+    if (url.includes("/operations/")) {
+      lookupPhase++;
+      if (lookupPhase === 1 || lookupPhase === 2) {
+        return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: postedKeys[0], status: "NOT_FOUND" });
+      }
+      if (lookupPhase === 3) {
+        return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: postedKeys[0], status: "PROCESSING" });
+      }
+      return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: postedKeys[0], status: "SUCCEEDED", resourceId: "rcpt-late" });
+    }
+    if (url.includes("/source/")) {
+      return Response.json({
+        returnId: "ret-t1", orderId: "ord-t1", orderNumber: "DH-T1",
+        canReceiveStock: true, syncPending: false, refundStatus: "SUCCEEDED",
+        items: [{ returnItemId: "ri-t1", productId: "prod-t1", productName: "Trà xanh", quantityScale: 0, unitCode: "chai", approvedQuantity: 3, receivedQuantity: 0, remainingAllowed: 3, sellableQuantity: 0, damagedQuantity: 0 }],
+      });
+    }
+    if (opts?.method === "POST") {
+      postAttempt++;
+      postedKeys.push(new Headers(opts.headers).get("Idempotency-Key") ?? "");
+      postedBodies.push(String(opts.body ?? ""));
+      if (postAttempt === 1) {
+        throw new Error("Network timeout");
+      }
+      return Response.json({ receiptId: "rcpt-late", returnId: "ret-t1", status: "CONFIRMED" }, { status: 201 });
+    }
+    return Response.json({});
+  }));
+
+  const storageKey = buildRecoveryStorageKey("t", "u", "CONFIRM_RETURN_RECEIPT", "ret-t1");
+  const refresh = vi.fn();
+  const { unmount } = render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh }} returnId="ret-t1" />);
+  fireEvent.change(await screen.findByLabelText("Thực nhận"), { target: { value: "2" } });
+  fireEvent.click(screen.getByText("Xem lại phiếu"));
+  fireEvent.click(screen.getByText("Xác nhận nhận hàng"));
+
+  await screen.findByText("Thử lại đúng lệnh cũ");
+  expect(postedKeys).toHaveLength(1);
+  const originalKey = postedKeys[0];
+  expect(originalKey).toBeTruthy();
+  expect(sessionStorage.getItem(storageKey)).toContain(originalKey);
+
+  // Simulate page reload
+  unmount();
+  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh }} returnId="ret-t1" />);
+
+  // Auto-lookup returned NOT_FOUND -> MUST stay locked, keep record, no unlock button
+  await screen.findByText(/Chưa ghi nhận thao tác hoàn tất/);
+  expect((screen.getByLabelText("Thực nhận") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.queryByText(/Mở khóa/)).toBeNull();
+  expect(sessionStorage.getItem(storageKey)).toContain(originalKey);
+
+  // Manual check returns PROCESSING -> MUST still stay locked with same key
+  fireEvent.click(screen.getByText("Tra trạng thái"));
+  await screen.findByText(/vẫn đang xử lý/);
+  expect((screen.getByLabelText("Thực nhận") as HTMLInputElement).disabled).toBe(true);
+  expect(sessionStorage.getItem(storageKey)).toContain(originalKey);
+
+  // Retry exact old command -> sends EXACT same requestKey and canonicalPayload (no duplicate)
+  fireEvent.click(screen.getByText("Thử lại đúng lệnh cũ"));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(postedKeys).toHaveLength(2);
+  expect(postedKeys[1]).toBe(originalKey);
+  expect(postedBodies[1]).toBe(postedBodies[0]);
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+});
+
+it("D20-08: RECOVERY_PAYLOAD_MISSING verifies exact hash without guessing expectedReceivedQuantity and never unlocks on NOT_FOUND", async () => {
+  // Case 1: remainingAllowed dropped to 0 (e.g. shared SALE_OUT) while receivedQuantity is still 0 -> wrong hash rejected, exact hash recovers to UNCERTAIN_LOCKED
   const originalBody = {
     returnId: "ret-m",
     lines: [{ returnItemId: "ri-m", expectedReceivedQuantity: 0, receivedQuantity: 2, damagedQuantity: 0, damageReasonCode: null, damageReasonDetail: null }],
@@ -297,7 +372,8 @@ it("D21-04: RECOVERY_PAYLOAD_MISSING allows hash verification when remainingAllo
     canonicalPayload: null, summaryLabel: "Nhận trả DH-M", startedAt: new Date().toISOString(), status: "RECOVERY_PAYLOAD_MISSING",
   }));
 
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  const retriedKeys: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
     if (url.includes("/operations/")) {
       return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-missing-1", status: "NOT_FOUND" });
     }
@@ -305,26 +381,44 @@ it("D21-04: RECOVERY_PAYLOAD_MISSING allows hash verification when remainingAllo
       return Response.json({
         returnId: "ret-m", orderId: "ord-m", orderNumber: "DH-M",
         canReceiveStock: false, syncPending: false, refundStatus: "SUCCEEDED",
-        items: [{ returnItemId: "ri-m", productId: "prod-m", productName: "Nước suối", quantityScale: 0, unitCode: "chai", approvedQuantity: 2, receivedQuantity: 2, remainingAllowed: 0, sellableQuantity: 2, damagedQuantity: 0 }],
+        items: [{ returnItemId: "ri-m", productId: "prod-m", productName: "Nước suối", quantityScale: 0, unitCode: "chai", approvedQuantity: 2, receivedQuantity: 0, remainingAllowed: 0, sellableQuantity: 0, damagedQuantity: 0 }],
       });
+    }
+    if (opts?.method === "POST") {
+      retriedKeys.push(new Headers(opts.headers).get("Idempotency-Key") ?? "");
+      return Response.json({ receiptId: "rcpt-m", returnId: "ret-m", status: "CONFIRMED" }, { status: 201 });
     }
     return Response.json({});
   }));
 
-  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh: vi.fn() }} returnId="ret-m" />);
+  const refresh1 = vi.fn();
+  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh: refresh1 }} returnId="ret-m" />);
   const input = await screen.findByLabelText("Thực nhận");
-  fireEvent.change(input, { target: { value: "2" } });
-  const reviewBtn = screen.getByText("Xem lại phiếu") as HTMLButtonElement;
-  expect(reviewBtn.disabled).toBe(false);
-  fireEvent.click(reviewBtn);
-  fireEvent.click(screen.getByText("Xác nhận nhận hàng"));
-  expect(await screen.findByText("Thử lại đúng lệnh cũ")).toBeTruthy();
+  expect(screen.queryByText(/Mở khóa/)).toBeNull();
 
-  // Case 2: unrecoverable hash (original expectedReceivedQuantity was 1, now 2) + lookup NOT_FOUND -> safe unlock
+  // Wrong input -> hash mismatch, stays RECOVERY_PAYLOAD_MISSING, no retry button
+  fireEvent.change(input, { target: { value: "1" } });
+  fireEvent.click(screen.getByText("Đối chiếu nội dung gốc"));
+  expect(await screen.findByText(/sai hash/i)).toBeTruthy();
+  expect(screen.queryByText("Thử lại đúng lệnh cũ")).toBeNull();
+  expect(sessionStorage.getItem(storageKey)).toContain("req-missing-1");
+
+  // Exact input -> hash matches -> transitions to UNCERTAIN_LOCKED and retries with exact original key
+  fireEvent.change(input, { target: { value: "2" } });
+  fireEvent.click(screen.getByText("Đối chiếu nội dung gốc"));
+  const retryBtn = await screen.findByText("Thử lại đúng lệnh cũ");
+  fireEvent.click(retryBtn);
+  await waitFor(() => expect(refresh1).toHaveBeenCalledTimes(1));
+  expect(retriedKeys).toEqual(["req-missing-1"]);
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+
+  // Case 2: receivedQuantity / expectedReceivedQuantity changed on server (0 -> 1) + lookup NOT_FOUND ->
+  // MUST NOT guess expectedReceivedQuantity=0 and MUST NOT unlock on NOT_FOUND; late commit still resolves via Tra trạng thái
   cleanup();
+  let lateLookupCount = 0;
   const changedBody = {
     returnId: "ret-m2",
-    lines: [{ returnItemId: "ri-m2", expectedReceivedQuantity: 1, receivedQuantity: 1, damagedQuantity: 0, damageReasonCode: null, damageReasonDetail: null }],
+    lines: [{ returnItemId: "ri-m2", expectedReceivedQuantity: 0, receivedQuantity: 1, damagedQuantity: 0, damageReasonCode: null, damageReasonDetail: null }],
   };
   const storageKey2 = buildRecoveryStorageKey("t", "u", "CONFIRM_RETURN_RECEIPT", "ret-m2");
   sessionStorage.setItem(storageKey2, JSON.stringify({
@@ -334,21 +428,137 @@ it("D21-04: RECOVERY_PAYLOAD_MISSING allows hash verification when remainingAllo
   }));
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.includes("/operations/")) {
-      return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-missing-2", status: "NOT_FOUND" });
+      lateLookupCount++;
+      if (lateLookupCount === 1) {
+        return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-missing-2", status: "NOT_FOUND" });
+      }
+      return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-missing-2", status: "SUCCEEDED", resourceId: "rcpt-late-2" });
     }
     if (url.includes("/source/")) {
       return Response.json({
         returnId: "ret-m2", orderId: "ord-m2", orderNumber: "DH-M2",
-        canReceiveStock: false, syncPending: false, refundStatus: "SUCCEEDED",
-        items: [{ returnItemId: "ri-m2", productId: "prod-m2", productName: "Nước ngọt", quantityScale: 0, unitCode: "chai", approvedQuantity: 2, receivedQuantity: 2, remainingAllowed: 0, sellableQuantity: 2, damagedQuantity: 0 }],
+        canReceiveStock: true, syncPending: false, refundStatus: "SUCCEEDED",
+        items: [{ returnItemId: "ri-m2", productId: "prod-m2", productName: "Nước ngọt", quantityScale: 0, unitCode: "chai", approvedQuantity: 2, receivedQuantity: 1, remainingAllowed: 1, sellableQuantity: 1, damagedQuantity: 0 }],
       });
     }
     return Response.json({});
   }));
-  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh: vi.fn() }} returnId="ret-m2" />);
-  const unlockBtn = await screen.findByText(/Mở khóa/);
-  fireEvent.click(unlockBtn);
-  await waitFor(() => expect(sessionStorage.getItem(storageKey2)).toBeNull());
+  const refresh2 = vi.fn();
+  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh: refresh2 }} returnId="ret-m2" />);
+  const input2 = await screen.findByLabelText("Thực nhận");
+  await waitFor(() => expect(lateLookupCount).toBe(1));
+  expect(screen.queryByText(/Mở khóa/)).toBeNull();
+
+  // Re-entering qty=1 uses current receivedQuantity=1 (does NOT guess 0) -> hash mismatch, stays locked safely
+  fireEvent.change(input2, { target: { value: "1" } });
+  fireEvent.click(screen.getByText("Đối chiếu nội dung gốc"));
+  expect(await screen.findByText(/sai hash/i)).toBeTruthy();
+  expect(screen.queryByText("Thử lại đúng lệnh cũ")).toBeNull();
+  expect(sessionStorage.getItem(storageKey2)).toContain("req-missing-2");
+
+  // Delayed original request commits late -> Tra trạng thái resolves to SUCCEEDED, clears lock & refreshes
+  fireEvent.click(screen.getByText("Tra trạng thái"));
+  await waitFor(() => expect(refresh2).toHaveBeenCalledTimes(1));
+  expect(sessionStorage.getItem(storageKey2)).toBeNull();
+});
+
+it("D20-08: lookup FAILED (definitive) unlocks and rotates key, non-definitive FAILED stays locked, and both Sales & Inventory PendingReceipts recover", async () => {
+  // 1) Lookup FAILED with DEFINITIVE_BUSINESS_REJECTION unlocks & rotates key; without rejectionClass stays locked
+  const storageKey = buildRecoveryStorageKey("t", "u", "CONFIRM_RETURN_RECEIPT", "ret-f");
+  const body = {
+    returnId: "ret-f",
+    lines: [{ returnItemId: "ri-f", expectedReceivedQuantity: 0, receivedQuantity: 1, damagedQuantity: 0, damageReasonCode: null, damageReasonDetail: null }],
+  };
+  sessionStorage.setItem(storageKey, JSON.stringify({
+    schemaVersion: 1, tenantId: "t", userId: "u", operationType: "CONFIRM_RETURN_RECEIPT",
+    resourceScopeId: "ret-f", requestKey: "req-failed-old", payloadHash: canonicalHash(body),
+    canonicalPayload: body, summaryLabel: "Nhận trả DH-F", startedAt: new Date().toISOString(), status: "UNCERTAIN_LOCKED",
+  }));
+
+  let lookupCall = 0;
+  const submittedKeys: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+    if (url.includes("/operations/")) {
+      lookupCall++;
+      if (lookupCall === 1) {
+        return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-failed-old", status: "FAILED", errorCode: "UNKNOWN", errorMessage: "Chưa rõ lỗi" });
+      }
+      return Response.json({
+        operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-failed-old", status: "FAILED",
+        rejectionClass: "DEFINITIVE_BUSINESS_REJECTION", errorCode: "RETURN_NOT_RECEIVABLE", errorMessage: "Yêu cầu chưa đủ điều kiện.",
+      });
+    }
+    if (url.includes("/source/")) {
+      return Response.json({
+        returnId: "ret-f", orderId: "ord-f", orderNumber: "DH-F",
+        canReceiveStock: true, syncPending: false, refundStatus: "SUCCEEDED",
+        items: [{ returnItemId: "ri-f", productId: "prod-f", productName: "Bánh mì", quantityScale: 0, unitCode: "cái", approvedQuantity: 2, receivedQuantity: 0, remainingAllowed: 2, sellableQuantity: 0, damagedQuantity: 0 }],
+      });
+    }
+    if (opts?.method === "POST") {
+      submittedKeys.push(new Headers(opts.headers).get("Idempotency-Key") ?? "");
+      return Response.json({ receiptId: "rcpt-new", returnId: "ret-f", status: "CONFIRMED" }, { status: 201 });
+    }
+    return Response.json({});
+  }));
+
+  const refresh = vi.fn();
+  render(<ReturnReceiveDrawer ctx={{ tenantId: "t", userId: "u", refresh }} returnId="ret-f" />);
+  await waitFor(() => expect(lookupCall).toBe(1));
+  // Non-definitive FAILED stays locked
+  expect((await screen.findByLabelText("Thực nhận") as HTMLInputElement).disabled).toBe(true);
+  expect(sessionStorage.getItem(storageKey)).toContain("req-failed-old");
+
+  // Definitive FAILED unlocks, clears storage, rotates to new key
+  fireEvent.click(screen.getByText("Tra trạng thái"));
+  await waitFor(() => expect((screen.getByLabelText("Thực nhận") as HTMLInputElement).disabled).toBe(false));
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Thực nhận"), { target: { value: "1" } });
+  fireEvent.click(screen.getByText("Xem lại phiếu"));
+  fireEvent.click(screen.getByText("Xác nhận nhận hàng"));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(submittedKeys).toHaveLength(1);
+  expect(submittedKeys[0]).not.toBe("req-failed-old");
+
+  // 2) Both Sales (ReturnsScreen) and Inventory (ReturnsTab) surface PendingReceipts and recover SUCCEEDED
+  for (const entryPoint of ["sales", "inventory"] as const) {
+    cleanup();
+    sessionStorage.clear();
+    const recKey = buildRecoveryStorageKey("t", "u", "CONFIRM_RETURN_RECEIPT", "ret-shared-1234");
+    const sharedBody = {
+      returnId: "ret-shared-1234",
+      lines: [{ returnItemId: "ri-s", expectedReceivedQuantity: 0, receivedQuantity: 1, damagedQuantity: 0, damageReasonCode: null, damageReasonDetail: null }],
+    };
+    sessionStorage.setItem(recKey, JSON.stringify({
+      schemaVersion: 1, tenantId: "t", userId: "u", operationType: "CONFIRM_RETURN_RECEIPT",
+      resourceScopeId: "ret-shared-1234", requestKey: "req-shared-" + entryPoint, payloadHash: canonicalHash(sharedBody),
+      canonicalPayload: sharedBody, summaryLabel: "Nhận trả DH-S", startedAt: new Date().toISOString(), status: "UNCERTAIN_LOCKED",
+    }));
+    let listCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/operations/")) {
+        return Response.json({ operationType: "CONFIRM_RETURN_RECEIPT", requestKey: "req-shared-" + entryPoint, status: "SUCCEEDED", resourceId: "rcpt-s" });
+      }
+      if (url.includes("/source/")) {
+        return Response.json({
+          returnId: "ret-shared-1234", orderId: "ord-s", orderNumber: "DH-S",
+          canReceiveStock: false, syncPending: false, refundStatus: "SUCCEEDED",
+          items: [{ returnItemId: "ri-s", productId: "prod-s", productName: "Sữa", quantityScale: 0, unitCode: "hộp", approvedQuantity: 1, receivedQuantity: 1, remainingAllowed: 0, sellableQuantity: 1, damagedQuantity: 0 }],
+        });
+      }
+      if (url.startsWith("/api/returns")) {
+        listCalls++;
+        return Response.json({ totalPages: 1, totalElements: 0, page: 0, items: [] });
+      }
+      return Response.json({});
+    }));
+
+    render(entryPoint === "sales" ? <ReturnsScreen /> : <ReturnsTab tenantId="t" userId="u" />);
+    const pendingBtn = await screen.findByText(/Kiểm tra phiếu đang gửi · ret-shar/);
+    fireEvent.click(pendingBtn);
+    await waitFor(() => expect(sessionStorage.getItem(recKey)).toBeNull());
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+  }
 });
 
 it("D21-06: only prompts window.confirm when ReturnReceiveDrawer has non-empty unsaved input", async () => {
