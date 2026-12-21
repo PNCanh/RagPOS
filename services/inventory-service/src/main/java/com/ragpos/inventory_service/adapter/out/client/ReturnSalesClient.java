@@ -43,7 +43,7 @@ public class ReturnSalesClient implements ReturnSalesPort {
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record SnapshotDto(UUID returnId, UUID orderId, String orderNumber, String status,
-					   @JsonAlias("lines") List<ItemDto> items) {
+					   @JsonAlias("lines") List<ItemDto> items, String stockReturnStatus, String refundStatus, Boolean canReceiveStock) {
 	}
 
 	@Override
@@ -54,7 +54,7 @@ public class ReturnSalesClient implements ReturnSalesPort {
 					.headers(h -> tenantHeaders(h, tenantId, null))
 					.retrieve()
 					.body(SnapshotDto.class);
-			if (body == null || body.returnId() == null || body.orderId() == null || body.status() == null) {
+			if (body == null || !returnId.equals(body.returnId()) || body.orderId() == null || body.status() == null) {
 				throw new DomainException(HttpStatus.BAD_GATEWAY, "ORDER_BAD_RESPONSE",
 						"Dịch vụ đơn hàng trả dữ liệu trả hàng không đầy đủ.");
 			}
@@ -63,7 +63,8 @@ public class ReturnSalesClient implements ReturnSalesPort {
 							i.approvedQuantity() == null ? BigDecimal.ZERO : i.approvedQuantity(),
 							i.receivedQuantity() == null ? BigDecimal.ZERO : i.receivedQuantity()))
 					.toList();
-			return Optional.of(new ReturnSnapshot(body.returnId(), body.orderId(), body.orderNumber(), body.status(), items));
+			return Optional.of(new ReturnSnapshot(body.returnId(), body.orderId(), body.orderNumber(), body.status(), items,
+                    body.stockReturnStatus(), body.refundStatus(), body.canReceiveStock()));
 		} catch (RestClientResponseException ex) {
 			if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
 				return Optional.empty();
