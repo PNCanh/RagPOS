@@ -11,7 +11,10 @@ import { StockCountTab } from "@/features/inventory/stock-count-tab";
 import { ProductCatalogTab } from "@/features/products/product-tab";
 import type { CountSessionView } from "@/types/product-inventory";
 
-type WorkspaceTab = "products" | "balances" | "counts" | "ledger";
+import { getBalanceDetail } from "./api";
+import { ReturnsTab } from "./returns-tab";
+
+type WorkspaceTab = "returns" | "products" | "balances" | "counts" | "ledger";
 
 export function InventoryScreen({
   initialSourceIncidentId = null,
@@ -19,7 +22,7 @@ export function InventoryScreen({
   initialSourceIncidentId?: string | null;
 } = {}) {
   const { profile, loading, authError, reload, isOwner, hasPermission } = useAuthSession();
-  const [sourceIncidentId] = useState<string | null>(() => {
+  const [sourceIncidentId,setSourceIncidentId] = useState<string | null>(() => {
     if (initialSourceIncidentId?.trim()) return initialSourceIncidentId.trim();
     if (typeof window !== "undefined") {
       return new URLSearchParams(window.location.search).get("sourceIncidentId")?.trim() || null;
@@ -50,6 +53,7 @@ export function InventoryScreen({
 
   const canReadProducts = hasPermission("product.read");
   const canReadBalances = hasPermission("inventory.read");
+  const canReceive = hasPermission("inventory.return.receive");
   const canReadLedger = hasPermission("inventory.history.read");
   const canCount = hasPermission("inventory.count");
   const canApproveCount = isOwner && hasPermission("inventory.adjust.approve");
@@ -256,6 +260,8 @@ export function InventoryScreen({
             Kiểm kê
           </button>
         )}
+        {canReceive && <button role="tab" className={effectiveTab==="returns"?"selected":""}
+          aria-selected={effectiveTab==="returns"} onClick={()=>setActiveTab("returns")}>Nhận hàng trả</button>}
         {canReadLedger && (
           <button
             type="button"
@@ -289,6 +295,7 @@ export function InventoryScreen({
             setActiveTab("ledger");
           }}
           onStartCount={(item) => {
+            setSourceIncidentId(null);
             setSelectedCountProduct({
               productId: item.productId,
               sku: item.sku,
@@ -326,8 +333,20 @@ export function InventoryScreen({
         />
       )}
 
+      {effectiveTab==="returns" && canReceive && <ReturnsTab key={tenantId+userId} tenantId={tenantId} userId={userId}/>}
       {effectiveTab === "ledger" && canReadLedger && (
         <StockLedgerTab
+          receiptHistory={canReceive ? <ReturnsTab key={tenantId+userId} tenantId={tenantId} userId={userId} history
+            onCount={canCount ? async (id,productId)=>{
+              try {
+                const {sku,productName,unitCode,quantityScale}=await getBalanceDetail(productId);
+                setSelectedCountProduct({productId,sku,productName,unitCode,quantityScale});
+                setSourceIncidentId(id);
+                setActiveTab("counts");
+              } catch {
+                setToast("Không tải được sản phẩm cần kiểm kê.");
+              }
+            }:undefined}/> : null}
           tenantId={tenantId}
           userId={userId}
           isOwner={isOwner}

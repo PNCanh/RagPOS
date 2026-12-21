@@ -91,6 +91,8 @@ export const RESERVATION_LABELS: Record<ReservationAction, string> = {
 export type ReceiptStatus = "CONFIRMED";
 
 export type ReturnReceiptItem = {
+  damageReasonCode?: string | null;
+  damageReasonDetail?: string | null;
   receiptItemId: string;
   returnItemId: string;
   orderItemId: string;
