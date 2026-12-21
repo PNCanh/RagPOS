@@ -223,11 +223,11 @@ effective = (role_permissions ∪ user_ALLOW_overrides) \ user_DENY_overrides
    - Gọi `POST /api/auth/password/forgot` cho tài khoản `OWNER`, đọc mã OTP 6 chữ số trong log container `authentication-service` (`[CONSOLE OTP DELIVERY] ... otp=xxxxxx`).
 2. **Tạo dữ liệu demo đa vai trò**:
    ```powershell
-   node scripts/seed-demo.mjs --base-url http://localhost:8080 --env-file .env.local-db
+   node scripts/seed-demo.mjs --base-url http://localhost:8080 --env-file .env
    ```
 3. **Chạy bộ kiểm thử E2E bảo mật Auth xuyên suốt Gateway**:
    ```powershell
-   node scripts/e2e-auth-security.mjs --base-url http://localhost:8080 --env-file .env.local-db
+   node scripts/e2e-auth-security.mjs --base-url http://localhost:8080 --env-file .env
    ```
 4. **Chạy PostgreSQL 16 Integration Test (`AuthPostgresIntegrationTest`)**:
    ```powershell

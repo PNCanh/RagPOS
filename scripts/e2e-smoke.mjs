@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // End-to-end smoke test through the API gateway: a fresh tenant per run walks the whole business flow of the SRS.
 //
-//   node scripts/e2e-smoke.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
+//   node scripts/e2e-smoke.mjs [--base-url http://localhost:8080] [--env-file .env] [--admin-password ...]
 //
 // Needs the compose stack (gateway + auth, product, customer, inventory, order, payment, report; rag-service for the law
 // step). Payments are cash only (no QR provider is configured). Exit code 0 = PASS.

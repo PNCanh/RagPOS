@@ -22,14 +22,14 @@ Các quyết định kỹ thuật và nghiệp vụ đã chốt so với SRS n�
    powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1
    ```
 
-4. Đợi. Lần đầu (chưa có file `.env.local-db` hoặc chưa có image) script tự chạy chế độ **đầy đủ**: dựng mọi image, khởi tạo database, rồi nạp dữ liệu demo (hộ "Tạp hóa Hoa Mai", nhân viên, 10 sản phẩm bánh kẹo, khách hàng và 15 đơn đã bán; tài khoản demo in ra cuối lệnh). Mất khoảng **10–20 phút**. Khi xong, màn hình hiện:
+4. Đợi. Lần đầu (chưa có file `.env` hoặc chưa có image) script tự chạy chế độ **đầy đủ**: dựng mọi image, khởi tạo database, rồi nạp dữ liệu demo (hộ "Tạp hóa Hoa Mai", nhân viên, 10 sản phẩm bánh kẹo, khách hàng và 15 đơn đã bán; tài khoản demo in ra cuối lệnh). Mất khoảng **10–20 phút**. Khi xong, màn hình hiện:
 
    ```text
    RagPOS is running: http://localhost:3000
    Admin login: admin@ragpos.local / Admin@xxxxxxxxxxxx
    ```
 
-   Hãy ghi lại mật khẩu Admin. Nếu quên, mở file `.env.local-db` trong thư mục `RagPOS` và xem dòng `BOOTSTRAP_ADMIN_PASSWORD`.
+   Hãy ghi lại mật khẩu Admin. Nếu quên, mở file `.env` trong thư mục `RagPOS` và xem dòng `BOOTSTRAP_ADMIN_PASSWORD`.
 
 5. Mở trình duyệt, vào <http://localhost:3000>.
 
@@ -51,7 +51,7 @@ Thêm tham số vào cuối lệnh để chọn chế độ khác (trên macOS/L
 Muốn tắt hệ thống (dữ liệu vẫn được giữ):
 
 ```bat
-docker compose --env-file .env.local-db -f compose.local.yaml stop
+docker compose --env-file .env -f compose.local.yaml stop
 ```
 
 ### Khi gặp sự cố
@@ -59,13 +59,13 @@ docker compose --env-file .env.local-db -f compose.local.yaml stop
 | Hiện tượng | Cách xử lý |
 | --- | --- |
 | Báo lỗi không kết nối được Docker | Docker Desktop chưa mở hoặc chưa chạy xong. Mở lên, đợi *Engine running*, chạy lại lệnh. |
-| Báo cổng đã bị dùng (*port is already allocated*) | Có chương trình khác đang dùng cổng 3000/8080/5433. Tắt chương trình đó, hoặc đổi số cổng (ví dụ `WEB_PORT=3001`) trong file `.env.local-db`. |
-| Không đăng nhập được bằng mật khẩu Admin | Nếu máy đã từng chạy RagPOS trước đây, tài khoản Admin cũ vẫn giữ **mật khẩu cũ**; mật khẩu trong `.env.local-db` chỉ áp dụng khi tạo dữ liệu lần đầu. |
-| Lỗi khác | Chạy lại lệnh ở bước 3. Nếu vẫn lỗi, gửi kết quả của lệnh `docker compose --env-file .env.local-db -f compose.local.yaml logs --tail=100` cho nhóm phát triển. |
+| Báo cổng đã bị dùng (*port is already allocated*) | Có chương trình khác đang dùng cổng 3000/8080/5433. Tắt chương trình đó, hoặc đổi số cổng (ví dụ `WEB_PORT=3001`) trong file `.env`. |
+| Không đăng nhập được bằng mật khẩu Admin | Nếu máy đã từng chạy RagPOS trước đây, tài khoản Admin cũ vẫn giữ **mật khẩu cũ**; mật khẩu trong `.env` chỉ áp dụng khi tạo dữ liệu lần đầu. |
+| Lỗi khác | Chạy lại lệnh ở bước 3. Nếu vẫn lỗi, gửi kết quả của lệnh `docker compose --env-file .env -f compose.local.yaml logs --tail=100` cho nhóm phát triển. |
 
 > Đừng dùng lệnh `docker compose down -v`: lệnh này **xóa toàn bộ dữ liệu**.
 
-File `.env.local-db` do script tạo ra chứa mật khẩu riêng của máy bạn: không gửi cho người khác, không đưa lên GitHub. Đặt `APP_ENV=test` trong file này nếu muốn trang chủ hiển thị bảng trạng thái các service thay cho màn hình đăng nhập.
+File `.env` do script tạo ra chứa mật khẩu riêng của máy bạn: không gửi cho người khác, không đưa lên GitHub. Đặt `APP_ENV=test` trong file này nếu muốn trang chủ hiển thị bảng trạng thái các service thay cho màn hình đăng nhập.
 
 ## Dịch vụ và cổng mặc định
 
@@ -83,7 +83,7 @@ File `.env.local-db` do script tạo ra chứa mật khẩu riêng của máy b�
 | Payment | 8088 | http://localhost:8088 | `payment_db` |
 | PostgreSQL (pgvector) | 5432 | `127.0.0.1:5433` | 8 database |
 
-Local chỉ mở các cổng trên loopback. Đổi cổng host bằng `.env.local-db`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
+Local chỉ mở các cổng trên loopback. Đổi cổng host bằng `.env`; cổng giữa các container không đổi. Xem [biến môi trường](docs/environment.md).
 
 Web gọi API cùng origin qua `/api/*`; `web/proxy.ts` rewrite toàn bộ các nhóm đường dẫn cho phép (`/api/auth`, `products`, `categories`, `inventory`, `orders`, `returns`, `law`, `reports`, `customers`) tập trung qua `API_GATEWAY_URL` (`http://api-gateway:8080` trong Compose, mặc định `http://127.0.0.1:8080` khi dev ngoài Docker), nên mọi traffic từ trình duyệt đều đi qua lớp bảo vệ biên của API Gateway trong khi cookie phiên HttpOnly vẫn hoạt động cùng origin. Đường `/internal/**` giữa các service không đi qua Gateway.
 
@@ -120,24 +120,24 @@ Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 n
 
 ```bat
 REM Kiểm tra cấu hình mà không in mật khẩu
-docker compose --env-file .env.local-db -f compose.local.yaml config --quiet
+docker compose --env-file .env -f compose.local.yaml config --quiet
 
 REM Mở lại, giữ dữ liệu
-docker compose --env-file .env.local-db -f compose.local.yaml up -d --wait
+docker compose --env-file .env -f compose.local.yaml up -d --wait
 
 REM Xem trạng thái và log
-docker compose --env-file .env.local-db -f compose.local.yaml ps
-docker compose --env-file .env.local-db -f compose.local.yaml logs --tail=100 order-service payment-service
+docker compose --env-file .env -f compose.local.yaml ps
+docker compose --env-file .env -f compose.local.yaml logs --tail=100 order-service payment-service
 
 REM Kiểm tra lại SQL
-docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
-docker compose --env-file .env.local-db -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/smoke.psql
+docker compose --env-file .env -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/verify.psql
+docker compose --env-file .env -f compose.local.yaml exec -T postgres psql -U postgres -d postgres -f /db/checks/smoke.psql
 
 REM Dừng nhưng giữ Docker volume
-docker compose --env-file .env.local-db -f compose.local.yaml stop
+docker compose --env-file .env -f compose.local.yaml stop
 ```
 
-Đổi biến trong `.env.local-db` rồi `up -d --force-recreate <service>` để nạp cấu hình mới. Không dùng `down -v` như cách sửa lỗi: tùy chọn đó xóa dữ liệu local.
+Đổi biến trong `.env` rồi `up -d --force-recreate <service>` để nạp cấu hình mới. Không dùng `down -v` như cách sửa lỗi: tùy chọn đó xóa dữ liệu local.
 
 ### Biến tùy chọn
 
@@ -170,7 +170,7 @@ docker run --rm -v "%cd%\services:/w" -v ragpos-m2:/root/.m2 -w /w maven:3.9-ecl
 Frontend:
 
 ```bat
-docker compose --env-file .env.local-db -f compose.local.yaml stop web
+docker compose --env-file .env -f compose.local.yaml stop web
 cd web
 npm ci
 set APP_ENV=local
@@ -183,7 +183,7 @@ Khi chạy `npm run dev`, đặt các biến `*_SERVICE_URL` bằng `set` (hoặ
 
 ```bat
 REM Toàn bộ bộ local
-docker compose --env-file .env.local-db -f compose.local.yaml build
+docker compose --env-file .env -f compose.local.yaml build
 
 REM Một service (context là gốc repo)
 docker build -f services/Dockerfile --build-arg SERVICE_NAME=order-service -t ragpos-order-service .
@@ -194,11 +194,11 @@ docker build -f web/Dockerfile -t ragpos-web web
 
 ## Kết nối PostgreSQL bên ngoài (Neon)
 
-`compose.yaml` dùng database bên ngoài có sẵn extension pgvector. Sao chép `cloud.env.example` thành `.env`, điền JDBC URL/role cho tám database, chạy `bootstrap.psql` và các migration trước, rồi:
+`compose.yaml` dùng database bên ngoài có sẵn extension pgvector. Sao chép `cloud.env.example` thành `.env.cloud` (Git bỏ qua; `.env` là file của stack local), điền JDBC URL/role cho tám database, chạy `bootstrap.psql` và các migration trước, rồi:
 
 ```bat
-docker compose --env-file .env -f compose.yaml config --quiet
-docker compose --env-file .env -f compose.yaml up --build -d --wait
+docker compose --env-file .env.cloud -f compose.yaml config --quiet
+docker compose --env-file .env.cloud -f compose.yaml up --build -d --wait
 ```
 
 ## Tài liệu tiếp theo

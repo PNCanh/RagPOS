@@ -4,14 +4,14 @@ Hai cấu hình chạy độc lập:
 
 | Cách chạy | Compose | File môi trường |
 | --- | --- | --- |
-| Local có PostgreSQL (pgvector) trong Docker | `compose.local.yaml` | `.env.local-db` |
-| Kết nối PostgreSQL bên ngoài (Neon) | `compose.yaml` | `.env` |
+| Local có PostgreSQL (pgvector) trong Docker | `compose.local.yaml` | `.env` |
+| Kết nối PostgreSQL bên ngoài (Neon), hiện không dùng | `compose.yaml` | `.env.cloud` |
 
-Script `scripts/start-local.ps1` hoặc `scripts/start-local.sh` tạo mật khẩu local khi `.env.local-db` chưa có. Giữ cấu hình cloud trong `.env` riêng. Cả hai file chứa bí mật và được Git bỏ qua. `.env.example` là mẫu local; `cloud.env.example` là mẫu cloud, đều không chứa bí mật thật.
+Script `scripts/start-local.ps1` hoặc `scripts/start-local.sh` tạo mật khẩu local khi `.env` chưa có, và tự đổi tên `.env.local-db` cũ thành `.env`. `.env` ở thư mục gốc là file môi trường duy nhất của bản chạy local. Cấu hình cloud, nếu cần, đặt trong `.env.cloud`. Cả hai file chứa bí mật và được Git bỏ qua. `.env.example` là mẫu local; `cloud.env.example` là mẫu cloud, đều không chứa bí mật thật.
 
 ```powershell
-docker compose --env-file .env.local-db -f compose.local.yaml config --quiet
-docker compose --env-file .env -f compose.yaml config --quiet
+docker compose --env-file .env -f compose.local.yaml config --quiet
+docker compose --env-file .env.cloud -f compose.yaml config --quiet
 ```
 
 `config --quiet` kiểm tra mà không in giá trị mật khẩu.
@@ -108,7 +108,7 @@ Database cloud phải có extension `vector` và `unaccent` (Neon hỗ trợ s�
 
 Khi đổi biến của container, chạy `up -d --force-recreate web` với đúng file môi trường và Compose; `restart` không nạp lại file môi trường.
 
-Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.local`, không tự đọc `.env` hoặc `.env.local-db` ở root. Nếu API Gateway hoặc backend chạy cổng khác mặc định, đặt URL tương ứng trong `web/.env.local`.
+Next.js chạy trực tiếp bằng `npm run dev` từ `web` đọc `web/.env.local`, không tự đọc `.env` hoặc `.env` ở root. Nếu API Gateway hoặc backend chạy cổng khác mặc định, đặt URL tương ứng trong `web/.env.local`.
 
 Job `neo4j-init` dùng các biến `NEO4J_*` để áp dụng `infra/neo4j/init.cypher`. Bộ local dùng Neo4j riêng trong Docker; không tự kết nối Neo4j cloud đang có của bạn.
 
@@ -117,7 +117,7 @@ Job `neo4j-init` dùng các biến `NEO4J_*` để áp dụng `infra/neo4j/init.
 Mặc định profile `payments` tắt và `PAYMENT_SERVICE_URL=false`. Khi bật, đặt `PAYMENT_SERVICE_URL=http://payment-service:8088` và cùng một `PAYMENT_INTERNAL_TOKEN` ngẫu nhiên cho Order và Payment. Dùng ít nhất 32 ký tự gồm chữ cái ASCII, số, gạch ngang hoặc gạch dưới. Payment dừng khởi động nếu token thiếu hoặc sai định dạng. Không lưu giá trị thật vào Git.
 
 - Local dùng `PAYMENT_DB_PASSWORD` và database payment_db đã bootstrap. Xem [hướng dẫn chạy](sales-payment/PAYMENT_MVP.md).
-- DB ngoài dùng `PAYMENT_DATABASE_URL` (JDBC tới payment_db), `PAYMENT_DATABASE_USERNAME` và `PAYMENT_DATABASE_PASSWORD`. Dùng file `.env` riêng dựa trên `cloud.env.example`. Kiểm tra cấu hình bằng `docker compose --env-file .env -f compose.yaml --profile payments config --quiet`, sau đó chạy `docker compose --env-file .env -f compose.yaml --profile payments up -d --build payment-service order-service`.
+- DB ngoài dùng `PAYMENT_DATABASE_URL` (JDBC tới payment_db), `PAYMENT_DATABASE_USERNAME` và `PAYMENT_DATABASE_PASSWORD`. Dùng file `.env.cloud` dựa trên `cloud.env.example`. Kiểm tra cấu hình bằng `docker compose --env-file .env.cloud -f compose.yaml --profile payments config --quiet`, sau đó chạy `docker compose --env-file .env.cloud -f compose.yaml --profile payments up -d --build payment-service order-service`.
 - Cổng 8088 chỉ dùng trong mạng Compose. Readiness xác nhận ứng dụng và DB, thu mới vẫn cần Inventory. Tra cứu kết quả đã ghi và đóng đơn chưa thu có thể hoạt động độc lập.
 
 ## Biến tích hợp thanh toán chưa dùng
@@ -126,4 +126,4 @@ Dự án gốc có định hướng `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPA
 
 ## Giữ cấu hình riêng
 
-Không commit `.env`, `.env.local-db`, `.env.local`, password, token, key hoặc dump dữ liệu. Xem `git diff --cached --name-only` trước khi commit. Khi bí mật đã bị push, đổi bí mật đó; `.gitignore` không tự xóa lịch sử.
+Không commit `.env`, `.env`, `.env.local`, password, token, key hoặc dump dữ liệu. Xem `git diff --cached --name-only` trước khi commit. Khi bí mật đã bị push, đổi bí mật đó; `.gitignore` không tự xóa lịch sử.

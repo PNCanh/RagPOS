@@ -16,7 +16,7 @@ Tài liệu này ghi các điểm SRS để mở hoặc mâu thuẫn và cách n
 | Cổng thanh toán QR | **2026-12-21 (app-fix T02): bỏ QR, POS chỉ thu tiền mặt.** Đã gỡ mock provider và endpoint `mock/confirm|fail`. Giữ `PaymentProviderPort` và luồng QR ở backend (webhook `POST /api/payments/webhooks/{provider}` kiểm HMAC-SHA256 trên raw body, `PAYMENT_WEBHOOK_SECRET`) để gắn nhà cung cấp thật sau này. Khi chưa có nhà cung cấp, tạo QR trả `409 QR_INTEGRATION_UNAVAILABLE` (app-fix T09: từ 503, vì 5xx làm Order giữ lượt QR và chặn thu tiền mặt), webhook trả `404 UNKNOWN_PROVIDER`. | SRS nhắc VietQR (1.1) và VNPay (6.4) nhưng chưa chốt nhà cung cấp. |
 | LLM | Spring AI, API tương thích OpenAI (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL`). Không có key: tìm kiếm full-text và trả điều khoản + trích dẫn theo mẫu, không sinh văn bản. | Demo chạy được offline. |
 | Đa chi nhánh | Không có trong MVP (SRS 2.4.2). Màn hình "Danh sách chi nhánh" đổi thành "Thông tin hộ kinh doanh". | |
-| Chạy demo | `docker compose --env-file .env.local-db -f compose.local.yaml up -d --build --wait`; mỗi JVM giới hạn `-Xmx256m`. | SRS 2.3, 6.5. |
+| Chạy demo | `docker compose --env-file .env -f compose.local.yaml up -d --build --wait`; mỗi JVM giới hạn `-Xmx256m`. | SRS 2.3, 6.5. |
 | Persistence theo service | `authentication-service` và `customer-service`: JPA/Hibernate (`ddl-auto=validate`). `product`, `inventory`, `order`, `payment`: `JdbcClient` + SQL viết tay (inventory/order có starter JPA trong pom nhưng không có entity). `report`, `rag`: `JdbcTemplate`. Schema chỉ do bootstrap và migration tạo, service không tự sửa bảng. | |
 
 ## Nghiệp vụ (các điểm SRS yêu cầu nhóm chốt)

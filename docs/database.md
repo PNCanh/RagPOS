@@ -93,7 +93,7 @@ $env:PGSSLMODE="require"
 psql -h YOUR_UNPOOLED_HOST -U ADMIN_ROLE -d MAINTENANCE_DB -W -v ON_ERROR_STOP=1 -f infra/postgres/bootstrap.psql
 ```
 
-Thay placeholder bằng thông tin hệ thống của bạn; không đưa mật khẩu vào lệnh hoặc repository. Sau khi tạo, đặt mật khẩu riêng cho từng role bằng `\password` trong psql rồi điền `.env` cloud. Nếu bootstrap bị nhà cung cấp từ chối quyền, dừng và xử lý theo cơ chế provisioning của nền tảng; không trỏ lại mọi service vào một database chung.
+Thay placeholder bằng thông tin hệ thống của bạn; không đưa mật khẩu vào lệnh hoặc repository. Sau khi tạo, đặt mật khẩu riêng cho từng role bằng `\password` trong psql rồi điền `.env.cloud`. Nếu bootstrap bị nhà cung cấp từ chối quyền, dừng và xử lý theo cơ chế provisioning của nền tảng; không trỏ lại mọi service vào một database chung.
 
 Sau bootstrap, áp dụng lần lượt các file trong `infra/postgres/migrations/<db>/` cho từng database bằng psql với cùng tài khoản quản trị.
 

@@ -1,6 +1,6 @@
 # Local stack. Default: fast start from existing images. -Service web,order-service: rebuild only those.
 # -Full: rebuild every image, then seed demo data. -Seed: only seed the running stack.
-# The first run (no .env.local-db or a missing image) switches to -Full.
+# The first run (no .env or a missing image) switches to -Full.
 param(
     [switch]$Full,
     [switch]$Seed,
@@ -8,7 +8,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
-$envFile = '.env.local-db'
+$envFile = '.env'
+# Older checkouts kept local secrets in .env.local-db: move them so the same volumes keep working.
+if (-not (Test-Path $envFile) -and (Test-Path '.env.local-db')) {
+    Move-Item '.env.local-db' $envFile
+    Write-Host 'Renamed .env.local-db to .env.'
+}
 $composeArgs = @('--env-file', $envFile, '-f', 'compose.local.yaml')
 $started = Get-Date
 $Service = @($Service | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -38,7 +43,7 @@ if (-not (Test-Path $envFile)) {
     Write-Host 'First run: building every image and seeding demo data.'
     @('APP_ENV=local','POSTGRES_PORT=5433','WEB_PORT=3000','GATEWAY_PORT=8080','AUTH_PORT=8081','INVENTORY_PORT=8082','ORDER_PORT=8083','RAG_PORT=8084','REPORT_PORT=8085','NEO4J_HTTP_PORT=7474','NEO4J_BOLT_PORT=7687') |
         Set-Content -Encoding ASCII $envFile
-    Write-Host 'Created private .env.local-db. Existing cloud .env was kept.'
+    Write-Host 'Created private .env.'
 }
 # Add every secret compose.local.yaml needs that the file does not have yet; existing values are never changed.
 $keys = @('POSTGRES_PASSWORD','AUTH_DB_PASSWORD','PRODUCT_DB_PASSWORD','CUSTOMER_DB_PASSWORD','INVENTORY_DB_PASSWORD','SALES_DB_PASSWORD','PAYMENT_DB_PASSWORD','REPORT_DB_PASSWORD','KNOWLEDGE_DB_PASSWORD','NEO4J_PASSWORD','JWT_SECRET','INTERNAL_AUTH_SECRET','PAYMENT_INTERNAL_TOKEN','PAYMENT_WEBHOOK_SECRET','INVENTORY_INTERNAL_SERVICE_CREDENTIAL','PRODUCT_INTERNAL_SERVICE_CREDENTIAL','ORDER_PRODUCT_CREDENTIAL','ORDER_INVENTORY_CREDENTIAL','ORDER_INVENTORY_CLOSE_CREDENTIAL','BOOTSTRAP_ADMIN_PASSWORD')
@@ -57,7 +62,7 @@ try {
         Add-Content -Encoding ASCII $envFile "$key=$value"
     }
 } finally { $rng.Dispose() }
-# Add non-secret Auth/Gateway defaults missing from .env.local-db without overwriting existing values.
+# Add non-secret Auth/Gateway defaults missing from .env without overwriting existing values.
 $existingPort = (Get-Content $envFile | Where-Object { $_ -match '^WEB_PORT=' } | Select-Object -Last 1) -replace '^WEB_PORT=', ''
 $webPort = if ($existingPort) { $existingPort } else { '3000' }
 $defaults = [ordered]@{

@@ -9,7 +9,7 @@
    .venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
 
-3. Đặt `GEMINI_API_KEY` trong file `.env`. Có thể đặt `GEMINI_MODEL`; mặc định là `gemini-3.5-flash-lite`. Câu hỏi và các đoạn tài liệu được gửi tới Gemini.
+3. Đặt `GEMINI_API_KEY` trong file `.env` ở thư mục gốc repo (file env chung của dự án). Có thể đặt `GEMINI_MODEL`; mặc định là `gemini-3.5-flash-lite`. Câu hỏi và các đoạn tài liệu được gửi tới Gemini.
 4. Chạy một lệnh để bắt đầu hội thoại liên tục:
 
    ```cmd

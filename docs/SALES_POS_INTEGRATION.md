@@ -81,7 +81,7 @@ Các payload dưới đây mô tả dữ liệu cần thống nhất. Các độ
 
 ### Với các dịch vụ thật
 
-1. Trên máy có Docker, tại thư mục gốc chạy `./scripts/start-local.ps1`. Nếu stack đã chạy từ bản cũ, build lại Gateway và Order bằng `docker compose --env-file .env.local-db -f compose.local.yaml up -d --build api-gateway order-service`.
+1. Trên máy có Docker, tại thư mục gốc chạy `./scripts/start-local.ps1`. Nếu stack đã chạy từ bản cũ, build lại Gateway và Order bằng `docker compose --env-file .env -f compose.local.yaml up -d --build api-gateway order-service`.
 2. Đăng nhập bằng tài khoản của hộ kinh doanh thử đã kích hoạt qua `POST http://localhost:8081/api/auth/login` với các trường `identifier`, `password` và tùy chọn `tenantCode`. Dùng một HTTP client có kho cookie và chuyển riêng giá trị cookie access thành header Bearer trong cùng phiên thử. Không in giá trị cookie hoặc ghi vào tài liệu.
 3. Qua Gateway, tạo đơn bằng khóa duy nhất và lưu `orderId` từ `201`. Gửi lại cùng khóa để thấy cùng ID. Đọc chi tiết và gọi `GET /api/orders?status=DRAFT` để kiểm tra đơn xuất hiện trong danh sách.
 4. Sau khi hợp đồng Catalog sẵn sàng, thêm sản phẩm của tenant từ Catalog, gọi `PATCH` để đổi số lượng rồi gọi `PUT .../discount` bằng phiên có quyền. Đọc lại để kiểm tra tiền gốc, khoản giảm và số phải thu.

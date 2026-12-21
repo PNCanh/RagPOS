@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Dedicated Auth & Gateway Edge Security end-to-end verification through api-gateway.
 //
-//   node scripts/e2e-auth-security.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
+//   node scripts/e2e-auth-security.mjs [--base-url http://localhost:8080] [--env-file .env] [--admin-password ...]
 //
 // Node 20+, zero extra packages. Covers 6 security groups:
 //   1. Gateway Edge Security (/internal/** block, CSRF Origin Guard with cookie-only requests, spoofed header stripping)

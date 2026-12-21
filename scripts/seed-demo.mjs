@@ -2,7 +2,7 @@
 // Demo data for a local RagPOS stack, created through the public API so every rule of the services applies.
 // Idempotent: run it again and existing tenant, staff, categories, products and stock are left alone.
 //
-//   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
+//   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env] [--admin-password ...]
 //
 // Result: tenant "Tạp hóa Hoa Mai" (ACTIVE) with Chủ hộ, Quản lý, Thu ngân and Nhân viên kho (passwords below, PIN
 // for the three staff), 1 category, 10 products with opening stock and low-stock thresholds, 4 customers, and 15

@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from .settings import RagSettings
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT.parent / '.env')
+load_dotenv(ROOT.parents[2] / '.env')  # the repository's single .env
 
 def normalize(s):
     return ''.join(c for c in unicodedata.normalize('NFD',s.lower().replace('đ','d')) if unicodedata.category(c)!='Mn')

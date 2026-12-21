@@ -7,7 +7,7 @@
 #   scripts/e2e.sh down    remove the isolated stack and its volumes
 #
 # The stack runs under the Compose project "ragpos_e2e" (own containers and volumes, own host ports
-# 18xxx), so it never touches the ragpos_local_* data. Secrets come from .env.local-db; nothing is
+# 18xxx), so it never touches the ragpos_local_* data. Secrets come from .env; nothing is
 # printed. State (generated env file, admin password) is kept in $E2E_STATE_DIR.
 #
 # Run against an already running stack instead: E2E_GATEWAY_URL=http://localhost:8080 \
@@ -38,14 +38,14 @@ compose() {
 }
 
 prepare_state() {
-  [ -f .env.local-db ] || { echo '.env.local-db is missing; run scripts/start-local.sh once to create it' >&2; exit 2; }
+  [ -f .env ] || { echo '.env is missing; run scripts/start-local.sh once to create it' >&2; exit 2; }
   mkdir -p "$STATE_DIR"
   if [ ! -f "$STATE_DIR/admin_password" ]; then
     (umask 077; od -An -N18 -tx1 /dev/urandom | tr -d ' \n' > "$STATE_DIR/admin_password")
   fi
-  # Same secrets as .env.local-db; own host ports so the stack can run beside the user's one.
+  # Same secrets as .env; own host ports so the stack can run beside the user's one.
   (umask 077
-   grep -Ev '^(POSTGRES_PORT|WEB_PORT|GATEWAY_PORT|AUTH_PORT|INVENTORY_PORT|ORDER_PORT|RAG_PORT|REPORT_PORT|NEO4J_HTTP_PORT|NEO4J_BOLT_PORT|CUSTOMER_PORT|PRODUCT_PORT|PAYMENT_PORT)=' .env.local-db > "$ENV_FILE"
+   grep -Ev '^(POSTGRES_PORT|WEB_PORT|GATEWAY_PORT|AUTH_PORT|INVENTORY_PORT|ORDER_PORT|RAG_PORT|REPORT_PORT|NEO4J_HTTP_PORT|NEO4J_BOLT_PORT|CUSTOMER_PORT|PRODUCT_PORT|PAYMENT_PORT)=' .env > "$ENV_FILE"
    printf '%s\n' POSTGRES_PORT=15433 WEB_PORT=13000 GATEWAY_PORT=$GATEWAY_PORT AUTH_PORT=18081 INVENTORY_PORT=18082 \
      ORDER_PORT=18083 RAG_PORT=18084 REPORT_PORT=18085 PRODUCT_PORT=18086 CUSTOMER_PORT=18087 PAYMENT_PORT=18088 \
      NEO4J_HTTP_PORT=17474 NEO4J_BOLT_PORT=17687 >> "$ENV_FILE")

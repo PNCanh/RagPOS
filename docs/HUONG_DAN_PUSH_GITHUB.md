@@ -30,7 +30,7 @@ Nếu `pull` báo lỗi, xử lý lỗi trước khi tiếp tục. Nếu tên nh
 Giải nén ZIP sản phẩm ở nơi khác. Mở thư mục `RagPOS` bên trong, chép toàn bộ **nội dung** vào thư mục clone và chọn thay thế file trùng.
 
 - Giữ `.git` của bản clone để bảo toàn lịch sử và kết nối GitHub.
-- Giữ `.env` và `.env.local-db` riêng nếu đã có; ZIP không chứa các file mật khẩu này.
+- Giữ `.env` và `.env.cloud` nếu đã có; ZIP không chứa các file mật khẩu này.
 - Không tạo `RagPOS/RagPOS`. Các file `compose.yaml`, `compose.local.yaml` phải nằm ở root clone cùng `web`, `services`.
 - Không chép root của bộ `RagPOS_Database_Starter` độc lập trước đây vào RagPOS; bản tích hợp đúng đặt SQL tại `infra/postgres`.
 
@@ -61,10 +61,10 @@ git add .
 git diff --cached --name-only
 ```
 
-Danh sách phải không có `.env`, `.env.local-db`, bản dump/backup, `target`, `.next` hoặc `node_modules`. `.gitignore` loại các file này nếu trước đó chưa được Git theo dõi. Nếu `.env` hoặc `.env.local-db` đã bị theo dõi, bỏ khỏi commit tương lai nhưng giữ file trên máy:
+Danh sách phải không có `.env`, `.env.cloud`, bản dump/backup, `target`, `.next` hoặc `node_modules`. `.gitignore` loại các file này nếu trước đó chưa được Git theo dõi. Nếu `.env` hoặc `.env.cloud` đã bị theo dõi, bỏ khỏi commit tương lai nhưng giữ file trên máy:
 
 ```bash
-git rm --cached --ignore-unmatch .env .env.local-db
+git rm --cached --ignore-unmatch .env .env.cloud
 ```
 
 Nếu mật khẩu thật từng được push lên GitHub, đổi mật khẩu đó; thêm `.gitignore` hoặc bỏ theo dõi file không xóa bí mật khỏi lịch sử cũ.

@@ -93,7 +93,7 @@ export function readEnvFile(file) {
 }
 
 /**
- * Common command line: --base-url (gateway), --env-file (defaults to .env.local-db, then .env.example),
+ * Common command line: --base-url (gateway), --env-file (defaults to .env, then .env.example),
  * --admin-password (else BOOTSTRAP_ADMIN_PASSWORD from the environment or the env file). The names used by
  * scripts/e2e.sh (E2E_GATEWAY_URL, E2E_ADMIN_PASSWORD, E2E_ADMIN_EMAIL) are accepted as fallbacks.
  */
@@ -106,7 +106,7 @@ export function readOptions(extra = {}) {
       ...extra,
     },
   });
-  const envFile = values["env-file"] ?? (existsSync(".env.local-db") ? ".env.local-db" : ".env.example");
+  const envFile = values["env-file"] ?? (existsSync(".env") ? ".env" : ".env.example");
   const env = { ...readEnvFile(envFile), ...process.env };
   const baseUrl = values["base-url"] ?? env.RAGPOS_BASE_URL ?? env.E2E_GATEWAY_URL ?? `http://localhost:${env.GATEWAY_PORT ?? 8080}`;
   const adminPassword = values["admin-password"] ?? env.BOOTSTRAP_ADMIN_PASSWORD ?? env.E2E_ADMIN_PASSWORD ?? "";
