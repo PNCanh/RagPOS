@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -43,6 +44,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import com.ragpos.order_service.adapter.out.client.AuthProfileClient;
+import com.ragpos.order_service.adapter.out.client.InventoryHttpClient;
+import com.ragpos.order_service.adapter.out.client.StubServer;
 import com.ragpos.order_service.application.command.CompleteCashOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder;
 import com.ragpos.order_service.application.command.CreateDraftOrder.RequestConflict;
@@ -57,6 +60,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +69,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -483,10 +489,110 @@ class DraftOrderIntegrationTests {
                 SELECT operation_id FROM operation_requests WHERE tenant_id = ?
                   AND operation_type = 'RESERVE_ORDER' AND request_key = ?
                 """, UUID.class, tenant, order.toString());
-        doReturn(Optional.of(reservation)).when(inventory).reserve(tenant, order, attempt,
-                List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))));
+        doReturn(Optional.of(reservation)).when(inventory).reserve(eq(tenant), eq(order), eq(attempt),
+                argThat(lines -> lines.size() == 1 && productId.equals(lines.getFirst().productId())
+                        && new BigDecimal("2.000").equals(lines.getFirst().quantity())));
         lifecycle.confirm(tenant, ACTOR, order);
         assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {25000, 26000})
+    void priceChangeUpdatesDraftThenRequiresAConfirmationWithANewOperation(int newPrice) throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID order = createDraftOrder.execute(tenant, ACTOR, "p15").orderId();
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(
+                new Product("SKU-1", "Sample", "kg", 3, new BigDecimal("25000"), "VND", 3L)));
+        editDraftOrder.add(tenant, ACTOR, order, productId, new BigDecimal("2"));
+        editDraftOrder.setDiscount(tenant, ACTOR, order, productId, new BigDecimal("1000"));
+        UUID item = jdbc.queryForObject("SELECT order_item_id FROM order_items WHERE order_id = ?", UUID.class, order);
+        when(catalog.findActive(tenant, productId)).thenReturn(Optional.of(
+                new Product("SKU-1", "Sample", "kg", 3, BigDecimal.valueOf(newPrice), "VND", 4L)));
+        var attempts = new java.util.ArrayList<UUID>();
+        UUID reservation = UUID.randomUUID();
+        when(inventory.reserve(eq(tenant), eq(order), any(), any())).thenAnswer(call -> {
+            attempts.add(call.getArgument(2));
+            List<ManageOrderLifecycle.StockItem> lines = call.getArgument(3);
+            var line = lines.getFirst();
+            if (attempts.size() == 1) {
+                assertEquals(3L, line.expectedProductVersion());
+                throw new ManageOrderLifecycle.PriceChanged(List.of(new ManageOrderLifecycle.PriceChange(
+                        item, productId, BigDecimal.valueOf(newPrice), "ACTIVE", null)));
+            }
+            assertEquals(4L, line.expectedProductVersion());
+            assertEquals(BigDecimal.valueOf(newPrice).setScale(2), line.expectedUnitPrice());
+            return Optional.of(reservation);
+        });
+        String authHeader = "Bearer p15";
+        when(auth.authenticate(authHeader, null)).thenReturn(new AuthProfileClient.Profile(ACTOR, tenant,
+                Set.of("sales.order.create"), false, false));
+        var mvc = MockMvcBuilders.webAppContextSetup(web).build();
+        var confirm = post("/api/orders/{id}/confirm", order).header("Authorization", authHeader);
+        mvc.perform(confirm).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("PRICE_CHANGED_BEFORE_RESERVE"))
+                .andExpect(jsonPath("$.lineErrors[0].currentSellingPrice").value(newPrice));
+        assertEquals("DRAFT", orderStatus(tenant, order));
+        assertEquals(BigDecimal.valueOf(newPrice * 2L - 1000).setScale(2), jdbc.queryForObject(
+                "SELECT total_amount FROM orders WHERE order_id = ?", BigDecimal.class, order));
+        verifyNoInteractions(payment);
+        mvc.perform(confirm).andExpect(status().isNoContent());
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        assertEquals(2, attempts.size());
+        assertNotEquals(attempts.getFirst(), attempts.getLast());
+    }
+
+    @Test
+    void doesNotCallPaymentForAnExpiredReservationOnNewCashCheckout() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        doThrow(new ManageOrderLifecycle.Conflict("Reservation expired"))
+                .when(inventory).requirePayable(tenant, order, reservation);
+        assertThrows(ManageOrderLifecycle.Conflict.class, () ->
+                cashCheckout.execute(tenant, ACTOR, order, "expired-cash", new BigDecimal("25000")));
+        assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
+        verifyNoInteractions(payment);
+        verify(inventory, never()).issue(eq(tenant), eq(order), any(), any());
+    }
+
+    @Test
+    void cashCompletesFromInventoryLedgerAfterIssueResponseIsLost() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        UUID reservation = reserve(tenant, order);
+        UUID item = jdbc.queryForObject("SELECT order_item_id FROM order_items WHERE order_id = ?", UUID.class, order);
+        UUID paymentId = UUID.randomUUID();
+        UUID stockOperation = UUID.randomUUID();
+        Instant paidAt = Instant.parse("2026-12-18T09:01:00Z");
+        try (var server = new StubServer()) {
+            var client = new InventoryHttpClient(JdbcClient.create(jdbc), server.url(), "inventory-test");
+            doReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, paidAt)))
+                    .when(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(),
+                            any(), eq("VND"), any());
+            when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenAnswer(call ->
+                    client.issue(tenant, order, reservation, call.getArgument(3)));
+            server.router = call -> {
+                if ("POST".equals(call.method())) {
+                    return new StubServer.Reply(503, "{}");
+                }
+                return new StubServer.Reply(200, """
+                        {"reservationId":"%s","orderId":"%s","status":"COMMITTED","stockOperationId":"%s",
+                         "items":[{"orderItemId":"%s","productId":"%s","quantity":2}],
+                         "lineTransactions":[{"orderItemId":"%s","productId":"%s","saleTransactionId":"%s"}]}
+                        """.formatted(reservation, order, stockOperation, item, product, item, product, UUID.randomUUID()));
+            };
+            cashCheckout.execute(tenant, ACTOR, order, "cash-lost-issue-response", new BigDecimal("25000"));
+            assertEquals("COMPLETED", orderStatus(tenant, order));
+            assertEquals(stockOperation, jdbc.queryForObject(
+                    "SELECT stock_operation_id FROM orders WHERE order_id = ?", UUID.class, order));
+            var proof = tools.jackson.databind.json.JsonMapper.builder().build().readTree(server.calls.getFirst().body());
+            assertEquals(paymentId.toString(), proof.path("paymentId").asText());
+            assertEquals(paidAt.toString(), proof.path("paidAt").asText());
+            assertEquals(item.toString(), proof.path("items").get(0).path("orderItemId").asText());
+            assertEquals(2, server.calls.size());
+        }
     }
 
     @Test
@@ -742,7 +848,8 @@ class DraftOrderIntegrationTests {
                 .andExpect(jsonPath("$.items[0].unitPrice").value(12500));
 
         when(inventory.reserve(eq(tenant), eq(orderId), any(),
-                eq(List.of(new ManageOrderLifecycle.StockItem(productId, new BigDecimal("2.000"))))))
+                argThat(lines -> lines.size() == 1 && productId.equals(lines.getFirst().productId())
+                        && new BigDecimal("2.000").equals(lines.getFirst().quantity()))))
                 .thenReturn(Optional.of(reservation));
         mvc.perform(post(orderPath + "/confirm").header("Authorization", authorization))
                 .andExpect(status().isNoContent());

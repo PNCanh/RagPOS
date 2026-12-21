@@ -32,13 +32,13 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
         int inserted = itemSql("""
                 INSERT INTO order_items (order_item_id, tenant_id, order_id, product_id, sku_snapshot,
                     product_name_snapshot, unit_snapshot, quantity_scale_snapshot, quantity, unit_price,
-                    gross_line_amount, line_discount_amount)
-                VALUES (:itemId, :tenant, :order, :product, :sku, :name, :unit, :scale, :quantity, :price, :gross, 0)
+                    gross_line_amount, line_discount_amount, product_version_snapshot)
+                VALUES (:itemId, :tenant, :order, :product, :sku, :name, :unit, :scale, :quantity, :price, :gross, 0, :version)
                 ON CONFLICT (tenant_id, order_id, product_id) DO NOTHING
                 """, tenantId, orderId, productId)
                 .param("itemId", UUID.randomUUID()).param("sku", product.sku()).param("name", product.name())
                 .param("unit", product.unit()).param("scale", product.quantityScale()).param("quantity", quantity)
-                .param("price", product.price()).param("gross", gross).update();
+                .param("price", product.price()).param("gross", gross).param("version", product.version()).update();
         if (inserted == 0) {
             throw new Conflict("Product already exists on the order");
         }

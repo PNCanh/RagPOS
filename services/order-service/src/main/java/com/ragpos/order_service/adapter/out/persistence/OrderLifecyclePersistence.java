@@ -11,6 +11,7 @@ import com.ragpos.order_service.application.command.ApplyReservationExpired;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.PriceChange;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.ReservationAttempt;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.StockItem;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Unavailable;
@@ -106,10 +107,15 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
             throw new Conflict("Only a draft order can be confirmed");
         }
         List<StockItem> items = orderSql("""
-                SELECT product_id, quantity FROM order_items
+                SELECT order_item_id, product_id, quantity, unit_snapshot, quantity_scale_snapshot, unit_price,
+                    product_version_snapshot
+                FROM order_items
                 WHERE tenant_id = :tenant AND order_id = :order ORDER BY product_id
                 """, tenantId, orderId).query((row, index) -> new StockItem(
-                        row.getObject("product_id", UUID.class), row.getBigDecimal("quantity"))).list();
+                        row.getObject("order_item_id", UUID.class), row.getObject("product_id", UUID.class),
+                        row.getBigDecimal("quantity"), row.getString("unit_snapshot"),
+                        row.getInt("quantity_scale_snapshot"), row.getBigDecimal("unit_price"),
+                        row.getObject("product_version_snapshot", Long.class))).list();
         if (items.isEmpty()) {
             throw new Conflict("An order must have at least one item");
         }
@@ -175,6 +181,40 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
                 WHERE tenant_id = :tenant AND order_id = :order
                 """, tenantId, orderId).param("reservation", reservationId).update();
         history(tenantId, actorId, orderId, "CONFIRM_ORDER", "DRAFT", "AWAITING_PAYMENT");
+    }
+
+    @Override
+    @Transactional
+    public void repriceDraft(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, List<PriceChange> changes) {
+        finishConfirmation(tenantId, actorId, orderId, operationId, null);
+        int changed = 0;
+        for (PriceChange line : changes) {
+            if (line.currentSellingPrice() == null || line.currentSellingPrice().signum() < 0
+                    || line.orderItemId() == null || line.productId() == null
+                    || !"ACTIVE".equals(line.currentProductStatus())) {
+                continue;
+            }
+            changed += orderSql("""
+                    UPDATE order_items i SET unit_price = :price, gross_line_amount = ROUND(i.quantity * :price, 2),
+                        product_version_snapshot = :version, updated_at = CURRENT_TIMESTAMP
+                    WHERE i.tenant_id = :tenant AND i.order_id = :order AND i.order_item_id = :item AND i.product_id = :product
+                      AND :price < 10000000000000000 AND ROUND(i.quantity * :price, 2) >= i.line_discount_amount
+                      AND ROUND(i.quantity * :price, 2) + COALESCE((
+                          SELECT SUM(other.gross_line_amount) FROM order_items other
+                          WHERE other.tenant_id = :tenant AND other.order_id = :order AND other.order_item_id <> :item
+                      ), 0) < 10000000000000000
+                    """, tenantId, orderId).param("price", line.currentSellingPrice())
+                    .param("version", line.currentProductVersion()).param("item", line.orderItemId())
+                    .param("product", line.productId()).update();
+        }
+        if (changed > 0) {
+            orderSql("""
+                    UPDATE orders SET gross_amount = (
+                        SELECT SUM(gross_line_amount) FROM order_items WHERE tenant_id = :tenant AND order_id = :order
+                    ), updated_at = CURRENT_TIMESTAMP WHERE tenant_id = :tenant AND order_id = :order
+                    """, tenantId, orderId).update();
+            history(tenantId, actorId, orderId, "REFRESH_PRICES", "DRAFT", "DRAFT");
+        }
     }
 
     @Override

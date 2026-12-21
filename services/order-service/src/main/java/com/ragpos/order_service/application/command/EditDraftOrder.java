@@ -87,7 +87,11 @@ public class EditDraftOrder {
                                int quantityScale, BigDecimal sellingPrice, String currency) {
     }
 
-    public record Product(String sku, String name, String unit, int quantityScale, BigDecimal price, String currency) {
+    public record Product(String sku, String name, String unit, int quantityScale, BigDecimal price, String currency,
+                          Long version) {
+        public Product(String sku, String name, String unit, int quantityScale, BigDecimal price, String currency) {
+            this(sku, name, unit, quantityScale, price, currency, null);
+        }
     }
 
     public interface Store {
