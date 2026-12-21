@@ -30,7 +30,11 @@ public class ManageReturnReceipts {
 
 	public record LineRequest(UUID returnItemId, BigDecimal sellableQuantity, BigDecimal damagedQuantity,
 							  String conditionNote, BigDecimal receivedQuantity, DamageReasonCode damageReasonCode,
-                              String damageReasonDetail) {
+                              String damageReasonDetail, BigDecimal expectedReceivedQuantity) {
+        public LineRequest(UUID item, BigDecimal sellable, BigDecimal damaged, String note, BigDecimal received,
+                           DamageReasonCode code, String detail) {
+            this(item,sellable,damaged,note,received,code,detail,null);
+        }
         public LineRequest(UUID item, BigDecimal sellable, BigDecimal damaged, String note) {
             this(item,sellable,damaged,note,null,null,null);
         }
@@ -72,18 +76,13 @@ public class ManageReturnReceipts {
                 sellable = l.receivedQuantity().subtract(damaged);
             }
             String detail = clip(l.damageReasonDetail(), "damageReasonDetail");
-            if (damaged.signum() > 0 && (l.damageReasonCode() == null ||
-                    l.damageReasonCode() == DamageReasonCode.OTHER && detail == null)
-                    || damaged.signum() == 0 && (l.damageReasonCode() != null || detail != null)) {
-                throw DomainException.badRequest("INVALID_DAMAGE_REASON", "Chọn lý do cho hàng hỏng và mô tả nếu chọn Khác.");
-            }
             if (sellable.signum() < 0 || damaged.signum() < 0) {
 				throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng không được âm.");
 			}
-			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"), l.damageReasonCode(), detail);
+			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"), l.damageReasonCode(), detail, l.expectedReceivedQuantity());
 		}).toList();
 		return store.create(new CreateCommand(tenantId, actorUserId, key, request.returnId(),
-				clip(request.note(), "note"), lines, request.lines().stream().anyMatch(l -> l.receivedQuantity() != null)));
+				clip(request.note(), "note"), lines));
 	}
 
 	public ReceiptView get(UUID tenantId, UUID receiptId) {
@@ -107,7 +106,17 @@ public class ManageReturnReceipts {
         return store.incidents(tenant,receipt);
     }
 
-    public com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReturnSnapshot source(UUID tenant, UUID id) {
+    public ReturnReceiptStore.Link link(UUID tenant, UUID incident, UUID actor, boolean owner) {
+        return store.link(tenant,incident,actor,owner);
+    }
+
+    public List<ReceiptView> page(UUID tenant,String query,int page,int size) {
+        if (page<0 || size<1 || size>100 || query.length()>100)
+            throw DomainException.badRequest("INVALID_PAGE","Kiểm tra trang và nội dung tìm kiếm.");
+        return store.page(tenant,query.strip().toLowerCase(java.util.Locale.ROOT),page,size);
+    }
+
+    public ReturnReceiptStore.Source source(UUID tenant, UUID id) {
         return store.source(tenant,id);
     }
 

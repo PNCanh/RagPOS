@@ -40,7 +40,7 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 
 	public static final String OP_RETURN_IN = "RETURN_IN";
 	private static final String SELF = "inventory-service";
-	private static final Set<String> RECEIVABLE = Set.of("APPROVED", "PROCESSING", "COMPLETED");
+	private static final Set<String> RECEIVABLE = Set.of("APPROVED", "PROCESSING");
 
 	private final JdbcClient jdbc;
 	private final IdempotencyService idempotency;
@@ -76,25 +76,33 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				.map(l -> new HashLine(l.returnItemId(), l.sellableQuantity().stripTrailingZeros().toPlainString(),
 						l.damagedQuantity().stripTrailingZeros().toPlainString(), l.conditionNote(), l.damageReasonCode(), l.damageReasonDetail()))
 				.toList());
-		IdempotentRequest request = new IdempotentRequest(cmd.tenantId(), cmd.async() ? "CONFIRM_RETURN_RECEIPT" : OP_RETURN_IN, cmd.requestKey(),
+		// Existing keys keep their original identity. A missing legacy row cannot authorize a new RETURN_IN.
+        String operation = jdbc.sql("""
+                SELECT operation_type FROM operation_requests
+                WHERE tenant_id=:tenant AND operation_type='RETURN_IN' AND request_key=:key
+                """).param("tenant",cmd.tenantId()).param("key",cmd.requestKey())
+                .query(String.class).optional().orElse("CONFIRM_RETURN_RECEIPT");
+        IdempotentRequest request = new IdempotentRequest(cmd.tenantId(), operation, cmd.requestKey(),
 				idempotency.hash(cmd.actorUserId(), payload), cmd.actorUserId(), SELF);
 		return idempotency.execute(request, ReceiptView.class, operationId -> doCreate(cmd, lines, operationId));
 	}
 
 	private ReceiptView doCreate(CreateCommand cmd, List<LineInput> lines, UUID operationId) {
 		UUID tenantId = cmd.tenantId();
-		// Receipts of one return are serialized, so two keys cannot both claim the same remaining quantity.
-		jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(CAST(:lockKey AS text), 0))")
-				.param("lockKey", "inventory-return-receipt:" + tenantId + ":" + cmd.returnId())
-				.query(Integer.class)
-				.single();
-
-		ReturnSnapshot snapshot = sales.findReturn(tenantId, cmd.returnId())
+		// Validate new writes after idempotency lookup so pre-policy damage receipts remain replayable.
+        for (LineInput l : lines) {
+            if (l.damagedQuantity().signum() > 0 && (l.damageReasonCode() == null ||
+                    l.damageReasonCode() == DamageReasonCode.OTHER && l.damageReasonDetail() == null)
+                    || l.damagedQuantity().signum() == 0 && (l.damageReasonCode() != null || l.damageReasonDetail() != null)) {
+                throw DomainException.badRequest("INVALID_DAMAGE_REASON", "Chọn lý do cho hàng hỏng và mô tả nếu chọn Khác.");
+            }
+        }
+        ReturnSnapshot snapshot = sales.findReturn(tenantId, cmd.returnId())
 				.orElseThrow(() -> DomainException.notFound("RETURN_NOT_FOUND", "Không tìm thấy yêu cầu trả hàng."));
 		if (!cmd.returnId().equals(snapshot.returnId()) || !RECEIVABLE.contains(snapshot.status())
-                || Boolean.FALSE.equals(snapshot.canReceiveStock())
-                || (cmd.async() && ("COMPLETED".equals(snapshot.status()) || snapshot.stockReturnStatus() == null
-                    || !Set.of("PENDING","PARTIAL").contains(snapshot.stockReturnStatus())))) {
+                || !Boolean.TRUE.equals(snapshot.canReceiveStock())
+                || snapshot.stockReturnStatus() == null
+                    || !Set.of("PENDING","PARTIAL").contains(snapshot.stockReturnStatus())) {
 			throw DomainException.conflict("RETURN_NOT_RECEIVABLE",
 					"Yêu cầu trả hàng chưa được duyệt (trạng thái " + snapshot.status() + ").");
 		}
@@ -108,6 +116,12 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 						Map.of(line.returnItemId().toString(), "Dòng hàng không thuộc yêu cầu trả này."));
 			}
 		}
+
+		// Receipts of one return are serialized, so two keys cannot both claim the same remaining quantity.
+		jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(CAST(:lockKey AS text), 0))")
+				.param("lockKey", "inventory-return-receipt:" + tenantId + ":" + cmd.returnId())
+				.query(Integer.class)
+				.single();
 
 		Map<UUID, SaleOut> saleOuts = loadSaleOuts(tenantId, lines.stream()
 				.map(l -> allowed.get(l.returnItemId()).orderItemId()).toList());
@@ -159,12 +173,13 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				quantityErrors.put(key, "Phải nhận ít nhất một đơn vị (còn bán được hoặc hư hỏng).");
 				continue;
 			}
-			// Order can commit the cumulative callback before Inventory loses the response and rolls back.
-			// In that case accept only the exact missing quantity, then replay the same cumulative total.
 			BigDecimal alreadyReceived = confirmed.getOrDefault(line.returnItemId(), BigDecimal.ZERO);
-			BigDecimal gap = rl.receivedQuantity().subtract(alreadyReceived);
-			if (cmd.async() && gap.signum()>0 || (gap.signum() > 0 || "COMPLETED".equals(snapshot.status())) && received.compareTo(gap) != 0) {
-				exceedErrors.put(key, label(rl) + ": cần đối chiếu số lượng đã nhận với phiếu kho.");
+            if (line.expectedReceivedQuantity()!=null && line.expectedReceivedQuantity().compareTo(alreadyReceived)!=0) {
+                exceedErrors.put(key, "Số đã nhận thay đổi. Tải lại yêu cầu trước khi lập phiếu khác.");
+                continue;
+            }
+            if (rl.receivedQuantity().compareTo(alreadyReceived)>0) {
+                exceedErrors.put(key, label(rl) + ": cần đối chiếu số lượng đã nhận với phiếu kho.");
 				continue;
 			}
 			already.put(line.returnItemId(), alreadyReceived);
@@ -186,7 +201,7 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 			throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng nhận không hợp lệ.", quantityErrors);
 		}
 		if (!exceedErrors.isEmpty()) {
-			throw new DomainException(HttpStatus.CONFLICT, cmd.async() ? "RETURN_ALLOWANCE_EXCEEDED" : "RECEIVED_EXCEEDS_APPROVED",
+			throw new DomainException(HttpStatus.CONFLICT, "RECEIVED_EXCEEDS_APPROVED",
 					"Số lượng nhận vượt số lượng được duyệt trả.", exceedErrors);
 		}
 
@@ -307,9 +322,9 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 
 		ReceiptView view = find(tenantId, receiptId).orElseThrow();
 		view = new ReceiptView(view.receiptId(), view.returnId(), view.orderId(), view.status(), view.receivedBy(),
-				view.receivedAt(), view.note(), operationId, view.createdAt(), view.items());
+				view.receivedAt(), view.note(), operationId, view.createdAt(), view.items(), snapshot.orderNumber());
 
-		// Last step: an order-service failure throws and rolls back the receipt and the stock (fail closed).
+		// Sales accepts monotonic cumulative quantities, including fully damaged items.
 		List<ReceivedLine> cumulative = ordered.stream()
 				.map(l -> new ReceivedLine(l.returnItemId(),
 						already.get(l.returnItemId()).add(l.sellableQuantity()).add(l.damagedQuantity())))
@@ -324,14 +339,10 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
                     """).param("tenant",tenantId).param("op",operationId).param("actor",cmd.actorUserId())
                     .param("id",receiptId).param("json",json).update();
         }
-        if (cmd.async()) {
-            outboxStore.enqueue(tenantId,"RETURN_RECEIPT_CONFIRMED",1,"RETURN_RECEIPT",receiptId,
+        outboxStore.enqueue(tenantId,"RETURN_RECEIPT_CONFIRMED",1,"RETURN_RECEIPT",receiptId,
                     objectMapper.writeValueAsString(Map.of("actorId",cmd.actorUserId(),"returnId",cmd.returnId(),
                             "operationId",operationId,"lines",cumulative)));
-        } else {
-            sales.reportStockReceived(tenantId, cmd.actorUserId(), cmd.returnId(), cumulative, operationId);
-        }
-		return view;
+        return view;
 	}
 
 	// ---------------------------------------------------------------- read
@@ -340,10 +351,14 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 	public Optional<ReceiptView> find(UUID tenantId, UUID receiptId) {
 		return jdbc.sql("""
 				SELECT r.receipt_id, r.return_id, r.order_id, r.status, r.received_by, r.received_at, r.note, r.created_at,
-				       (SELECT o.operation_id FROM operation_requests o
-				         WHERE o.tenant_id = r.tenant_id AND o.operation_type IN ('RETURN_IN','CONFIRM_RETURN_RECEIPT')
-				           AND o.result_data ->> 'receiptId' = r.receipt_id::text LIMIT 1) AS operation_id
-				FROM return_receipts r
+				       op.operation_id, op.order_number
+                FROM return_receipts r
+                LEFT JOIN LATERAL (
+                    SELECT o.operation_id, o.result_data ->> 'orderNumber' AS order_number
+                    FROM operation_requests o
+                    WHERE o.tenant_id = r.tenant_id AND o.operation_type IN ('RETURN_IN','CONFIRM_RETURN_RECEIPT')
+                      AND o.result_data ->> 'receiptId' = r.receipt_id::text LIMIT 1
+                ) op ON true
 				WHERE r.tenant_id = :tenantId AND r.receipt_id = :receiptId
 				""")
 				.param("tenantId", tenantId)
@@ -355,19 +370,34 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 
 	@Override
 	public List<ReceiptView> list(UUID tenantId, UUID returnId, int limit) {
+        return search(tenantId,returnId,"",0,limit);
+    }
+
+    @Override
+    public List<ReceiptView> page(UUID tenant, String query, int page, int size) {
+        return search(tenant,null,query,(long)page*size,size);
+    }
+
+    private List<ReceiptView> search(UUID tenantId,UUID returnId,String query,long offset,int limit) {
 		return jdbc.sql("""
 				SELECT r.receipt_id, r.return_id, r.order_id, r.status, r.received_by, r.received_at, r.note, r.created_at,
-				       (SELECT o.operation_id FROM operation_requests o
-				         WHERE o.tenant_id = r.tenant_id AND o.operation_type IN ('RETURN_IN','CONFIRM_RETURN_RECEIPT')
-				           AND o.result_data ->> 'receiptId' = r.receipt_id::text LIMIT 1) AS operation_id
-				FROM return_receipts r
+				       op.operation_id, op.order_number
+                FROM return_receipts r
+                LEFT JOIN LATERAL (
+                    SELECT o.operation_id, o.result_data ->> 'orderNumber' AS order_number
+                    FROM operation_requests o
+                    WHERE o.tenant_id = r.tenant_id AND o.operation_type IN ('RETURN_IN','CONFIRM_RETURN_RECEIPT')
+                      AND o.result_data ->> 'receiptId' = r.receipt_id::text LIMIT 1
+                ) op ON true
 				WHERE r.tenant_id = :tenantId AND (CAST(:returnId AS uuid) IS NULL OR r.return_id = CAST(:returnId AS uuid))
-				ORDER BY r.created_at DESC, r.receipt_id
-				LIMIT :limit
+				  AND (:q='' OR strpos(r.receipt_id::text,:q)>0 OR strpos(r.return_id::text,:q)>0
+                       OR strpos(r.order_id::text,:q)>0 OR strpos(lower(op.order_number),:q)>0)
+                ORDER BY r.created_at DESC, r.receipt_id
+                LIMIT :limit OFFSET :offset
 				""")
 				.param("tenantId", tenantId)
 				.param("returnId", returnId)
-				.param("limit", limit)
+				.param("limit", limit).param("q",query).param("offset",offset)
 				.query((rs, n) -> header(rs))
 				.list().stream().map(h -> withItems(tenantId, h)).toList();
 	}
@@ -377,7 +407,7 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				rs.getObject("receipt_id", UUID.class), rs.getObject("return_id", UUID.class),
 				rs.getObject("order_id", UUID.class), rs.getString("status"), rs.getObject("received_by", UUID.class),
 				toInstant(rs.getTimestamp("received_at")), rs.getString("note"), rs.getObject("operation_id", UUID.class),
-				toInstant(rs.getTimestamp("created_at")), List.of());
+				toInstant(rs.getTimestamp("created_at")), List.of(), rs.getString("order_number"));
 	}
 
 	private ReceiptView withItems(UUID tenantId, ReceiptView h) {
@@ -399,13 +429,54 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
                         DamageReasonCode.valueOf(rs.getString("damage_reason_code")),rs.getString("damage_reason_detail")))
 				.list();
 		return new ReceiptView(h.receiptId(), h.returnId(), h.orderId(), h.status(), h.receivedBy(), h.receivedAt(),
-				h.note(), h.stockOperationId(), h.createdAt(), items);
+				h.note(), h.stockOperationId(), h.createdAt(), items, h.orderNumber());
 	}
 
 	@Override
-    public ReturnSnapshot source(UUID tenant, UUID id) {
-        return sales.findReturn(tenant,id).orElseThrow(() ->
+    public Link link(UUID tenant, UUID incident, UUID actor, boolean owner) {
+        return jdbc.sql("""
+                SELECT i.receipt_id,i.product_id,c.count_id,c.delta_quantity,a.adjustment_id,a.status AS adjustment_status
+                FROM return_discrepancy_incidents i LEFT JOIN stock_counts c
+                  ON c.tenant_id=i.tenant_id AND c.product_id=i.product_id AND c.count_id=i.linked_count_id
+                  AND c.source_incident_id=i.incident_id AND (:owner OR c.counted_by=:actor)
+                LEFT JOIN stock_adjustment_requests a ON a.tenant_id=c.tenant_id AND a.count_id=c.count_id
+                WHERE i.tenant_id=:tenant AND i.incident_id=:incident
+                """).param("tenant",tenant).param("incident",incident).param("actor",actor).param("owner",owner)
+                .query(Link.class).optional().orElseThrow(() -> DomainException.notFound("INCIDENT_NOT_FOUND","Không tìm thấy sự cố."));
+    }
+
+    @Override
+    public Source source(UUID tenant, UUID id) {
+        var snapshot = sales.findReturn(tenant,id).orElseThrow(() ->
                 DomainException.notFound("RETURN_NOT_FOUND","Không tìm thấy yêu cầu trả hàng."));
+        boolean eligible = Boolean.TRUE.equals(snapshot.canReceiveStock()) && RECEIVABLE.contains(snapshot.status())
+                && ("PENDING".equals(snapshot.stockReturnStatus()) || "PARTIAL".equals(snapshot.stockReturnStatus()));
+        var items = new java.util.ArrayList<SourceLine>();
+        boolean pending = false;
+        for (var line : snapshot.items()) {
+            var row = jdbc.sql("""
+                    SELECT b.quantity_scale,abs(s.quantity_delta)-coalesce(sum(i.received_quantity),0) AS available,
+                        coalesce(sum(i.sellable_quantity) FILTER(WHERE i.return_item_id=:item),0) AS good,
+                        coalesce(sum(i.damaged_quantity) FILTER(WHERE i.return_item_id=:item),0) AS bad
+                    FROM stock_transactions s JOIN inventory_balances b USING(tenant_id,product_id)
+                    LEFT JOIN (SELECT i.* FROM return_receipt_items i JOIN return_receipts h USING(tenant_id,receipt_id)
+                               WHERE h.status='CONFIRMED') i ON i.tenant_id=s.tenant_id AND i.sale_transaction_id=s.transaction_id
+                    WHERE s.tenant_id=:tenant AND s.order_id=:order AND s.order_item_id=:sold
+                      AND s.product_id=:product AND s.movement_type='SALE_OUT'
+                    GROUP BY b.quantity_scale,s.quantity_delta
+                    """).param("tenant",tenant).param("order",snapshot.orderId()).param("sold",line.orderItemId())
+                    .param("product",line.productId()).param("item",line.returnItemId()).query((rs,n)->{
+                        BigDecimal good=rs.getBigDecimal("good"), bad=rs.getBigDecimal("bad"), total=good.add(bad);
+                        BigDecimal left=line.approvedQuantity().subtract(total).min(rs.getBigDecimal("available")).max(BigDecimal.ZERO);
+                        return new SourceLine(line.returnItemId(),line.productId(),line.productName(),line.unitCode(),
+                                rs.getInt("quantity_scale"),line.approvedQuantity(),total,good,bad,
+                                eligible && total.compareTo(line.receivedQuantity())>=0 ? left : BigDecimal.ZERO);
+                    }).optional().orElseThrow(() -> DomainException.conflict("SALE_TRANSACTION_NOT_FOUND","Không tìm thấy giao dịch bán gốc."));
+            pending |= row.receivedQuantity().compareTo(line.receivedQuantity())>0;
+            items.add(row);
+        }
+        return new Source(id,snapshot.orderId(),snapshot.orderNumber(),snapshot.refundStatus(),
+                eligible && items.stream().anyMatch(l->l.remainingAllowed().signum()>0),pending,items);
     }
 
     @Override
@@ -434,8 +505,9 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
                     .query(UUID.class).optional().orElseThrow(() ->
                             DomainException.conflict("INVALID_OR_DUPLICATE_INCIDENT","Dòng không hợp lệ hoặc đã báo sự cố này."));
             var incident = incidents(tenant,receipt).stream().filter(x -> id.equals(x.incidentId())).findFirst().orElseThrow();
+            var original = find(tenant,receipt).orElseThrow();
             String json = objectMapper.writeValueAsString(Map.of("incident",incident,"actorId",actor,
-                    "returnId",find(tenant,receipt).orElseThrow().returnId()));
+                    "returnId",original.returnId(),"orderId",original.orderId()));
             jdbc.sql("""
                     INSERT INTO inventory_alerts(tenant_id,alert_type,source_operation_id,actor_user_id,reference_type,
                             reference_id,title,payload,summary_payload)

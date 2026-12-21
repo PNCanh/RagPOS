@@ -18,9 +18,7 @@ public interface ReturnSalesPort {
 
 	record ReturnSnapshot(UUID returnId, UUID orderId, String orderNumber, String status, List<ReturnLine> items,
                           String stockReturnStatus, String refundStatus, Boolean canReceiveStock) {
-        public ReturnSnapshot(UUID returnId, UUID orderId, String orderNumber, String status, List<ReturnLine> items) {
-            this(returnId, orderId, orderNumber, status, items, "PENDING", null, null);
-        }
+
 	}
 
 	/** Cumulative received quantity of one return line. */

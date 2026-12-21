@@ -27,7 +27,8 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 
 	public static final String EVENT_TYPE = "RESERVATION_EXPIRED";
 
-	private final RestClient restClient;
+	private boolean expiryEnabled = true;
+    private final RestClient restClient;
 	private final String serviceCredential;
 	private final ObjectMapper objectMapper;
 
@@ -37,7 +38,8 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 			@Value("${inventory.order.service-credential:}") String serviceCredential,
 			@Value("${inventory.order.expiry-callback-enabled:false}") boolean enabled,
 			ObjectMapper objectMapper) {
-		this(enabled ? orderBaseUrl : "", serviceCredential, objectMapper, Duration.ofSeconds(2), Duration.ofSeconds(3));
+		this(orderBaseUrl, serviceCredential, objectMapper, Duration.ofSeconds(2), Duration.ofSeconds(3));
+        this.expiryEnabled = enabled;
 	}
 
 	public ReservationExpiredOutboxPublisher(
@@ -68,7 +70,8 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 
 	@Override
 	public boolean supports(String eventType) {
-		return EVENT_TYPE.equals(eventType) && isConfigured();
+		return isConfigured() && ((expiryEnabled && EVENT_TYPE.equals(eventType))
+                || "RETURN_DISCREPANCY_REPORTED".equals(eventType));
 	}
 
 	@Override
@@ -76,7 +79,25 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 		if (!isConfigured()) {
 			throw new IllegalStateException("Order service base URL is not configured for RESERVATION_EXPIRED.");
 		}
-		ExpiredPayload payload = objectMapper.readValue(event.payloadJson(), ExpiredPayload.class);
+		if ("RETURN_DISCREPANCY_REPORTED".equals(event.eventType())) {
+            var data = objectMapper.readTree(event.payloadJson());
+            var incident = data.get("incident");
+            if (!event.aggregateId().toString().equals(incident.path("incidentId").asString())
+                    || event.schemaVersion()!=1 || !"RETURN_INCIDENT".equals(event.aggregateType()))
+                throw new IllegalArgumentException("Invalid return incident");
+            var payload = objectMapper.createObjectNode();
+            for (String field : java.util.List.of("incidentId","receiptId","receiptItemId","productId","description"))
+                payload.set(field,incident.get(field));
+            payload.set("discrepancyType",incident.get("type"));
+            payload.set("returnId",data.get("returnId"));
+            payload.set("reportedBy",data.get("actorId"));
+            payload.put("reportedAt",event.occurredAt().toString());
+            payload.set("orderId",data.get("orderId"));
+            send(event,new EventEnvelope(event.eventId(),event.tenantId(),"inventory-service",event.eventType(),
+                    event.schemaVersion(),event.aggregateType(),event.aggregateId(),event.occurredAt(),payload));
+            return;
+        }
+        ExpiredPayload payload = objectMapper.readValue(event.payloadJson(), ExpiredPayload.class);
 		if (!supports(event.eventType()) || event.schemaVersion() != 1 || !"RESERVATION".equals(event.aggregateType())
 				|| !event.aggregateId().equals(payload.reservationId()) || payload.orderId() == null
 				|| payload.expiredAt() == null || !"EXPIRED".equals(payload.reasonCode())
@@ -90,7 +111,11 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 						"orderId", payload.orderId(),
 						"expiredAt", payload.expiredAt().toString(),
 						"reasonCode", payload.reasonCode())));
-		var response = restClient.post()
+		send(event,envelope);
+    }
+
+    void send(OutboxEventRecord event, EventEnvelope envelope) {
+        var response = restClient.post()
 				.uri("/internal/orders/events")
 				.header("X-Tenant-Id", event.tenantId().toString())
 				.header("Idempotency-Key", event.eventId().toString())
@@ -101,7 +126,8 @@ public class ReservationExpiredOutboxPublisher implements OutboxEventPublisher {
 				.toEntity(byte[].class);
 		// The common relay expects no ACK schema. Never accept redirects or a broken response body.
 		byte[] body = response.getBody();
-		if (!response.getStatusCode().is2xxSuccessful()
+		if (("RETURN_DISCREPANCY_REPORTED".equals(event.eventType()) && response.getStatusCode().value()!=204)
+                || !response.getStatusCode().is2xxSuccessful()
 				|| (body != null && body.length > 0 && !objectMapper.readTree(body).isObject())) {
 			throw new IllegalStateException("Invalid Order event response");
 		}

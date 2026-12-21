@@ -141,7 +141,7 @@ class ReturnReceiptPostgresIntegrationTest {
 
 	private void stubReturn(UUID tenant, UUID returnId, UUID orderId, String status, ReturnLine... lines) {
 		when(sales.findReturn(tenant, returnId))
-				.thenReturn(Optional.of(new ReturnSnapshot(returnId, orderId, "ORD-1", status, List.of(lines))));
+				.thenReturn(Optional.of(new ReturnSnapshot(returnId, orderId, "ORD-1", status, List.of(lines),"PENDING","FAILED",true)));
 	}
 
 	private static ReceiveRequest request(UUID returnId, LineRequest... lines) {
@@ -228,6 +228,55 @@ class ReturnReceiptPostgresIntegrationTest {
         assertEquals(new BigDecimal("6"),n(balance(tenant,sale.productId()).get("on_hand_quantity")));
     }
 
+    @Test
+    void stalePartialAndMissingDamageReasonFailBeforeAnySecondReceipt() {
+        UUID tenant=UUID.randomUUID(), order=UUID.randomUUID(), id=UUID.randomUUID(), item=UUID.randomUUID();
+        var sale=sold(tenant,order,"8","3",0);
+        stubReturn(tenant,id,order,"PROCESSING",line(item,sale,"3","0"));
+        var input=request(id,new LineRequest(item,null,BigDecimal.ZERO,null,BigDecimal.ONE,null,null,BigDecimal.ZERO));
+        var receipt=manage.receive(tenant,actor,"tab1",input);
+        assertEquals(receipt.receiptId(),manage.receive(tenant,actor,"tab1",input).receiptId());
+        assertThrows(DomainException.class,()->manage.receive(tenant,actor,"tab2",input));
+        var legacy=request(id,new LineRequest(item,BigDecimal.ZERO,BigDecimal.ONE,"condition only"));
+        assertThrows(DomainException.class,()->manage.receive(tenant,actor,"legacy",legacy));
+        assertEquals(1,count("select count(*) from return_receipts where tenant_id=?",tenant));
+    }
+
+    @Test
+    void missingSalesConsentCannotBeBypassedByLegacyPayload() {
+        UUID tenant=UUID.randomUUID(), order=UUID.randomUUID(), id=UUID.randomUUID(), item=UUID.randomUUID();
+        var sale=sold(tenant,order,"8","3",0);
+        for (Boolean consent : new Boolean[]{null,false}) {
+            when(sales.findReturn(tenant,id)).thenReturn(Optional.of(new ReturnSnapshot(id,order,"ORD","PROCESSING",
+                    List.of(line(item,sale,"3","0")),"PARTIAL","FAILED",consent)));
+            assertThrows(DomainException.class,()->manage.receive(tenant,actor,"deny",request(id,rl(item,"1","0"))));
+        }
+        assertEquals(0,count("select count(*) from return_receipts where tenant_id=?",tenant));
+    }
+
+    @Test
+    void invalidLastLineLeavesNoReceiptOrStockAndHistoryPagesIncludeOldDamage() {
+        UUID tenant=UUID.randomUUID(), order=UUID.randomUUID(), id=UUID.randomUUID();
+        var products=soldTwo(tenant,order,"120","110","10","2");
+        UUID first=new UUID(0,1), last=new UUID(0,2);
+        stubReturn(tenant,id,order,"PROCESSING",line(first,products[0],"110","0"),line(last,products[1],"1","0"));
+        assertThrows(DomainException.class,()->manage.receive(tenant,actor,"bad",request(id,rl(first,"2","0"),rl(last,"2","0"))));
+        assertEquals(0,count("select count(*) from return_receipts where tenant_id=?",tenant));
+        assertEquals(0,count("select count(*) from operation_requests where tenant_id=? and operation_type='CONFIRM_RETURN_RECEIPT'",tenant));
+        assertEquals(0,count("select count(*) from stock_transactions where tenant_id=? and movement_type='RETURN_IN'",tenant));
+        var oldest=manage.receive(tenant,actor,"old",request(id,rl(first,"0","1")));
+        for(int n=0;n<100;n++) manage.receive(tenant,actor,"batch"+n,request(id,rl(first,"1","0")));
+        assertEquals(oldest.receiptId(),manage.page(tenant,"",5,20).getFirst().receiptId());
+        assertEquals(20,manage.page(tenant,"ord-1",0,20).size());
+        assertEquals(1,manage.page(tenant,oldest.receiptId().toString(),0,20).size());
+        assertEquals(0,manage.page(UUID.randomUUID(),id.toString(),0,20).size());
+        var line=manage.source(tenant,id).items().getFirst();
+        assertEquals(9,line.remainingAllowed().intValueExact());
+        assertEquals(101,line.receivedQuantity().intValueExact());
+        assertEquals(1,line.damagedQuantity().intValueExact());
+        assertEquals(100,line.sellableQuantity().intValueExact());
+    }
+
     private static BigDecimal n(Object v) {
 		BigDecimal s = ((BigDecimal) v).stripTrailingZeros();
 		return s.scale() < 0 ? s.setScale(0) : s;
@@ -239,21 +288,18 @@ class ReturnReceiptPostgresIntegrationTest {
 	}
 
 	@Test
-	void retryAfterLostOrderAckRestoresOnlyTheMissingLocalReceipt() {
+	void lostResponseReplaysCommittedReceiptEvenAfterSalesCompleted() {
 		UUID tenant = UUID.randomUUID();
 		UUID order = UUID.randomUUID();
 		Sale a = sold(tenant, order, "10", "4", 0);
 		UUID item = UUID.randomUUID();
 		UUID returnId = UUID.randomUUID();
 		stubReturn(tenant, returnId, order, "PROCESSING", line(item, a, "2", "0"));
-		doThrow(DomainException.serviceUnavailable("ORDER_SERVICE_UNAVAILABLE", "timeout")).doNothing()
-				.when(sales).reportStockReceived(any(), any(), any(), any(), any());
 		var body = request(returnId, rl(item, "2", "0"));
-		assertThrows(DomainException.class, () -> manage.receive(tenant, actor, "lost", body));
-		assertEquals(new BigDecimal("6"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
-		stubReturn(tenant, returnId, order, "COMPLETED", line(item, a, "2", "2"));
-		var receipt = manage.receive(tenant, actor, "lost", body);
-		assertEquals(receipt.receiptId(), manage.receive(tenant, actor, "lost", body).receiptId());
+        var receipt = manage.receive(tenant, actor, "lost", body);
+        // The caller lost the committed response. A later Sales status must not block replay.
+        stubReturn(tenant, returnId, order, "COMPLETED", line(item, a, "2", "2"));
+        assertEquals(receipt.receiptId(), manage.receive(tenant, actor, "lost", body).receiptId());
 		assertThrows(DomainException.class, () -> manage.receive(tenant, actor, "other", body));
 		assertEquals(new BigDecimal("8"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
 		assertEquals(1, manage.list(tenant, returnId).size());
@@ -307,16 +353,16 @@ class ReturnReceiptPostgresIntegrationTest {
 		UUID saleTx = jdbc.queryForObject("SELECT transaction_id FROM stock_transactions WHERE tenant_id=? AND order_item_id=? AND movement_type='SALE_OUT'",
 				UUID.class, tenant, a.orderItemId());
 		assertEquals(saleTx, item.get("sale_transaction_id"));
-		assertEquals(1, count("SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_type='RETURN_RECEIPT'", tenant));
-
-		@SuppressWarnings("unchecked")
-		ArgumentCaptor<List<ReceivedLine>> sent = ArgumentCaptor.forClass(List.class);
-		verify(sales).reportStockReceived(eq(tenant), eq(actor), eq(returnId), sent.capture(), eq(receipt.stockOperationId()));
-		assertEquals(2, sent.getValue().size());
-		assertEquals(new BigDecimal("3"), sent.getValue().stream().filter(l -> l.returnItemId().equals(ria))
-				.findFirst().orElseThrow().receivedQuantity());
-
-		assertEquals(receipt.receiptId(), manage.get(tenant, receipt.receiptId()).receiptId());
+		assertEquals(1,count("select count(*) from inventory_alerts where tenant_id=? and alert_type='RETURN_DAMAGED'",tenant));
+        assertEquals(1,count("select count(*) from outbox_events where tenant_id=? and event_type='STOCK_BALANCE_CHANGED' and aggregate_type='RETURN_RECEIPT'",tenant));
+        assertEquals(2,jdbc.queryForObject("select jsonb_array_length(payload->'lines') from outbox_events where tenant_id=? and event_type='RETURN_RECEIPT_CONFIRMED'",Integer.class,tenant));
+        assertEquals(1,count("""
+                select count(*) from outbox_events e, jsonb_array_elements(e.payload->'lines') l
+                where e.tenant_id=? and e.event_type='RETURN_RECEIPT_CONFIRMED'
+                  and l->>'returnItemId'=? and (l->>'receivedQuantity')::numeric=3
+                """,tenant,ria.toString()));
+        verify(sales,never()).reportStockReceived(any(),any(),any(),any(),any());
+        assertEquals(receipt.receiptId(), manage.get(tenant, receipt.receiptId()).receiptId());
 		assertEquals(receipt.stockOperationId(), manage.get(tenant, receipt.receiptId()).stockOperationId());
 		assertEquals(1, manage.list(tenant, returnId).size());
 		assertEquals(0, manage.list(UUID.randomUUID(), returnId).size());
@@ -339,7 +385,7 @@ class ReturnReceiptPostgresIntegrationTest {
 		assertTrue(ex.getFieldErrors().containsKey(ria.toString()));
 		assertEquals(0, count("SELECT count(*) FROM return_receipts WHERE tenant_id=?", tenant));
 		assertEquals(0, count("SELECT count(*) FROM stock_transactions WHERE tenant_id=? AND movement_type='RETURN_IN'", tenant));
-		assertEquals(0, count("SELECT count(*) FROM operation_requests WHERE tenant_id=? AND operation_type='RETURN_IN'", tenant));
+		assertEquals(0, count("SELECT count(*) FROM operation_requests WHERE tenant_id=? AND operation_type='CONFIRM_RETURN_RECEIPT'", tenant));
 		assertEquals(new BigDecimal("6"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
 		verify(sales, never()).reportStockReceived(any(), any(), any(), any(), any());
 	}
@@ -368,8 +414,9 @@ class ReturnReceiptPostgresIntegrationTest {
 		UUID ria = UUID.randomUUID();
 		UUID returnId = UUID.randomUUID();
 		stubReturn(tenant, returnId, order, "APPROVED", line(ria, a, "4", "0"));
-		doThrow(DomainException.serviceUnavailable("ORDER_SERVICE_UNAVAILABLE", "down"))
-				.when(sales).reportStockReceived(any(), any(), any(), any(), any());
+		org.mockito.Mockito.doThrow(DomainException.serviceUnavailable("ORDER_SERVICE_UNAVAILABLE","down"))
+                .doReturn(Optional.of(new ReturnSnapshot(returnId,order,"ORD","APPROVED",List.of(line(ria,a,"4","0")),"PENDING","FAILED",true)))
+                .when(sales).findReturn(tenant,returnId);
 		long version = ((Number) balance(tenant, a.productId()).get("version")).longValue();
 
 		DomainException ex = assertThrows(DomainException.class,
@@ -379,14 +426,14 @@ class ReturnReceiptPostgresIntegrationTest {
 		assertEquals(0, count("SELECT count(*) FROM return_receipts WHERE tenant_id=?", tenant));
 		assertEquals(0, count("SELECT count(*) FROM return_receipt_items WHERE tenant_id=?", tenant));
 		assertEquals(0, count("SELECT count(*) FROM stock_transactions WHERE tenant_id=? AND movement_type='RETURN_IN'", tenant));
-		assertEquals(0, count("SELECT count(*) FROM operation_requests WHERE tenant_id=? AND operation_type='RETURN_IN'", tenant));
+		assertEquals(0, count("SELECT count(*) FROM operation_requests WHERE tenant_id=? AND operation_type='CONFIRM_RETURN_RECEIPT'", tenant));
 		assertEquals(0, count("SELECT count(*) FROM outbox_events WHERE tenant_id=? AND aggregate_type='RETURN_RECEIPT'", tenant));
 		Map<String, Object> bal = balance(tenant, a.productId());
 		assertEquals(new BigDecimal("6"), n(bal.get("on_hand_quantity")));
 		assertEquals(version, ((Number) bal.get("version")).longValue());
 
 		// Order recovers: the same key now succeeds because the failed attempt left no operation row.
-		org.mockito.Mockito.doNothing().when(sales).reportStockReceived(any(), any(), any(), any(), any());
+
 		ReceiptView ok = manage.receive(tenant, actor, "k1", request(returnId, rl(ria, "2", "0")));
 		assertEquals("CONFIRMED", ok.status());
 		assertEquals(new BigDecimal("8"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
@@ -411,7 +458,7 @@ class ReturnReceiptPostgresIntegrationTest {
 		assertEquals(1, count("SELECT count(*) FROM return_receipts WHERE tenant_id=?", tenant));
 		assertEquals(1, count("SELECT count(*) FROM stock_transactions WHERE tenant_id=? AND movement_type='RETURN_IN'", tenant));
 		assertEquals(new BigDecimal("8"), n(balance(tenant, a.productId()).get("on_hand_quantity")));
-		verify(sales, times(1)).reportStockReceived(any(), any(), any(), any(), any());
+		verify(sales, never()).reportStockReceived(any(), any(), any(), any(), any());
 
 		DomainException ex = assertThrows(DomainException.class,
 				() -> manage.receive(tenant, actor, "k1", request(returnId, rl(ria, "1", "0"))));
@@ -466,7 +513,7 @@ class ReturnReceiptPostgresIntegrationTest {
 		// a return line whose SALE_OUT is unknown to this inventory
 		UUID orphan = UUID.randomUUID();
 		when(sales.findReturn(tenant, returnId)).thenReturn(Optional.of(new ReturnSnapshot(returnId, order, "ORD-1", "APPROVED",
-				List.of(new ReturnLine(orphan, UUID.randomUUID(), a.productId(), "SP", "cai", BigDecimal.ONE, BigDecimal.ZERO)))));
+				List.of(new ReturnLine(orphan, UUID.randomUUID(), a.productId(), "SP", "cai", BigDecimal.ONE, BigDecimal.ZERO)),"PENDING","NONE",true)));
 		assertEquals("SALE_TRANSACTION_NOT_FOUND", assertThrows(DomainException.class,
 				() -> manage.receive(tenant, actor, "k7", request(returnId, rl(orphan, "1", "0")))).getErrorCode());
 		assertEquals(0, count("SELECT count(*) FROM return_receipts WHERE tenant_id=?", tenant));

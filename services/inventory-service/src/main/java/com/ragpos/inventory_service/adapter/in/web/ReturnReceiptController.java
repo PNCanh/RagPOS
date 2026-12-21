@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.*;
-import com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReturnSnapshot;
+
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -50,8 +50,19 @@ public class ReturnReceiptController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(view);
 	}
 
-	@GetMapping("/source/{id}")
-    public ReturnSnapshot source(AuthenticatedPrincipal principal, @PathVariable UUID id) {
+	@GetMapping("/page")
+    public List<ReceiptView> page(AuthenticatedPrincipal principal, @RequestParam(defaultValue="") String q,
+            @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
+        return receipts.page(principal.requireTenantId(),q,page,size);
+    }
+
+    @GetMapping("/incidents/{id}/link")
+    public Link link(AuthenticatedPrincipal principal,@PathVariable UUID id) {
+        return receipts.link(principal.requireTenantId(),id,principal.userId(),"OWNER".equals(principal.role()));
+    }
+
+    @GetMapping("/source/{id}")
+    public Source source(AuthenticatedPrincipal principal, @PathVariable UUID id) {
         return receipts.source(principal.requireTenantId(), id);
     }
 

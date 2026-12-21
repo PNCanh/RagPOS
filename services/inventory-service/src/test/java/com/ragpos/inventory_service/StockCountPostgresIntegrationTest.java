@@ -1459,7 +1459,7 @@ class StockCountPostgresIntegrationTest {
                 order,UUID.randomUUID(),UUID.randomUUID(),TestClockConfig.NOW.get(),
                 java.util.List.of(new ReservationStore.IssueLineInput(item,prod,BigDecimal.ONE))));
         when(sales.findReturn(tenant,ret)).thenReturn(Optional.of(new ReturnSalesPort.ReturnSnapshot(ret,order,"D903","APPROVED",
-                java.util.List.of(new ReturnSalesPort.ReturnLine(line,item,prod,"SP","cai",BigDecimal.ONE,BigDecimal.ZERO)))));
+                java.util.List.of(new ReturnSalesPort.ReturnLine(line,item,prod,"SP","cai",BigDecimal.ONE,BigDecimal.ZERO)),"PENDING","NONE",true)));
         var receipt=receipts.receive(tenant,USER_A,"d903-in",new ManageReturnReceipts.ReceiveRequest(ret,null,
                 java.util.List.of(new ManageReturnReceipts.LineRequest(line,BigDecimal.ONE,BigDecimal.ZERO,null))));
         UUID inc1=receipts.report(tenant,USER_A,"d903-report",receipt.receiptId(),new ReturnReceiptStore.Report(
