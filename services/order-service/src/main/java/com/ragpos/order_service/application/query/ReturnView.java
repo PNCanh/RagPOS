@@ -31,8 +31,19 @@ public record ReturnView(
         Instant createdAt,
         Instant updatedAt,
         List<Item> items,
+        List<Incident> incidents,
         @JsonInclude(JsonInclude.Include.NON_NULL) String refundErrorCode
 ) {
+
+    @com.fasterxml.jackson.annotation.JsonProperty("canReceiveStock")
+    public boolean canReceiveStock() {
+        return ("APPROVED".equals(status) || "PROCESSING".equals(status))
+                && ("PENDING".equals(stockReturnStatus) || "PARTIAL".equals(stockReturnStatus))
+                && items.stream().anyMatch(i -> i.approvedQuantity().compareTo(i.receivedQuantity()) > 0);
+    }
+
+    public record Incident(UUID incidentId, UUID returnId, UUID orderId, UUID receiptId, UUID receiptItemId,
+            UUID productId, String discrepancyType, String description, UUID reportedBy, Instant reportedAt) {}
 
     public record Item(
             UUID returnItemId,
@@ -56,7 +67,7 @@ public record ReturnView(
     public ReturnView withRefundError(String errorCode) {
         return new ReturnView(returnId, orderId, orderNumber, status, reason, refundAmount, currency, paymentId, refundId,
                 refundStatus, stockReturnStatus, stockOperationId, requestedBy, approvedBy, decidedAt, decisionReason,
-                createdAt, updatedAt, items, errorCode);
+                createdAt, updatedAt, items, incidents, errorCode);
     }
 
     /** Page of {@code GET /api/returns}, newest first. */

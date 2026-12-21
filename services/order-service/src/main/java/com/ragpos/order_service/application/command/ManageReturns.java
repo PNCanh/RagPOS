@@ -245,6 +245,7 @@ public class ManageReturns {
     }
 
     public interface Store {
+        void discrepancy(UUID tenant, UUID eventId, ReturnView.Incident incident);
         ReturnView create(Create command);
 
         ReturnView approve(UUID tenantId, UUID actorId, UUID returnId, List<Line> override, String note);
