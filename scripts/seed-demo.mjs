@@ -5,7 +5,7 @@
 //   node scripts/seed-demo.mjs [--base-url http://localhost:8080] [--env-file .env.local-db] [--admin-password ...]
 //
 // Result: tenant "Tạp hóa Hoa Mai" (ACTIVE) with Chủ hộ, Quản lý, Thu ngân and Nhân viên kho (passwords below, PIN
-// for the three staff), 5 categories, 30 products with opening stock and low-stock thresholds, 4 customers.
+// for the three staff), 1 category, 10 products with opening stock and low-stock thresholds, 4 customers.
 // Not seeded: the discount policy (this backend has none; line discounts are set per order by the Owner).
 import { ApiError, Session, assert, ok, readOptions, rows, run, step, waitFor } from "./lib/ragpos-client.mjs";
 
@@ -22,7 +22,7 @@ export const DEMO = {
     { fullName: "Phạm Văn Tuấn", email: "warehouse.tuan@example.com", phone: "0901234570", role: "WAREHOUSE_STAFF", password: "Warehouse@12345", pin: "345678" },
   ],
   temporaryPassword: "Temp@12345",
-  categories: ["Đồ uống", "Bánh kẹo", "Gia vị", "Đồ gia dụng", "Vệ sinh cá nhân"],
+  categories: ["Bánh kẹo"],
   // Regular customers the cashier can attach at checkout (phone is the idempotency key, unique per tenant).
   customers: [
     { fullName: "Nguyễn Thị Bích", phone: "0912345001", email: "bich.nguyen@example.com", address: "25 Trần Hưng Đạo, Phường Cầu Ông Lãnh" },
@@ -36,36 +36,16 @@ export const DEMO = {
 // The unit is one of the 10 fixed product-service codes (cai, chai, lon, hop, goi, tui, thung, bo, kg, lit); kg is the
 // only one here that allows decimals (scale 3). The pack is part of the name, e.g. "lốc 10" is unit bo.
 const PRODUCTS = [
-  ["DU-001", "8934588012345", "Nước suối Lavie 500ml", "Đồ uống", "chai", 6000, 120, 24],
-  ["DU-002", "8934588023456", "Coca-Cola lon 330ml", "Đồ uống", "lon", 10000, 96, 24],
-  ["DU-003", "8934588034567", "Trà xanh Không Độ 455ml", "Đồ uống", "chai", 10000, 48, 12],
-  ["DU-004", "8934588045678", "Sữa tươi Vinamilk 1L", "Đồ uống", "hop", 32000, 30, 10],
-  ["DU-005", "8934588056789", "Cà phê sữa Highlands lon", "Đồ uống", "lon", 15000, 40, 12],
-  ["DU-006", "8934588067890", "Bia Saigon lon 330ml", "Đồ uống", "lon", 14000, 72, 24],
-  ["BK-001", "8934588112345", "Bánh Oreo 133g", "Bánh kẹo", "goi", 15000, 40, 10],
-  ["BK-002", "8934588123456", "Bánh gạo One One 150g", "Bánh kẹo", "goi", 18000, 36, 10],
-  ["BK-003", "8934588134567", "Kẹo Alpenliebe gói 115g", "Bánh kẹo", "goi", 12000, 50, 10],
-  ["BK-004", "8934588145678", "Snack Oishi 42g", "Bánh kẹo", "goi", 7000, 80, 20],
-  ["BK-005", "8934588156789", "Chocopie hộp 12 cái", "Bánh kẹo", "hop", 45000, 20, 6],
-  ["BK-006", "8934588167890", "Bánh mì sandwich Kinh Đô", "Bánh kẹo", "goi", 20000, 15, 5],
-  ["GV-001", "8934588212345", "Nước mắm Nam Ngư 900ml", "Gia vị", "chai", 42000, 24, 6],
-  ["GV-002", "8934588223456", "Dầu ăn Tường An 1L", "Gia vị", "chai", 52000, 24, 6],
-  ["GV-003", "8934588234567", "Hạt nêm Knorr 400g", "Gia vị", "goi", 28000, 30, 8],
-  ["GV-004", "8934588245678", "Đường Biên Hòa 1kg", "Gia vị", "kg", 24000, 50, 10],
-  ["GV-005", "8934588256789", "Gạo ST25 (cân)", "Gia vị", "kg", 32000, 150, 30],
-  ["GV-006", "8934588267890", "Muối i-ốt 500g", "Gia vị", "goi", 6000, 40, 10],
-  ["GD-001", "8934588312345", "Nước rửa chén Sunlight 750g", "Đồ gia dụng", "chai", 35000, 30, 8],
-  ["GD-002", "8934588323456", "Bột giặt OMO 3kg", "Đồ gia dụng", "tui", 145000, 12, 4],
-  ["GD-003", "8934588334567", "Túi rác cuộn 3 cuộn", "Đồ gia dụng", "bo", 25000, 30, 8],
-  ["GD-004", "8934588345678", "Pin Panasonic AA vỉ 4", "Đồ gia dụng", "bo", 28000, 25, 6],
-  ["GD-005", "8934588356789", "Bóng đèn LED 9W", "Đồ gia dụng", "cai", 45000, 18, 5],
-  ["GD-006", "8934588367890", "Giấy vệ sinh Pulppy lốc 10", "Đồ gia dụng", "bo", 55000, 20, 6],
-  ["VS-001", "8934588412345", "Dầu gội Clear 650g", "Vệ sinh cá nhân", "chai", 125000, 15, 4],
-  ["VS-002", "8934588423456", "Sữa tắm Lifebuoy 850g", "Vệ sinh cá nhân", "chai", 110000, 15, 4],
-  ["VS-003", "8934588434567", "Kem đánh răng P/S 180g", "Vệ sinh cá nhân", "cai", 32000, 30, 8],
-  ["VS-004", "8934588445678", "Bàn chải Colgate", "Vệ sinh cá nhân", "cai", 15000, 40, 10],
-  ["VS-005", "8934588456789", "Xà bông Lifebuoy 90g", "Vệ sinh cá nhân", "cai", 9000, 60, 12],
-  ["VS-006", "8934588467890", "Khăn giấy Tempo gói 10", "Vệ sinh cá nhân", "goi", 12000, 50, 10],
+  ["BK-001", "8934588110016", "Bánh quy Oreo kem vani 133g", "Bánh kẹo", "goi", 18000, 48, 12],
+  ["BK-002", "8934588110023", "Bánh ChocoPie Orion hộp 12 cái", "Bánh kẹo", "hop", 59000, 24, 6],
+  ["BK-003", "8934588110030", "Bánh quy bơ sữa Cosy 132g", "Bánh kẹo", "goi", 19000, 36, 8],
+  ["BK-004", "8934588110047", "Bánh quy AFC vị rau 200g", "Bánh kẹo", "hop", 32000, 24, 6],
+  ["BK-005", "8934588110054", "Bánh xốp KitKat 4 thanh 35g", "Bánh kẹo", "goi", 23000, 48, 12],
+  ["BK-006", "8934588110061", "Kẹo sữa Alpenliebe caramel 120g", "Bánh kẹo", "tui", 18000, 40, 10],
+  ["BK-007", "8934588110078", "Kẹo nhai Mentos bạc hà thỏi 37g", "Bánh kẹo", "goi", 10000, 60, 15],
+  ["BK-008", "8934588110085", "Kẹo ngậm Halls bạc hà thỏi 34g", "Bánh kẹo", "goi", 12000, 48, 12],
+  ["BK-009", "8934588110092", "Bánh quy bơ Danisa hộp thiếc 454g", "Bánh kẹo", "hop", 145000, 12, 3],
+  ["BK-010", "8934588110108", "Kẹo dừa Bến Tre vị sầu riêng 250g", "Bánh kẹo", "goi", 35000, 20, 5],
 ];
 
 async function login(session, identifier, password) {
@@ -146,11 +126,11 @@ async function ensureCatalog(owner) {
   for (const name of DEMO.categories) {
     if (categories.has(name)) continue;
     const created = await owner.post("/api/categories", { categoryName: name },
-      { headers: { "Idempotency-Key": `seed-demo:category:${DEMO.categories.indexOf(name)}` }, expect: [200, 201] });
+      { headers: { "Idempotency-Key": `seed-demo:category:${encodeURIComponent(name)}` }, expect: [200, 201] });
     categories.set(name, created);
     ok(`Danh mục ${name}`);
   }
-  const page = await owner.get("/api/products?size=100"); // 100 is the page-size cap; the demo set is 30 rows
+  const page = await owner.get("/api/products?size=100"); // 100 is the page-size cap
   const products = new Map(rows(page).map((p) => [p.sku, p]));
   const fresh = new Set();
   for (const [sku, barcode, productName, category, unitCode, sellingPrice, opening] of PRODUCTS) {

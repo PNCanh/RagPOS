@@ -1,6 +1,6 @@
 # Handoff 01 (T01): Bỏ label mô phỏng và giả lập
 
-- **Trạng thái:** DONE · 2026-12-21 · nhánh `fix/app-real-data` · commit `chưa commit (điều phối viên sẽ commit)`
+- **Trạng thái:** DONE · 2026-12-21 · nhánh `fix/app-real-data` · commit `423bdaa`
 - **Người thực hiện:** Claude Sonnet 5.5 · effort medium
 - **Reviewer:** Claude Opus 5.5 (đã review diff; tự chạy lại lint, vitest 56/56, build: PASS). Bổ sung khi review: gỡ hai ô "Doanh thu bán sỉ/lẻ" (tỷ lệ 56/44 giả, backend không có khái niệm sỉ/lẻ) khỏi `overview/screen.tsx`.
 - **Sandbox Codex:** không áp dụng
