@@ -990,11 +990,6 @@ tfoot {
   stroke: var(--color-border);
   stroke-dasharray: 4 4;
 }
-.chart-line {
-  fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 2.5;
-}
 .chart-point {
   fill: var(--color-card);
   stroke: var(--color-primary);

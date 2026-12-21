@@ -82,7 +82,7 @@ class QrPaymentsTests {
         UUID id = UUID.randomUUID();
         var ex = assertThrows(DomainException.class, () -> service.create(id, id, id, id,
                 BigDecimal.TEN, "VND", "k", "order-service"));
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("QR_INTEGRATION_UNAVAILABLE", ex.getErrorCode());
         WebhookResult webhook = service.handleWebhook("TEST_VIETQR", BODY, provider.sign(BODY));
         assertEquals(404, webhook.httpStatus());

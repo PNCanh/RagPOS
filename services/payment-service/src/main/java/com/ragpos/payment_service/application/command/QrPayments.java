@@ -54,7 +54,9 @@ public class QrPayments {
             throw DomainException.badRequest("INVALID_CURRENCY", "Mã tiền tệ phải gồm 3 chữ cái.");
         }
         if (provider.isEmpty()) {
-            throw DomainException.serviceUnavailable("QR_INTEGRATION_UNAVAILABLE",
+            // 409, not 503: order-service reads 5xx as "the QR may exist" and keeps the attempt open, which would
+            // block cash on the order. A 4xx makes it close the attempt as NOT_CREATED.
+            throw DomainException.conflict("QR_INTEGRATION_UNAVAILABLE",
                     "Chưa cấu hình nhà cung cấp thanh toán QR.");
         }
         return store.create(new Create(tenantId, actorId, orderId, reservationId, amount.setScale(2), code,

@@ -35,6 +35,26 @@ class EditDraftOrderDiscountTests {
     }
 
     @Test
+    void allocatesWholeDongForVndWhenEverythingIsWhole() {
+        assertEquals(amounts("3334.00", "3333.00", "3333.00"),
+                EditDraftOrder.allocate(new BigDecimal("10000.00"), amounts("20000.00", "20000.00", "20000.00"), "VND"));
+        List<BigDecimal> nets = amounts("1.00", "2.00", "9997.00");
+        assertEquals(nets, EditDraftOrder.allocate(new BigDecimal("10000.00"), nets, "VND"));
+        assertEquals(amounts("1666.67", "3333.33"),
+                EditDraftOrder.allocate(new BigDecimal("5000.00"), amounts("6172.50", "12345.00"), "VND"));
+        assertEquals(amounts("33.34", "33.33", "33.33"),
+                EditDraftOrder.allocate(new BigDecimal("100.00"), amounts("1.00", "1.00", "1.00"), "USD"));
+    }
+
+    @Test
+    void aFullPercentDiscountNeverExceedsAFractionalVndNet() {
+        BigDecimal net = new BigDecimal("6172.50");
+        assertEquals(net, EditDraftOrder.orderDiscountAmount("PERCENT", new BigDecimal("100"), net, "VND"));
+        assertEquals(new BigDecimal("617.00"),
+                EditDraftOrder.orderDiscountAmount("PERCENT", new BigDecimal("10"), new BigDecimal("6172.50"), "VND"));
+    }
+
+    @Test
     void computesAmountOrPercentAndRejectsMoreThanTheNet() {
         BigDecimal net = new BigDecimal("33333.00");
         assertEquals(new BigDecimal("3333.00"),

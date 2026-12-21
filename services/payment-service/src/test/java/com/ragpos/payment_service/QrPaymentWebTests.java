@@ -104,7 +104,7 @@ class QrPaymentWebTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":\"%s\",\"reservationId\":\"%s\",\"amount\":1,\"currency\":\"VND\",\"actorId\":\"%s\"}"
                                 .formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())))
-                .andExpect(status().isServiceUnavailable())
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("QR_INTEGRATION_UNAVAILABLE"));
         verifyNoInteractions(store);
     }

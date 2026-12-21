@@ -148,7 +148,7 @@ class DraftOrderLinesPersistence implements EditDraftOrder.Store {
         BigDecimal net = nets.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal amount = EditDraftOrder.orderDiscountAmount(discount.type(), discount.value(), net,
                 discount.currency());
-        List<BigDecimal> shares = EditDraftOrder.allocate(amount, nets);
+        List<BigDecimal> shares = EditDraftOrder.allocate(amount, nets, discount.currency());
         for (int i = 0; i < lines.size(); i++) {
             if (shares.get(i).compareTo(lines.get(i).share()) != 0) {
                 jdbc.sql("""

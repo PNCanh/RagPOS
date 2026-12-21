@@ -84,15 +84,16 @@ public class EditDraftOrder {
 
     /**
      * Amount of the order discount for the given amount after line discounts. A percentage is rounded half up to
-     * whole units for VND (no minor unit), else to cents. Larger than {@code net} is a conflict: the cashier must
-     * lower the discount first, as with a line discount above its line.
+     * whole units for VND (no minor unit), else to cents, and never above {@code net}: 100% of 6,172.50 VND is
+     * 6,172.50, not 6,173. An AMOUNT larger than {@code net} is a conflict: the cashier must lower the discount
+     * first, as with a line discount above its line.
      */
     public static BigDecimal orderDiscountAmount(String type, BigDecimal value, BigDecimal net, String currency) {
         if (type == null) {
             return BigDecimal.ZERO.setScale(2);
         }
         BigDecimal amount = AMOUNT.equals(type) ? value
-                : net.multiply(value).divide(HUNDRED, "VND".equals(currency) ? 0 : 2, RoundingMode.HALF_UP);
+                : net.multiply(value).divide(HUNDRED, "VND".equals(currency) ? 0 : 2, RoundingMode.HALF_UP).min(net);
         if (amount.compareTo(net) > 0) {
             throw new Conflict("Order discount cannot exceed the amount after line discounts");
         }
@@ -100,33 +101,51 @@ public class EditDraftOrder {
     }
 
     /**
+     * As {@link #allocate(BigDecimal, List)}, but in whole units for VND when the amount and every line are whole,
+     * so a whole-đồng order discount never leaves fractional đồng on a line (or on its refund).
+     */
+    public static List<BigDecimal> allocate(BigDecimal amount, List<BigDecimal> nets, String currency) {
+        boolean whole = "VND".equals(currency) && isWhole(amount) && nets.stream().allMatch(EditDraftOrder::isWhole);
+        return allocate(amount, nets, whole ? BigDecimal.ONE : CENT);
+    }
+
+    /**
      * Splits {@code amount} over the lines in proportion to {@code nets} (amount after line discount), in cents,
      * by largest remainder: the shares add up to {@code amount} exactly and no share exceeds its line.
      */
     public static List<BigDecimal> allocate(BigDecimal amount, List<BigDecimal> nets) {
+        return allocate(amount, nets, CENT);
+    }
+
+    private static boolean isWhole(BigDecimal value) {
+        return value.signum() == 0 || value.stripTrailingZeros().scale() <= 0;
+    }
+
+    private static List<BigDecimal> allocate(BigDecimal amount, List<BigDecimal> nets, BigDecimal unit) {
+        int scale = unit.scale();
         BigDecimal total = nets.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         List<BigDecimal> shares = new ArrayList<>();
         List<BigDecimal> remainders = new ArrayList<>();
         for (BigDecimal net : nets) {
             BigDecimal exact = total.signum() == 0 ? BigDecimal.ZERO
                     : net.multiply(amount).divide(total, 12, RoundingMode.DOWN);
-            BigDecimal share = exact.setScale(2, RoundingMode.DOWN);
+            BigDecimal share = exact.setScale(scale, RoundingMode.DOWN);
             shares.add(share);
             remainders.add(exact.subtract(share));
         }
-        int cents = amount.subtract(shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add))
-                .movePointRight(2).intValueExact();
+        int units = amount.subtract(shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add))
+                .movePointRight(scale).intValueExact();
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < nets.size(); i++) {
             order.add(i);
         }
         order.sort(Comparator.comparing((Integer i) -> remainders.get(i)).reversed()
                 .thenComparing(Comparator.comparing((Integer i) -> nets.get(i)).reversed()));
-        for (int k = 0; k < cents; k++) {
+        for (int k = 0; k < units; k++) {
             int i = order.get(k);
-            shares.set(i, shares.get(i).add(CENT));
+            shares.set(i, shares.get(i).add(unit));
         }
-        return shares;
+        return shares.stream().map(share -> share.setScale(2)).toList();
     }
 
     private static void requireQuantity(BigDecimal quantity) {
