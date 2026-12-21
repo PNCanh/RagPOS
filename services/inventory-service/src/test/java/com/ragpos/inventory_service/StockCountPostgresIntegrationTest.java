@@ -27,6 +27,11 @@ import com.ragpos.inventory_service.application.port.out.AdjustmentStore.Adjustm
 import com.ragpos.inventory_service.application.port.out.BalanceStore;
 import com.ragpos.inventory_service.application.port.out.OperationLookupStore;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient;
+import com.ragpos.inventory_service.application.port.out.ReturnSalesPort;
+import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore;
+import com.ragpos.inventory_service.application.port.out.ReservationStore;
+import com.ragpos.inventory_service.application.command.ManageReservations;
+import com.ragpos.inventory_service.application.command.ManageReturnReceipts;
 import com.ragpos.inventory_service.application.port.out.ProductCatalogClient.ProductSummary;
 import com.ragpos.inventory_service.application.port.out.ReturnIncidentLinkPort;
 import com.ragpos.inventory_service.application.port.out.StockCountQueryStore;
@@ -92,6 +97,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = "INVENTORY_TEST_JDBC_URL", matches = ".+")
 class StockCountPostgresIntegrationTest {
+    @Autowired private com.ragpos.inventory_service.application.command.ManageReservations reservations;
+    @Autowired private com.ragpos.inventory_service.application.command.ManageReturnReceipts receipts;
+    @MockitoBean private com.ragpos.inventory_service.application.port.out.ReturnSalesPort sales;
+
 
 	private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000400");
 	private static final UUID USER_A = UUID.fromString("00000000-0000-0000-0000-000000000401");
@@ -250,9 +259,9 @@ class StockCountPostgresIntegrationTest {
 		seedProductWithStock(tenant1, sharedProdId, "SP000101", new BigDecimal("10"));
 		seedProductWithStock(tenant2, sharedProdId, "SP000101", new BigDecimal("20"));
 
-		// Fail-closed T14 when Phase 4 incident module is absent
+		// Reject unknown incident IDs
 		UUID fakeIncident = UUID.randomUUID();
-		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE",
+		assertEquals("INVALID_RETURN_INCIDENT",
 				assertThrows(InventoryException.class, () -> openSession.open(
 						tenant1, USER_A, Set.of("inventory.count"), sharedProdId,
 						"open-t14-" + UUID.randomUUID(), null, fakeIncident)).code());
@@ -1380,10 +1389,10 @@ class StockCountPostgresIntegrationTest {
 
 		// Production ReturnIncidentLinkPort remains fail-closed
 		UUID unverifiedInc = UUID.randomUUID();
-		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE", assertThrows(InventoryException.class,
+		assertEquals("INVALID_RETURN_INCIDENT", assertThrows(InventoryException.class,
 				() -> openSession.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-fc", null, unverifiedInc))
 				.code());
-		assertEquals("RETURN_INCIDENT_VERIFICATION_UNAVAILABLE", assertThrows(InventoryException.class,
+		assertEquals("INCIDENT_COUNT_CONFLICT", assertThrows(InventoryException.class,
 				() -> returnIncidentLinkPort.attachCompletedCount(tenant, unverifiedInc, UUID.randomUUID()))
 				.code());
 
@@ -1403,7 +1412,8 @@ class StockCountPostgresIntegrationTest {
 				if (failOnce.getAndDecrement() > 0) {
 					throw InventoryException.serviceUnavailable("INCIDENT_LINK_FAILED", "Lỗi tạm khi liên kết sự cố.");
 				}
-				UUID existing = linkedCountByIncident.putIfAbsent(incId, countId);
+				returnIncidentLinkPort.attachCompletedCount(t,incId,countId);
+                UUID existing = linkedCountByIncident.putIfAbsent(incId, countId);
 				if (existing != null && !existing.equals(countId)) {
 					throw InventoryException.conflict(
 							"RETURN_INCIDENT_ALREADY_LINKED", "Sự cố đã gắn với kết quả kiểm kê khác.");
@@ -1441,7 +1451,20 @@ class StockCountPostgresIntegrationTest {
 		OpenCountSession openWithInc = new OpenCountSession(storeWithIncidents, productCatalog, testIncidents, Clock.fixed(TestClockConfig.NOW.get(), ZoneOffset.UTC));
 		SubmitCountResult submitWithInc = new SubmitCountResult(storeWithIncidents, approverDirectory, testIncidents);
 
-		UUID inc1 = UUID.randomUUID();
+		UUID order = UUID.randomUUID(), item = UUID.randomUUID(), ret = UUID.randomUUID(), line = UUID.randomUUID();
+        stubbedCatalog.get(tenant).put(prod,new ProductSummary(prod,"SP-D903",null,"SP","cai",0,BigDecimal.TEN,"VND","ACTIVE",1L));
+        var hold=reservations.reserve(tenant,USER_A,"order-service",UUID.randomUUID().toString(),new ManageReservations.ReserveRequest(
+                order,java.util.List.of(new ReservationStore.ReservationLine(item,prod,BigDecimal.ONE,"cai",0,BigDecimal.TEN,1L))));
+        reservations.commit(tenant,USER_A,"order-service",hold.reservationId(),new ManageReservations.CommitRequest(
+                order,UUID.randomUUID(),UUID.randomUUID(),TestClockConfig.NOW.get(),
+                java.util.List.of(new ReservationStore.IssueLineInput(item,prod,BigDecimal.ONE))));
+        when(sales.findReturn(tenant,ret)).thenReturn(Optional.of(new ReturnSalesPort.ReturnSnapshot(ret,order,"D903","APPROVED",
+                java.util.List.of(new ReturnSalesPort.ReturnLine(line,item,prod,"SP","cai",BigDecimal.ONE,BigDecimal.ZERO)))));
+        var receipt=receipts.receive(tenant,USER_A,"d903-in",new ManageReturnReceipts.ReceiveRequest(ret,null,
+                java.util.List.of(new ManageReturnReceipts.LineRequest(line,BigDecimal.ONE,BigDecimal.ZERO,null))));
+        UUID inc1=receipts.report(tenant,USER_A,"d903-report",receipt.receiptId(),new ReturnReceiptStore.Report(
+                receipt.items().getFirst().receiptItemId(),com.ragpos.inventory_service.domain.model.ReturnDiscrepancyType.WRONG_QUANTITY,
+                "Kiểm tra lại")).incidentId();
 		// Cancel does NOT attach incident
 		CountSessionView sCan = openWithInc.open(tenant, USER_A, Set.of("inventory.count"), prod, "d903-op-can", null, inc1);
 		manageSession.cancel(tenant, USER_A, false, Set.of("inventory.count"), sCan.sessionId(), null, "d903-can");
@@ -1480,7 +1503,9 @@ class StockCountPostgresIntegrationTest {
 				tenant, USER_A, false, Set.of("inventory.count"), sOk.sessionId(), subKey,
 				new BigDecimal("15"), null, null));
 		assertEquals(committed.countId(), replay.countId());
-		assertEquals("RETURN_INCIDENT_ALREADY_LINKED", assertThrows(InventoryException.class,
+		assertEquals(committed.countId(), receipts.incidents(tenant,receipt.receiptId()).getFirst().linkedCountId());
+        returnIncidentLinkPort.attachCompletedCount(tenant,inc1,committed.countId());
+        assertEquals("INCIDENT_COUNT_CONFLICT", assertThrows(InventoryException.class,
 				() -> testIncidents.attachCompletedCount(tenant, inc1, UUID.randomUUID())).code());
 	}
 

@@ -95,7 +95,23 @@ public class ManageReturnReceipts {
 		return store.list(tenantId, returnId, 100);
 	}
 
-	private static String clip(String text, String field) {
+	public ReturnReceiptStore.Incident report(UUID tenant, UUID actor, String key, UUID receipt, ReturnReceiptStore.Report input) {
+        if (key == null || key.isBlank() || key.length()>128 || input.receiptItemId()==null ||
+                input.type()==null || clip(input.description(),"description")==null)
+            throw DomainException.badRequest("INVALID_REPORT","Thiếu mã yêu cầu, dòng hàng, loại hoặc mô tả sự cố.");
+        return store.report(tenant,actor,key.trim(),receipt,new ReturnReceiptStore.Report(
+                input.receiptItemId(), input.type(), input.description().strip()));
+    }
+
+    public List<ReturnReceiptStore.Incident> incidents(UUID tenant, UUID receipt) {
+        return store.incidents(tenant,receipt);
+    }
+
+    public com.ragpos.inventory_service.application.port.out.ReturnSalesPort.ReturnSnapshot source(UUID tenant, UUID id) {
+        return store.source(tenant,id);
+    }
+
+    private static String clip(String text, String field) {
 		if (text == null || text.isBlank()) {
 			return null;
 		}

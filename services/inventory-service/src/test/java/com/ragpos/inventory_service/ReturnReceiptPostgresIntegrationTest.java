@@ -205,6 +205,29 @@ class ReturnReceiptPostgresIntegrationTest {
         verify(sales,never()).reportStockReceived(any(),any(),any(),any(),any());
     }
 
+    @Autowired
+    private com.ragpos.inventory_service.application.port.out.ReturnIncidentLinkPort link;
+
+    @Test
+    void discrepancyIsTenantScopedAndDoesNotChangeTheReceipt() {
+        UUID tenant=UUID.randomUUID(), actor=UUID.randomUUID(), order=UUID.randomUUID();
+        UUID id=UUID.randomUUID(), item=UUID.randomUUID();
+        Sale sale=sold(tenant,order,"10","5",0);
+        stubReturn(tenant,id,order,"PROCESSING",line(item,sale,"5","0"));
+        var receipt=manage.receive(tenant,actor,"confirm",request(id,rl(item,"1","0")));
+        var input=new com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.Report(
+                receipt.items().getFirst().receiptItemId(),
+                com.ragpos.inventory_service.domain.model.ReturnDiscrepancyType.WRONG_CLASSIFICATION,"Hỏng");
+        var incident=manage.report(tenant,actor,"report",receipt.receiptId(),input);
+        assertEquals(incident,manage.report(tenant,actor,"report",receipt.receiptId(),input));
+        link.validateIncidentForProduct(tenant,incident.incidentId(),sale.productId());
+        assertThrows(com.ragpos.inventory_service.domain.model.InventoryException.class,
+                ()->link.validateIncidentForProduct(UUID.randomUUID(),incident.incidentId(),sale.productId()));
+        assertEquals(1,count("select count(*) from inventory_alerts where tenant_id=? and alert_type='RETURN_DISCREPANCY'",tenant));
+        assertEquals(1,count("select count(*) from outbox_events where tenant_id=? and event_type='RETURN_DISCREPANCY_REPORTED'",tenant));
+        assertEquals(new BigDecimal("6"),n(balance(tenant,sale.productId()).get("on_hand_quantity")));
+    }
+
     private static BigDecimal n(Object v) {
 		BigDecimal s = ((BigDecimal) v).stripTrailingZeros();
 		return s.scale() < 0 ? s.setScale(0) : s;

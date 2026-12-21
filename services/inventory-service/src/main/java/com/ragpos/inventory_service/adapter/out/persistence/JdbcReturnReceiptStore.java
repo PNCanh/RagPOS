@@ -402,7 +402,53 @@ public class JdbcReturnReceiptStore implements ReturnReceiptStore {
 				h.note(), h.stockOperationId(), h.createdAt(), items);
 	}
 
-	// ---------------------------------------------------------------- helpers
+	@Override
+    public ReturnSnapshot source(UUID tenant, UUID id) {
+        return sales.findReturn(tenant,id).orElseThrow(() ->
+                DomainException.notFound("RETURN_NOT_FOUND","Không tìm thấy yêu cầu trả hàng."));
+    }
+
+    @Override
+    public List<Incident> incidents(UUID tenant, UUID receipt) {
+        return jdbc.sql("""
+                SELECT incident_id,receipt_id,receipt_item_id,product_id,discrepancy_type AS type,description,linked_count_id
+                FROM return_discrepancy_incidents WHERE tenant_id=:tenant AND receipt_id=:receipt ORDER BY reported_at
+                """).param("tenant",tenant).param("receipt",receipt).query(Incident.class).list();
+    }
+
+    @Override
+    @Transactional
+    public Incident report(UUID tenant, UUID actor, String key, UUID receipt, Report input) {
+        var req = new IdempotentRequest(tenant,"REPORT_RETURN_DISCREPANCY",key,
+                idempotency.hash(actor,List.of(receipt,input)),actor,SELF);
+        return idempotency.execute(req,Incident.class, op -> {
+            UUID id = jdbc.sql("""
+                    INSERT INTO return_discrepancy_incidents(tenant_id,receipt_id,receipt_item_id,product_id,
+                        order_id,return_id,discrepancy_type,description,reported_by)
+                    SELECT tenant_id,receipt_id,i.receipt_item_id,i.product_id,h.order_id,h.return_id,:type,:detail,:actor
+                    FROM return_receipts h JOIN return_receipt_items i USING(tenant_id,receipt_id)
+                    WHERE tenant_id=:tenant AND receipt_id=:receipt AND i.receipt_item_id=:item AND h.status='CONFIRMED'
+                    ON CONFLICT DO NOTHING RETURNING incident_id
+                    """).param("type",input.type().name()).param("detail",input.description()).param("actor",actor)
+                    .param("tenant",tenant).param("receipt",receipt).param("item",input.receiptItemId())
+                    .query(UUID.class).optional().orElseThrow(() ->
+                            DomainException.conflict("INVALID_OR_DUPLICATE_INCIDENT","Dòng không hợp lệ hoặc đã báo sự cố này."));
+            var incident = incidents(tenant,receipt).stream().filter(x -> id.equals(x.incidentId())).findFirst().orElseThrow();
+            String json = objectMapper.writeValueAsString(Map.of("incident",incident,"actorId",actor,
+                    "returnId",find(tenant,receipt).orElseThrow().returnId()));
+            jdbc.sql("""
+                    INSERT INTO inventory_alerts(tenant_id,alert_type,source_operation_id,actor_user_id,reference_type,
+                            reference_id,title,payload,summary_payload)
+                    VALUES(:tenant,'RETURN_DISCREPANCY',:op,:actor,'RETURN_RECEIPT',:receipt,'Sai lệch nhận trả',
+                            cast(:json as jsonb),cast(:json as jsonb))
+                    """).param("tenant",tenant).param("op",op).param("actor",actor)
+                    .param("receipt",receipt).param("json",json).update();
+            outboxStore.enqueue(tenant,"RETURN_DISCREPANCY_REPORTED",1,"RETURN_INCIDENT",id,json);
+            return incident;
+        });
+    }
+
+    // ---------------------------------------------------------------- helpers
 
 	private Map<UUID, SaleOut> loadSaleOuts(UUID tenantId, List<UUID> orderItemIds) {
 		Map<UUID, SaleOut> map = new HashMap<>();

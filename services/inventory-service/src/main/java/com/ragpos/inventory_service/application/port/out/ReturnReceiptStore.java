@@ -7,7 +7,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ragpos.inventory_service.domain.model.ReturnDiscrepancyType;
+
 public interface ReturnReceiptStore {
+    record Report(UUID receiptItemId, ReturnDiscrepancyType type, String description) {}
+    record Incident(UUID incidentId, UUID receiptId, UUID receiptItemId, UUID productId,
+                    String type, String description, UUID linkedCountId) {}
+    Incident report(UUID tenant, UUID actor, String key, UUID receipt, Report input);
+    List<Incident> incidents(UUID tenant, UUID receipt);
+    ReturnSalesPort.ReturnSnapshot source(UUID tenant, UUID id);
+
 
 	record LineInput(UUID returnItemId, BigDecimal sellableQuantity, BigDecimal damagedQuantity, String conditionNote, DamageReasonCode damageReasonCode, String damageReasonDetail) {
 	}
