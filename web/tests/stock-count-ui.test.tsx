@@ -2056,3 +2056,44 @@ describe("D11-05: Full recovery, conflict, corruption, tenant/actor isolation & 
     expect(approveCalls).toBe(1);
   });
 });
+
+it("warehouse can pick count products without product.read or rendering stock", async () => {
+
+    const balances: InventoryBalanceView[] = [
+      {
+        productId: "prod-1",
+        sku: "SP000001",
+        barcode: null,
+        productName: "Trà xanh C2",
+        unitCode: "chai",
+        quantityScale: 0,
+        productStatus: "ACTIVE",
+        balanceInitialized: true,
+        onHandQuantity: 12345,
+        reservedQuantity: 1,
+        availableQuantity: 12344,
+        minimumQuantity: 5,
+        stockStatus: "NORMAL",
+        isUnderThreshold: false,
+        balanceVersion: 1,
+        updatedAt: "2026-12-15T10:00:00Z",
+        activeCountLocked: true,
+        hasPendingNegativeAdjustment: true,
+      },
+    ];
+  const fetchMock = vi.fn(async (path: string) => path.startsWith("/api/inventory/balances?")
+    ? jsonRes({items:balances,page:0,size:12,totalElements:1,totalPages:1,fetchedAt:new Date().toISOString()})
+    : jsonRes({activeSession:null,serverNow:new Date().toISOString()}));
+  vi.stubGlobal("fetch",fetchMock);
+  try {
+    render(<StockCountTab tenantId="tenant" userId="staff" isOwner={false}
+      permissions={["inventory.read","inventory.count"]} onClearInitialProduct={vi.fn()}
+      onInspectLedger={vi.fn()} onSessionChanged={vi.fn()} onHistoryChanged={vi.fn()} onNotify={vi.fn()}/>);
+    expect(await screen.findByText("SP000001")).toBeTruthy();
+    expect(screen.queryByText(/12345/)).toBeNull();
+    expect(fetchMock.mock.calls.some(([path])=>path.startsWith("/api/products"))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});
