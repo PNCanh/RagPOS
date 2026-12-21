@@ -250,6 +250,16 @@ run(async () => {
   assert(pendingList.some((a) => a.adjustmentId === count.adjustmentId), "Chủ hộ thấy yêu cầu chờ duyệt");
   ok(`phiên ${session.sessionId.slice(0, 8)}, yêu cầu ${count.adjustmentId.slice(0, 8)} chờ duyệt`);
 
+  step("XN-AUTH-05: Chủ hộ duy nhất kiểm kê lệch, Auth xác nhận không có Chủ hộ khác để duyệt");
+  const riceStock = Number((await balanceOf(owner, rice.productId)).onHandQuantity);
+  const ownerSession = await owner.post("/api/inventory/counts/sessions", { productId: rice.productId }, { headers: idem("count:rice:owner-open"), expect: 201 });
+  const ownerCount = await owner.post(`/api/inventory/counts/sessions/${ownerSession.sessionId}/submit`,
+    { actualQuantity: riceStock - 1, reasonCode: "LOST", note: "Chủ hộ tự đếm" }, { headers: idem("count:rice:owner-submit"), expect: 201 });
+  assert(!ownerCount.adjustmentId && ownerCount.approvalBlockedReason === "NO_OTHER_OWNER_APPROVER",
+    `không tạo điều chỉnh, lý do ${ownerCount.approvalBlockedReason}`);
+  assert(Number((await balanceOf(owner, rice.productId)).onHandQuantity) === riceStock, "kiểm kê của Chủ hộ không đổi tồn");
+  ok("số đếm được lưu, điều chỉnh bị chặn vì không có Chủ hộ khác");
+
   step("FR-POS07 + FR-POS10: Đơn tiền mặt có giảm giá hóa đơn và hủy đơn theo quyền");
   const cash = await cashier.session.post("/api/orders", undefined, { headers: idem("order:2"), expect: [200, 201] });
   await cashier.session.post(`/api/orders/${cash.orderId}/items`, { productId: cola.productId, quantity: 2 });

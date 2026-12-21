@@ -1,7 +1,6 @@
 package com.ragpos.inventory_service.adapter.out.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.ragpos.inventory_service.adapter.in.web.CredentialMapServiceCallerVerifier;
 import com.ragpos.inventory_service.application.port.out.TenantApproverDirectory;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -21,20 +20,22 @@ import org.springframework.web.client.RestClientResponseException;
 public class HttpTenantApproverDirectory implements TenantApproverDirectory {
 
 	private static final String APPROVE_PERMISSION = "inventory.adjust.approve";
+	/** Auth guards every /internal/** route with this header and the shared INTERNAL_AUTH_SECRET. */
+	static final String INTERNAL_SECRET_HEADER = "X-Internal-Secret";
 
 	private final RestClient restClient;
-	private final String serviceCredential;
+	private final String internalSecret;
 
 	@Autowired
 	public HttpTenantApproverDirectory(
 			@Value("${inventory.auth.base-url:http://localhost:8081}") String authBaseUrl,
-			@Value("${inventory.product.service-credential:}") String serviceCredential) {
-		this(authBaseUrl, serviceCredential, Duration.ofSeconds(2), Duration.ofSeconds(3));
+			@Value("${ragpos.security.internal-secret:}") String internalSecret) {
+		this(authBaseUrl, internalSecret, Duration.ofSeconds(2), Duration.ofSeconds(3));
 	}
 
 	public HttpTenantApproverDirectory(
 			String authBaseUrl,
-			String serviceCredential,
+			String internalSecret,
 			Duration connectTimeout,
 			Duration readTimeout) {
 		HttpClient http = HttpClient.newBuilder()
@@ -44,7 +45,7 @@ public class HttpTenantApproverDirectory implements TenantApproverDirectory {
 		var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(http);
 		factory.setReadTimeout(readTimeout);
 		this.restClient = RestClient.builder().baseUrl(authBaseUrl).requestFactory(factory).build();
-		this.serviceCredential = serviceCredential == null ? "" : serviceCredential;
+		this.internalSecret = internalSecret == null ? "" : internalSecret;
 	}
 
 	@Override
@@ -57,8 +58,8 @@ public class HttpTenantApproverDirectory implements TenantApproverDirectory {
 			RestClient.RequestHeadersSpec<?> req = restClient.get()
 					.uri("/internal/auth/tenants/{tenantId}/has-other-approver?permission={perm}&excludeUserId={uid}",
 							tenantId, APPROVE_PERMISSION, excludeUserId);
-			if (!serviceCredential.isBlank()) {
-				req = req.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, serviceCredential);
+			if (!internalSecret.isBlank()) {
+				req = req.header(INTERNAL_SECRET_HEADER, internalSecret);
 			}
 			OtherApproverResponse body = req.retrieve().body(OtherApproverResponse.class);
 			if (body == null || body.hasOtherApprover() == null) {

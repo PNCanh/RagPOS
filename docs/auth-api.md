@@ -117,10 +117,11 @@ Các lời gọi giữa service dùng xác thực tách biệt:
 | `PUT` | `/api/auth/admin/security-policies` | `policy.manage` (`SYSTEM_ADMIN`) | `200` | `{policies: {key: value}}` → cập nhật cấu hình → `SecurityPoliciesResponse` |
 | `GET` | `/api/auth/admin/audit-logs` | `audit.view.system` (`SYSTEM_ADMIN`) | `200` | Query `tenantId?`, `actorUserId?`, `action?`, `result?`, `from?`, `to?`, `page=0`, `size=20` → `AuditLogPageResponse` |
 
-### 4.5. Endpoint nội bộ (`InternalAuthController` — 1 endpoint, KHÔNG đi qua Gateway)
+### 4.5. Endpoint nội bộ (`InternalAuthController` — 2 endpoint, KHÔNG đi qua Gateway)
 | Method | Path | Xác thực | HTTP | Request / Response chính |
 |---|---|---|---|---|
 | `POST` | `/internal/auth/verify-session` | Header `X-Internal-Secret` | `200` | `{sessionId, userId, tenantId?, userAuthVersion, tenantAuthVersion?}` → `{valid, reason?, roleCode?, permissions[], mustChangePassword, mustSetupPin}` |
+| `GET` | `/internal/auth/tenants/{tenantId}/has-other-approver` | Header `X-Internal-Secret` | `200` | Query `permission`, `excludeUserId` → `{hasOtherApprover}`: còn **OWNER** ACTIVE khác (≠ `excludeUserId`) có `permission` sau override. Inventory gọi khi Chủ hộ kiểm kê lệch (XN-AUTH-05) |
 
 ---
 
