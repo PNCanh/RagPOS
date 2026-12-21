@@ -51,6 +51,10 @@ BEGIN
         SELECT array_agg(name ORDER BY name COLLATE "C") INTO expected_tables
         FROM unnest(array_append(expected_tables,'reservation_reconciliations')) AS names(name);
     END IF;
+    IF EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version='006_return_receiving_incidents') THEN
+        SELECT array_agg(name ORDER BY name COLLATE "C") INTO expected_tables
+        FROM unnest(array_append(expected_tables,'return_discrepancy_incidents')) AS names(name);
+    END IF;
     IF actual_tables IS DISTINCT FROM expected_tables THEN
         RAISE EXCEPTION 'inventory_db: expected public tables %, got %', expected_tables, actual_tables;
     END IF;

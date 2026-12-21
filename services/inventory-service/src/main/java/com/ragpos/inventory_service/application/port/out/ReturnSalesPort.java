@@ -16,7 +16,9 @@ public interface ReturnSalesPort {
 					  BigDecimal approvedQuantity, BigDecimal receivedQuantity) {
 	}
 
-	record ReturnSnapshot(UUID returnId, UUID orderId, String orderNumber, String status, List<ReturnLine> items) {
+	record ReturnSnapshot(UUID returnId, UUID orderId, String orderNumber, String status, List<ReturnLine> items,
+                          String stockReturnStatus, String refundStatus, Boolean canReceiveStock) {
+
 	}
 
 	/** Cumulative received quantity of one return line. */

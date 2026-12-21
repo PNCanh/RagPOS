@@ -43,6 +43,8 @@ export type ReturnItem = {
 };
 
 export type ReturnRequest = {
+  canReceiveStock: boolean;
+  incidents?: {incidentId:string; description:string; discrepancyType:string; receiptId:string; reportedAt:string}[];
   returnId: string;
   orderId: string;
   orderNumber: string;

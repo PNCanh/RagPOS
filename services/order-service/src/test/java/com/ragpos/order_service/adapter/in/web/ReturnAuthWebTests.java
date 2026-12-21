@@ -161,7 +161,7 @@ class ReturnAuthWebTests {
 
     private ReturnView view(String status) {
         return new ReturnView(returnId, UUID.randomUUID(), "ORD-1", status, "broken", BigDecimal.TEN, "VND", null, null,
-                "NONE", "PENDING", null, user, null, null, null, Instant.now(), Instant.now(), List.of(), null);
+                "NONE", "PENDING", null, user, null, null, null, Instant.now(), Instant.now(), List.of(), List.of(), null);
     }
 
     private String token(List<String> permissions) {

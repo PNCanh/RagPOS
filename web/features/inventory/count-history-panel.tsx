@@ -69,7 +69,10 @@ function adjustmentBadgeTone(status: AdjustmentStatus): "amber" | "green" | "red
   }
 }
 
+import { OriginalReceipt } from "./returns-tab";
+
 export function CountHistoryPanel({
+  canReceive=false,
   tenantId,
   userId,
   isOwner,
@@ -85,6 +88,7 @@ export function CountHistoryPanel({
   isOwner: boolean;
   canCount: boolean;
   canReadLedger?: boolean;
+  canReceive?: boolean;
   onStartRecount: (target: RecountTarget) => void;
   onInspectLedger?: (productId: string) => void;
   onHistoryChanged?: () => void;
@@ -607,7 +611,7 @@ export function CountHistoryPanel({
                                     )}
                                     {item.sourceIncidentId && (
                                       <span>
-                                        · <strong>Sự cố T14:</strong> {item.sourceIncidentId}
+                                        · <strong>Sự cố T14:</strong> {item.sourceIncidentId} {canReceive && <OriginalReceipt id={item.sourceIncidentId}/>}
                                       </span>
                                     )}
                                   </div>
@@ -730,7 +734,7 @@ export function CountHistoryPanel({
                             )}
                             {item.sourceIncidentId && (
                               <div className="subtle">
-                                Sự cố trả hàng: {item.sourceIncidentId.slice(0, 8)}
+                                Sự cố trả hàng: {item.sourceIncidentId.slice(0, 8)} {canReceive && <OriginalReceipt id={item.sourceIncidentId}/>}
                               </div>
                             )}
                           </td>

@@ -6,6 +6,7 @@ import {
   buildRecoveryStorageKey,
   canEditForm,
   canEditFormInputs,
+  canonicalHash,
   createInitialSubmissionState,
   inflightRecoveryStore,
   isLockedStatus,
@@ -428,7 +429,13 @@ export function useOperationSubmission<TResult>({
     ): Promise<TResult | null> => {
       if (activePromiseRef.current) return null;
       const cur = stateRef.current;
-      if (cur.status !== "UNCERTAIN_LOCKED" || !cur.requestKey || cur.canonicalPayload === null) {
+      if (
+        cur.status !== "UNCERTAIN_LOCKED" ||
+        !cur.requestKey ||
+        cur.canonicalPayload === null ||
+        !cur.payloadHash ||
+        canonicalHash(cur.canonicalPayload) !== cur.payloadHash
+      ) {
         return null;
       }
       const runSig = signatureRef.current;

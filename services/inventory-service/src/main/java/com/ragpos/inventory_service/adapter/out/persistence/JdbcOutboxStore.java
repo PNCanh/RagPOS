@@ -70,7 +70,10 @@ public class JdbcOutboxStore implements OutboxStore {
 				FROM due
 				WHERE e.event_id = due.event_id
 				RETURNING e.event_id, e.tenant_id, e.event_type, e.schema_version,
-				          e.aggregate_type, e.aggregate_id, e.payload::text AS payload_json, e.attempt_count, e.created_at
+				          e.aggregate_type, e.aggregate_id, (CASE WHEN e.event_type='RETURN_DISCREPANCY_REPORTED' AND NOT jsonb_exists(e.payload,'orderId')
+                            THEN e.payload || jsonb_build_object('orderId',(SELECT order_id FROM return_discrepancy_incidents
+                                    WHERE tenant_id=e.tenant_id AND incident_id=e.aggregate_id))
+                            ELSE e.payload END)::text AS payload_json, e.attempt_count, e.created_at
 				""")
 				.param("now", Timestamp.from(now))
 				.param("limit", limit)

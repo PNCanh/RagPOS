@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.UUID;
+import com.ragpos.order_service.application.command.ManageReturns;
+import com.ragpos.order_service.application.query.ReturnView;
 
 import com.ragpos.common.outbox.EventEnvelope;
 import com.ragpos.common.web.DomainException;
@@ -27,10 +29,12 @@ class InternalCloseUnpaidController {
     private final ApplyReservationExpired expiry;
     private final ObjectMapper objectMapper;
     private final byte[] inventoryCredential;
+    private final ManageReturns.Store returns;
 
-    InternalCloseUnpaidController(VerifyAndCloseUnpaid close, ApplyReservationExpired expiry, ObjectMapper objectMapper,
+    InternalCloseUnpaidController(VerifyAndCloseUnpaid close, ApplyReservationExpired expiry, ObjectMapper objectMapper, ManageReturns.Store returns,
             @Value("${ORDER_INVENTORY_CLOSE_CREDENTIAL:}") String inventoryCredential) {
         this.close = close;
+        this.returns = returns;
         this.expiry = expiry;
         this.objectMapper = objectMapper;
         this.inventoryCredential = inventoryCredential.getBytes(StandardCharsets.UTF_8);
@@ -58,6 +62,25 @@ class InternalCloseUnpaidController {
             @RequestHeader(name = "Idempotency-Key", required = false) UUID key,
             @RequestBody EventEnvelope event) {
         requireInventory(credential, tenantId, event.tenantId());
+        if ("RETURN_DISCREPANCY_REPORTED".equals(event.eventType())) {
+            if (key == null || !key.equals(event.eventId()) || !"inventory-service".equals(event.sourceService())
+                    || !"RETURN_INCIDENT".equals(event.aggregateType()) || event.schemaVersion()!=1
+                    || event.occurredAt()==null || event.aggregateId()==null || event.payload()==null
+                    || !event.payload().isObject()) throw invalidEvent();
+            ReturnView.Incident incident;
+            try {
+                incident = objectMapper.treeToValue(event.payload(), ReturnView.Incident.class);
+            } catch (JacksonException ex) {
+                throw invalidEvent();
+            }
+            if (!event.aggregateId().equals(incident.incidentId()) || incident.orderId()==null || incident.returnId()==null
+                    || incident.receiptId()==null || incident.receiptItemId()==null || incident.productId()==null
+                    || incident.description()==null || incident.description().isBlank() || incident.description().length()>500
+                    || incident.discrepancyType()==null || !java.util.Set.of("WRONG_QUANTITY","WRONG_CLASSIFICATION","OTHER")
+                            .contains(incident.discrepancyType())) throw invalidEvent();
+            returns.discrepancy(tenantId,key,incident);
+            return;
+        }
         if (key == null || !key.equals(event.eventId()) || !"inventory-service".equals(event.sourceService())
                 || !"RESERVATION_EXPIRED".equals(event.eventType()) || event.schemaVersion() != 1
                 || !"RESERVATION".equals(event.aggregateType()) || event.aggregateId() == null

@@ -310,3 +310,15 @@ Chỉ dùng môi trường test cô lập có Inventory 005. Ghi SHA của cả 
 | 5. P15 | Đổi giá sau lookup. Lặp với giá giữ nguyên nhưng tăng version. Xác nhận lại rồi reserve bằng operationId mới | 409 PRICE_CHANGED_BEFORE_RESERVE có currentSellingPrice từng dòng, R=0. Sau xác nhận R=2. Thử thêm bỏ version với giá đúng. Chỉ mở thu khi ACTIVE + VERIFIED còn hạn và đã guarantee |
 
 Đối chiếu theo tenant và các ID đã ghi giữa Payment, Order và stock_reservations, inventory_balances, reservation_history, reservation_reconciliations, operation_requests, stock_transactions, inventory_alerts và outbox_events. Kiểm tra PENDING → PUBLISHED và số lần xử lý thực tế bên Order. Giữ lại kết quả đã ẩn thông tin nhạy cảm. Dừng thử nếu S/R lệch, phát sinh thu trùng hoặc không xác định được giao dịch cuối.
+
+## Nhận hàng trả từ Sales và Inventory
+
+Sales quyết định duyệt và hoàn tiền. `canReceiveStock` trên danh sách, chi tiết và snapshot nội bộ yêu cầu đã duyệt, trạng thái APPROVED hoặc PROCESSING, tiến độ PENDING hoặc PARTIAL và ít nhất một dòng còn được nhận. Refund FAILED vẫn được nhận. Inventory từ chối tạo mới nếu flag thiếu hoặc false. Triển khai Order trước Inventory.
+
+Hai màn dùng ReturnReceiveDrawer. Đọc `GET /api/inventory/return-receipts/source/{returnId}` để lấy số kho đã ghi nhận, gồm hỏng, theo từng dòng. `remainingAllowed` bị giới hạn cả theo dòng trả và SALE_OUT. Khi `syncPending` đúng, dùng số kho và chờ Sales cập nhật.
+
+Gửi `POST /api/inventory/return-receipts` với Idempotency-Key, returnId và lines gồm returnItemId, expectedReceivedQuantity (số đã ghi nhận lúc mở), receivedQuantity (lần này), damagedQuantity, damageReasonCode và damageReasonDetail. OTHER cần mô tả. DTO cũ dùng sellableQuantity thay cho receivedQuantity, cùng kiểm tra hạn mức và lý do hỏng. Không trộn hai cách nhập. Retry giữ nguyên key và nội dung. Tra operation CONFIRM_RETURN_RECEIPT, giữ RETURN_IN cho khóa cũ. Không gửi lại khi chỉ lỗi tải danh sách.
+
+Sau commit, Inventory gửi lũy kế theo dòng đến `POST /internal/returns/{returnId}/stock-received`. T14 dùng `POST /internal/orders/events`, EventEnvelope v1 RETURN_DISCREPANCY_REPORTED, caller inventory-service, X-Tenant-Id cùng tenant, Idempotency-Key bằng eventId. Payload có incidentId, returnId, orderId, receiptId, receiptItemId, productId, discrepancyType, description, reportedBy, reportedAt. Order xác minh liên kết, lưu order_history và deduplicate bằng operation_requests. ACK 204 kể cả khi phát lại thành công. Không sửa tiến độ hoặc tiền hoàn. Bật relay outbox với URL và credential Order hợp lệ.
+
+Tra lịch sử `GET /api/inventory/return-receipts/page?q=&page=0&size=20` theo ID phiếu, yêu cầu, đơn hoặc orderNumber đã lưu trong kết quả mới. Phiếu cũ chưa lưu mã đơn vẫn tìm được bằng UUID. Xem chi tiết qua `/{receiptId}`, sự cố qua `/{receiptId}/incidents`, kết quả kiểm kê qua `/incidents/{incidentId}/link` dưới cùng prefix. Chỉ Chủ hộ và người đếm được xem kết quả liên kết. Điều chỉnh đã duyệt chỉ đổi tồn.

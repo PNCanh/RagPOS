@@ -36,7 +36,8 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 		}
 		Set<String> perms = permissions == null ? Set.of() : permissions;
 		boolean allowed = switch (opType) {
-			case STOCK_IN -> perms.contains("inventory.stock_in");
+			case CONFIRM_RETURN_RECEIPT, REPORT_RETURN_DISCREPANCY -> perms.contains("inventory.return.receive");
+            case STOCK_IN -> perms.contains("inventory.stock_in");
 			case STOCK_OUT -> perms.contains("inventory.stock_out");
 			case COMPENSATE_STOCK -> isOwner;
 			case UPDATE_THRESHOLD -> isOwner && perms.contains("inventory.threshold.manage");
@@ -54,7 +55,10 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				SELECT actor_user_id,
 				       status,
 				       CASE operation_type
-				           WHEN 'STOCK_IN' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'voucherId')
+				           WHEN 'RETURN_IN' THEN result_data ->> 'receiptId'
+                           WHEN 'CONFIRM_RETURN_RECEIPT' THEN result_data ->> 'receiptId'
+                           WHEN 'REPORT_RETURN_DISCREPANCY' THEN result_data ->> 'incidentId'
+                           WHEN 'STOCK_IN' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'voucherId')
 				           WHEN 'STOCK_OUT' THEN COALESCE(result_data ->> 'resourceId', result_data ->> 'voucherId')
 				           WHEN 'COMPENSATE_STOCK' THEN COALESCE(
 				               result_data ->> 'resourceId',
@@ -81,8 +85,8 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				       updated_at
 				FROM operation_requests
 				WHERE tenant_id = :tenantId
-				  AND operation_type = :opType
-				  AND request_key = :requestKey
+				  AND (operation_type = :opType OR (:opType='CONFIRM_RETURN_RECEIPT' AND operation_type='RETURN_IN'))
+                  AND request_key = :requestKey ORDER BY (operation_type=:opType) DESC LIMIT 1
 				""")
 				.param("tenantId", tenantId)
 				.param("opType", opType.name())
@@ -156,8 +160,8 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				       updated_at
 				FROM operation_requests
 				WHERE tenant_id = :tenantId
-				  AND operation_type = :opType
-				  AND request_key = :requestKey
+				  AND (operation_type = :opType OR (:opType='CONFIRM_RETURN_RECEIPT' AND operation_type='RETURN_IN'))
+                  AND request_key = :requestKey ORDER BY (operation_type=:opType) DESC LIMIT 1
 				""")
 				.param("tenantId", tenantId)
 				.param("opType", opType.name())
@@ -207,8 +211,8 @@ public class AuthorizingOperationLookupStore implements OperationLookupStore {
 				       updated_at
 				FROM operation_requests
 				WHERE tenant_id = :tenantId
-				  AND operation_type = :opType
-				  AND request_key = :requestKey
+				  AND (operation_type = :opType OR (:opType='CONFIRM_RETURN_RECEIPT' AND operation_type='RETURN_IN'))
+                  AND request_key = :requestKey ORDER BY (operation_type=:opType) DESC LIMIT 1
 				""")
 				.param("tenantId", tenantId)
 				.param("opType", opType.name())

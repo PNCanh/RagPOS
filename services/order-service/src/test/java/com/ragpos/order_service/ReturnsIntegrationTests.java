@@ -113,6 +113,66 @@ class ReturnsIntegrationTests {
     }
 
     @Test
+    void failedRefundStillAllowsReceivingStockInDetailAndList() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID order = completedOrder(tenant, "3", "60.00");
+        UUID a = item(order, 0);
+        UUID ret = create(tenant, order, "k-fail-refund", a, "2");
+
+        refundHttpStatus = 409;
+        approve(tenant, ret).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.canReceiveStock").value(true));
+
+        mvc.perform(get("/api/returns/{id}", ret).header("Authorization", bearer(tenant, "inventory.return.receive")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.canReceiveStock").value(true));
+
+        mvc.perform(get("/api/returns").param("orderId", order.toString())
+                        .header("Authorization", bearer(tenant, "inventory.return.receive")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].returnId").value(ret.toString()))
+                .andExpect(jsonPath("$.items[0].refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.items[0].canReceiveStock").value(true));
+
+        internalGet(tenant, ret).andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.canReceiveStock").value(true));
+
+        receiveAll(tenant, ret);
+        mvc.perform(get("/api/returns/{id}", ret).header("Authorization", bearer(tenant, "inventory.return.receive")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.stockReturnStatus").value("RECEIVED"))
+                .andExpect(jsonPath("$.canReceiveStock").value(false));
+    }
+
+    @Test
+    void incidentReplayPreservesReturnAndRejectsForeignTenant() throws Exception {
+        UUID tenant=UUID.randomUUID(), order=completedOrder(tenant,"3","100.00","2","50.00");
+        UUID id=create(tenant,order,"incident",item(order,0),"2");
+        assertEquals(false,returns.get(tenant,id).canReceiveStock());
+        approve(tenant,id).andExpect(jsonPath("$.canReceiveStock").value(true));
+        var before=returns.get(tenant,id);
+        UUID event=UUID.randomUUID();
+        var body=new ReturnView.Incident(UUID.randomUUID(),id,order,
+                UUID.randomUUID(),UUID.randomUUID(),before.items().getFirst().productId(),"WRONG_QUANTITY",
+                "Nhận sai",UUID.randomUUID(),java.time.Instant.now());
+        store.discrepancy(tenant,event,body);
+        store.discrepancy(tenant,event,body);
+        org.junit.jupiter.api.Assertions.assertThrows(com.ragpos.common.web.DomainException.class,
+                () -> store.discrepancy(UUID.randomUUID(),event,body));
+        var after=returns.get(tenant,id);
+        assertEquals(1,after.incidents().size());
+        assertEquals(before.items(),after.items());
+        assertEquals(before.refundAmount(),after.refundAmount());
+        receiveAll(tenant,id);
+        assertEquals(false,returns.get(tenant,id).canReceiveStock());
+    }
+
+    @org.junit.jupiter.api.Test
     void cumulativeQuantitiesProratedRefundsAndOrderStatus() throws Exception {
         UUID tenant = UUID.randomUUID();
         UUID order = completedOrder(tenant, "3", "100.00", "2", "50.00");

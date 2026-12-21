@@ -6,6 +6,7 @@ import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.Crea
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.LineInput;
 import com.ragpos.inventory_service.application.port.out.ReturnReceiptStore.ReceiptView;
 import java.math.BigDecimal;
+import com.ragpos.inventory_service.domain.model.DamageReasonCode;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +29,15 @@ public class ManageReturnReceipts {
 	}
 
 	public record LineRequest(UUID returnItemId, BigDecimal sellableQuantity, BigDecimal damagedQuantity,
-							  String conditionNote) {
+							  String conditionNote, BigDecimal receivedQuantity, DamageReasonCode damageReasonCode,
+                              String damageReasonDetail, BigDecimal expectedReceivedQuantity) {
+        public LineRequest(UUID item, BigDecimal sellable, BigDecimal damaged, String note, BigDecimal received,
+                           DamageReasonCode code, String detail) {
+            this(item,sellable,damaged,note,received,code,detail,null);
+        }
+        public LineRequest(UUID item, BigDecimal sellable, BigDecimal damaged, String note) {
+            this(item,sellable,damaged,note,null,null,null);
+        }
 	}
 
 	public record ReceiveRequest(UUID returnId, String note, List<LineRequest> lines) {
@@ -62,10 +71,15 @@ public class ManageReturnReceipts {
 			}
 			BigDecimal sellable = l.sellableQuantity() == null ? BigDecimal.ZERO : l.sellableQuantity();
 			BigDecimal damaged = l.damagedQuantity() == null ? BigDecimal.ZERO : l.damagedQuantity();
-			if (sellable.signum() < 0 || damaged.signum() < 0) {
+			if (l.receivedQuantity() != null) {
+                if (l.sellableQuantity() != null) throw DomainException.badRequest("INVALID_QUANTITY", "Chỉ nhập thực nhận và hỏng.");
+                sellable = l.receivedQuantity().subtract(damaged);
+            }
+            String detail = clip(l.damageReasonDetail(), "damageReasonDetail");
+            if (sellable.signum() < 0 || damaged.signum() < 0) {
 				throw DomainException.badRequest("INVALID_QUANTITY", "Số lượng không được âm.");
 			}
-			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"));
+			return new LineInput(l.returnItemId(), sellable, damaged, clip(l.conditionNote(), "conditionNote"), l.damageReasonCode(), detail, l.expectedReceivedQuantity());
 		}).toList();
 		return store.create(new CreateCommand(tenantId, actorUserId, key, request.returnId(),
 				clip(request.note(), "note"), lines));
@@ -80,7 +94,33 @@ public class ManageReturnReceipts {
 		return store.list(tenantId, returnId, 100);
 	}
 
-	private static String clip(String text, String field) {
+	public ReturnReceiptStore.Incident report(UUID tenant, UUID actor, String key, UUID receipt, ReturnReceiptStore.Report input) {
+        if (key == null || key.isBlank() || key.length()>128 || input.receiptItemId()==null ||
+                input.type()==null || clip(input.description(),"description")==null)
+            throw DomainException.badRequest("INVALID_REPORT","Thiếu mã yêu cầu, dòng hàng, loại hoặc mô tả sự cố.");
+        return store.report(tenant,actor,key.trim(),receipt,new ReturnReceiptStore.Report(
+                input.receiptItemId(), input.type(), input.description().strip()));
+    }
+
+    public List<ReturnReceiptStore.Incident> incidents(UUID tenant, UUID receipt) {
+        return store.incidents(tenant,receipt);
+    }
+
+    public ReturnReceiptStore.Link link(UUID tenant, UUID incident, UUID actor, boolean owner) {
+        return store.link(tenant,incident,actor,owner);
+    }
+
+    public List<ReceiptView> page(UUID tenant,String query,int page,int size) {
+        if (page<0 || size<1 || size>100 || query.length()>100)
+            throw DomainException.badRequest("INVALID_PAGE","Kiểm tra trang và nội dung tìm kiếm.");
+        return store.page(tenant,query.strip().toLowerCase(java.util.Locale.ROOT),page,size);
+    }
+
+    public ReturnReceiptStore.Source source(UUID tenant, UUID id) {
+        return store.source(tenant,id);
+    }
+
+    private static String clip(String text, String field) {
 		if (text == null || text.isBlank()) {
 			return null;
 		}

@@ -1,0 +1,32 @@
+\set ON_ERROR_STOP on
+DO $verify$
+DECLARE
+    expected_tables TEXT[] := ARRAY[
+        'inventory_alerts',
+        'inventory_balances',
+        'inventory_threshold_history',
+        'operation_requests',
+        'outbox_events',
+        'reservation_history',
+        'reservation_reconciliations',
+        'return_discrepancy_incidents',
+        'return_receipt_items',
+        'return_receipts',
+        'stock_adjustment_requests',
+        'stock_count_sessions',
+        'stock_counts',
+        'stock_reservation_items',
+        'stock_reservations',
+        'stock_transactions',
+        'stock_vouchers'
+    ];
+    actual_tables text[];
+BEGIN
+ SELECT array_agg(tablename::text ORDER BY tablename::text COLLATE "C") INTO actual_tables FROM pg_tables WHERE schemaname='public';
+ IF actual_tables IS DISTINCT FROM expected_tables
+ OR NOT EXISTS (SELECT FROM ragpos_meta.schema_migrations WHERE version='006_return_receiving_incidents')
+ OR NOT EXISTS (SELECT FROM pg_constraint WHERE conname='return_receipt_items_damage_reason_chk' AND NOT convalidated)
+ OR (SELECT count(*) FROM pg_constraint WHERE conname IN ('incident_count_fk','count_incident_fk','session_incident_fk') AND contype='f') <> 3
+ OR (SELECT count(*) FROM pg_trigger WHERE tgname IN ('receipt_immutable','receipt_item_immutable') AND tgenabled='O') <> 2
+ THEN RAISE EXCEPTION 'Invalid inventory 006 schema'; END IF;
+END $verify$;

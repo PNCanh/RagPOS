@@ -2,6 +2,7 @@ package com.ragpos.inventory_service.adapter.in.web;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -76,7 +77,7 @@ class ReturnReceiptAuthWebTest {
 		return new ReceiptView(receiptId, returnId, UUID.randomUUID(), "CONFIRMED", userId,
 				Instant.parse("2030-01-01T00:00:00Z"), "n", UUID.randomUUID(), Instant.parse("2030-01-01T00:00:00Z"),
 				List.of(new ReceiptItemView(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-						UUID.randomUUID(), new BigDecimal("1"), new BigDecimal("1"), BigDecimal.ZERO, null)));
+						UUID.randomUUID(), new BigDecimal("1"), new BigDecimal("1"), BigDecimal.ZERO, null, null, null)), "ORD-1");
 	}
 
 	@Test
@@ -126,20 +127,66 @@ class ReturnReceiptAuthWebTest {
 
 	@Test
 	void domainErrorsAndMalformedBodiesUseRagposShape() throws Exception {
-		when(receipts.receive(any(), any(), any(), any()))
-				.thenThrow(DomainException.conflict("RECEIVED_EXCEEDS_APPROVED", "x"));
 		String jwt = "Bearer " + token("inventory.return.receive");
+		doThrow(new DomainException(org.springframework.http.HttpStatus.CONFLICT, "RECEIVED_EXCEEDS_APPROVED", "x",
+				java.util.Map.of("remainingAllowed", "1"))).when(receipts).receive(any(), any(), any(), any());
 		mvc.perform(post("/api/inventory/return-receipts")
 						.header("Authorization", jwt).header("Idempotency-Key", "k")
 						.contentType(MediaType.APPLICATION_JSON).content(body()))
 				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.errorCode").value("RECEIVED_EXCEEDS_APPROVED"));
+				.andExpect(jsonPath("$.errorCode").value("RECEIVED_EXCEEDS_APPROVED"))
+				.andExpect(jsonPath("$.code").value("RECEIVED_EXCEEDS_APPROVED"))
+				.andExpect(jsonPath("$.rejectionClass").value("DEFINITIVE_BUSINESS_REJECTION"))
+				.andExpect(jsonPath("$.fieldErrors.remainingAllowed").value("1"));
+
+		doThrow(new DomainException(org.springframework.http.HttpStatus.CONFLICT, "COUNT_LOCKED", "locked",
+				java.util.Map.of("prod-1", "Đang kiểm kê"))).when(receipts).receive(any(), any(), any(), any());
+		mvc.perform(post("/api/inventory/return-receipts")
+						.header("Authorization", jwt).header("Idempotency-Key", "k")
+						.contentType(MediaType.APPLICATION_JSON).content(body()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.errorCode").value("COUNT_LOCKED"))
+				.andExpect(jsonPath("$.code").value("COUNT_LOCKED"))
+				.andExpect(jsonPath("$.rejectionClass").value("DEFINITIVE_BUSINESS_REJECTION"))
+				.andExpect(jsonPath("$.fieldErrors['prod-1']").value("Đang kiểm kê"));
+
+		doThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "reused")).when(receipts).receive(any(), any(), any(), any());
+		mvc.perform(post("/api/inventory/return-receipts")
+						.header("Authorization", jwt).header("Idempotency-Key", "k")
+						.contentType(MediaType.APPLICATION_JSON).content(body()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.errorCode").value("IDEMPOTENCY_KEY_REUSED"))
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"))
+				.andExpect(jsonPath("$.rejectionClass").value("IDEMPOTENCY_CONFLICT"));
+
+		doThrow(DomainException.conflict("OPERATION_IN_PROGRESS", "busy")).when(receipts).receive(any(), any(), any(), any());
+		mvc.perform(post("/api/inventory/return-receipts")
+						.header("Authorization", jwt).header("Idempotency-Key", "k")
+						.contentType(MediaType.APPLICATION_JSON).content(body()))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.errorCode").value("OPERATION_IN_PROGRESS"))
+				.andExpect(jsonPath("$.code").value("OPERATION_IN_PROGRESS"))
+				.andExpect(jsonPath("$.rejectionClass").value("IN_PROGRESS"));
+
+		doThrow(DomainException.serviceUnavailable("ORDER_SERVICE_UNAVAILABLE", "down")).when(receipts).receive(any(), any(), any(), any());
+		mvc.perform(post("/api/inventory/return-receipts")
+						.header("Authorization", jwt).header("Idempotency-Key", "k")
+						.contentType(MediaType.APPLICATION_JSON).content(body()))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.errorCode").value("ORDER_SERVICE_UNAVAILABLE"))
+				.andExpect(jsonPath("$.code").value("ORDER_SERVICE_UNAVAILABLE"))
+				.andExpect(jsonPath("$.rejectionClass").value("TRANSIENT_OR_UNCERTAIN"));
+
 		mvc.perform(post("/api/inventory/return-receipts")
 						.header("Authorization", jwt).header("Idempotency-Key", "k")
 						.contentType(MediaType.APPLICATION_JSON).content("{bad"))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+				.andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+				.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+				.andExpect(jsonPath("$.rejectionClass").value("DEFINITIVE_BUSINESS_REJECTION"));
 		mvc.perform(get("/api/inventory/return-receipts/not-a-uuid").header("Authorization", jwt))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+				.andExpect(jsonPath("$.rejectionClass").value("DEFINITIVE_BUSINESS_REJECTION"));
 	}
 }

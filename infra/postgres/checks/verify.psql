@@ -365,7 +365,7 @@ SELECT 'payment_db: 6 tables and Word column definitions OK' AS result;
 \connect inventory_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 16 THEN RAISE EXCEPTION 'inventory_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 17 THEN RAISE EXCEPTION 'inventory_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances') <> 11 THEN RAISE EXCEPTION 'inventory_db.inventory_balances: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.inventory_balances.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='inventory_balances' AND column_name='product_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.inventory_balances.product_id: type/nullability mismatch'; END IF;
@@ -448,7 +448,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipts' AND column_name='received_at' AND data_type='timestamp with time zone') THEN RAISE EXCEPTION 'inventory_db.return_receipts.received_at: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipts' AND column_name='note' AND data_type='text') THEN RAISE EXCEPTION 'inventory_db.return_receipts.note: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipts' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipts.created_at: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items') <> 13 THEN RAISE EXCEPTION 'inventory_db.return_receipt_items: unexpected columns'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items') <> 15 THEN RAISE EXCEPTION 'inventory_db.return_receipt_items: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='receipt_item_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.receipt_item_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.tenant_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='return_receipt_items' AND column_name='receipt_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'inventory_db.return_receipt_items.receipt_id: type/nullability mismatch'; END IF;
@@ -511,7 +511,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') THEN RAISE EXCEPTION 'Missing baseline version'; END IF;
 END;
 $verify$;
-SELECT 'inventory_db: 16 tables and Word column definitions OK' AS result;
+SELECT 'inventory_db: 17 tables and Word column definitions OK' AS result;
 \connect reporting_db
 DO $verify$
 BEGIN
@@ -725,4 +725,5 @@ $isolation$;
 \connect inventory_db
 \ir verify_inventory_004.psql
 \ir verify_inventory_005.psql
-SELECT 'PASS: 8 databases, 64 public tables after migrations' AS result;
+\ir verify_inventory_006.psql
+SELECT 'PASS: 8 databases, 65 public tables after migrations' AS result;

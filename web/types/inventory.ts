@@ -91,6 +91,8 @@ export const RESERVATION_LABELS: Record<ReservationAction, string> = {
 export type ReceiptStatus = "CONFIRMED";
 
 export type ReturnReceiptItem = {
+  damageReasonCode?: string | null;
+  damageReasonDetail?: string | null;
   receiptItemId: string;
   returnItemId: string;
   orderItemId: string;
@@ -103,6 +105,7 @@ export type ReturnReceiptItem = {
 };
 
 export type ReturnReceipt = {
+  orderNumber?: string | null;
   receiptId: string;
   returnId: string;
   orderId: string;
@@ -116,7 +119,7 @@ export type ReturnReceipt = {
   items: ReturnReceiptItem[];
 };
 
-export type ReceiptLine = { returnItemId: string; sellableQuantity: number; damagedQuantity: number; conditionNote?: string };
+
 
 /** FR-INV04: a physical count against S at `cutoffVersion`; it changes nothing until an adjustment is approved. */
 export type StockCount = {

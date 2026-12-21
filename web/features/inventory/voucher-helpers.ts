@@ -351,6 +351,24 @@ export function parseAlertSummary(summaryPayloadJson: string): ParsedAlertSummar
       return { humanText: "Cảnh báo hệ thống kho." };
     }
     const parts: string[] = [];
+    if (parsed.receipt && typeof parsed.receipt === "object") {
+      const receipt = parsed.receipt as Record<string, unknown>;
+      const products = parsed.products as Record<string, {productName?: string; unitCode?: string}> | undefined;
+      if (Array.isArray(receipt.items)) {
+        parts.push("Phiếu " + receipt.receiptId, "Đơn " + receipt.orderId, "Người nhận " + receipt.receivedBy, String(receipt.receivedAt));
+        for (const item of receipt.items) {
+          if (item && Number(item.damagedQuantity) > 0) {
+            const product = products?.[item.returnItemId];
+            parts.push([product?.productName ?? item.productId, item.damagedQuantity, product?.unitCode,
+              item.damageReasonCode, item.damageReasonDetail].filter(Boolean).join(" "));
+          }
+        }
+      }
+    }
+    if (parsed.incident && typeof parsed.incident === "object") {
+      const incident = parsed.incident as Record<string, unknown>;
+      parts.push("Phiếu " + incident.receiptId, "Sự cố " + incident.incidentId, String(incident.description));
+    }
     const voucherCode = typeof parsed.voucherCode === "string" ? parsed.voucherCode : undefined;
     const sku = typeof parsed.sku === "string" ? parsed.sku : undefined;
     const productName = typeof parsed.productName === "string" ? parsed.productName : undefined;

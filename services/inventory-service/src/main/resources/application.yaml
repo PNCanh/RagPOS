@@ -41,6 +41,7 @@ inventory:
         poll-delay-ms: 10000
     order:
         base-url: ${ORDER_SERVICE_URL:http://localhost:8083}
+        service-credential: ${INVENTORY_ORDER_SERVICE_CREDENTIAL:}
     reservation:
         expiry-scheduler-enabled: ${INVENTORY_RESERVATION_EXPIRY_ENABLED:true}
         expiry-poll-ms: 30000

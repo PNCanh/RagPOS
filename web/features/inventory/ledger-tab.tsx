@@ -67,6 +67,7 @@ function roundByScale(value: number, scale: number): number {
 }
 
 export function StockLedgerTab({
+  receiptHistory,
   tenantId,
   userId,
   isOwner,
@@ -74,6 +75,7 @@ export function StockLedgerTab({
   onClearProductFilter,
   onNotify,
 }: {
+  receiptHistory?: React.ReactNode;
   tenantId: string;
   userId: string;
   isOwner: boolean;
@@ -93,6 +95,7 @@ export function StockLedgerTab({
   const [productPickerResults, setProductPickerResults] = useState<InventoryBalanceView[]>([]);
   const [searchingProduct, setSearchingProduct] = useState(false);
 
+  const [showReceipts,setShowReceipts]=useState(false);
   const [activeSubTab, setActiveSubTab] = useState<"ledger" | "reservations">("ledger");
   const [voucherCode, setVoucherCode] = useState("");
   const [movementType, setMovementType] = useState("");
@@ -445,6 +448,10 @@ export function StockLedgerTab({
         : parsedCompQty
       : 0;
 
+  if(showReceipts && receiptHistory) return <div className="stack">
+    <Button type="button" variant="secondary" onClick={()=>setShowReceipts(false)}>Quay lại sổ biến động</Button>
+    {receiptHistory}
+  </div>;
   return (
     <div className="stack">
       <PageHeading
@@ -497,6 +504,8 @@ export function StockLedgerTab({
           >
             Lịch sử giữ hàng
           </Button>
+          {receiptHistory && <Button type="button" role="tab" aria-selected={false} variant="secondary"
+            onClick={()=>setShowReceipts(true)}>Phiếu nhận trả (gồm hàng hỏng)</Button>}
         </div>
         <div className="panel-toolbar wrap">
           {activeSubTab === "ledger" && (

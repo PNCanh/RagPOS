@@ -538,6 +538,28 @@ class ReturnPersistence implements ManageReturns.Store {
                 """).param("tenant", tenant).param("id", returnId).update();
     }
 
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public void discrepancy(UUID tenant, UUID eventId, ReturnView.Incident incident) {
+        var operations = idempotency.getObject();
+        var request = new IdempotentRequest(tenant, "RETURN_DISCREPANCY_REPORTED", eventId.toString(),
+                operations.hash(incident.reportedBy(), incident), incident.reportedBy(), "inventory-service");
+        operations.execute(request, UUID.class, ignored -> {
+            String status = jdbc.sql("""
+                    SELECT o.status FROM orders o JOIN order_items i USING(tenant_id,order_id)
+                    JOIN return_items r USING(tenant_id,order_id,order_item_id)
+                    WHERE o.tenant_id=:tenant AND o.order_id=:order AND r.return_id=:id
+                      AND i.product_id=:product AND r.approved_quantity>0
+                    FOR UPDATE OF o
+                    """).param("tenant",tenant).param("order",incident.orderId()).param("id",incident.returnId())
+                    .param("product",incident.productId()).query(String.class).optional()
+                    .orElseThrow(() -> DomainException.notFound("RETURN_NOT_FOUND","Không tìm thấy dòng trả đã duyệt."));
+            history(tenant, incident.orderId(), "RETURN_DISCREPANCY_REPORTED", status, status,
+                    incident.reportedBy(), "inventory-service", Map.of("eventId",eventId,"incident",incident));
+            return incident.incidentId();
+        });
+    }
+
     private void history(UUID tenant, UUID orderId, String action, String before, String after, UUID actor,
                          String sourceService, Map<String, Object> details) {
         jdbc.sql("""
@@ -567,7 +589,7 @@ class ReturnPersistence implements ManageReturns.Store {
                 rs.getString("stock_return_status"), rs.getObject("stock_operation_id", UUID.class),
                 rs.getObject("requested_by", UUID.class), rs.getObject("approved_by", UUID.class),
                 instant(rs, "decided_at"), rs.getString("decision_reason"), instant(rs, "created_at"),
-                instant(rs, "updated_at"), List.of(), null);
+                instant(rs, "updated_at"), List.of(), List.of(), null);
     }
 
     private ReturnView withItems(UUID tenant, ReturnView view) {
@@ -588,10 +610,17 @@ class ReturnPersistence implements ManageReturns.Store {
                         rs.getBigDecimal("approved_quantity"), rs.getBigDecimal("approved_refund_amount"),
                         rs.getBigDecimal("received_quantity"), rs.getBigDecimal("refunded_quantity")))
                 .list();
+        var incidents = jdbc.sql("""
+                SELECT details->>'incident' FROM order_history
+                WHERE tenant_id=:tenant AND order_id=:order AND action='RETURN_DISCREPANCY_REPORTED'
+                  AND details->'incident'->>'returnId'=cast(:id AS text)
+                ORDER BY occurred_at
+                """).param("tenant",tenant).param("order",view.orderId()).param("id",view.returnId())
+                .query((rs,n) -> objectMapper.readValue(rs.getString(1), ReturnView.Incident.class)).list();
         return new ReturnView(view.returnId(), view.orderId(), view.orderNumber(), view.status(), view.reason(),
                 view.refundAmount(), view.currency(), view.paymentId(), view.refundId(), view.refundStatus(),
                 view.stockReturnStatus(), view.stockOperationId(), view.requestedBy(), view.approvedBy(),
-                view.decidedAt(), view.decisionReason(), view.createdAt(), view.updatedAt(), items, null);
+                view.decidedAt(), view.decisionReason(), view.createdAt(), view.updatedAt(), items, incidents, null);
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

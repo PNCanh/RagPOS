@@ -142,6 +142,7 @@ export function StockCountTab({
 
       {effectiveSubTab === "history" && canHistory && (
         <CountHistoryPanel
+          canReceive={permissions.includes("inventory.return.receive")}
           tenantId={tenantId}
           userId={userId}
           isOwner={isOwner}

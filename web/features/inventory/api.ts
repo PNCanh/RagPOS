@@ -1,4 +1,3 @@
-import { api } from "@/lib/api";
 import { apiFetch } from "@/lib/api-client";
 import {
   isAlertView,
@@ -23,7 +22,6 @@ import type {
   PollAlertsResponse,
   VoucherResult,
 } from "@/types/product-inventory";
-import type { ReceiptLine, ReturnReceipt } from "@/types/inventory";
 
 export async function listBalances({
   q,
@@ -216,13 +214,3 @@ export async function lookupInventoryOperation(
     },
   );
 }
-
-// --- Return receipts used by the returns screen (lib/api.ts client).
-export const inventoryApi = {
-  /** One call books RETURN_IN for the sellable part; the receipt comes back CONFIRMED. Idempotency-Key is required. */
-  createReturnReceipt: (returnId: string, lines: ReceiptLine[], note: string | undefined, idempotencyKey: string) =>
-    api.post<ReturnReceipt>("/api/inventory/return-receipts", { returnId, note, lines }, { idempotencyKey }),
-  /** Returns a plain List (not a page). */
-  listReturnReceipts: (returnId?: string) =>
-    api.get<ReturnReceipt[]>(`/api/inventory/return-receipts${returnId ? `?returnId=${returnId}` : ""}`),
-};
