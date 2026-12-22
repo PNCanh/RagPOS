@@ -181,7 +181,7 @@ class QrCheckoutPersistence implements QrCheckout.Store {
         setStatus(tenant, operation, "SUCCEEDED");
         jdbc.sql("""
                 UPDATE orders SET status = 'PAID_PENDING_STOCK', payment_id = :payment, paid_at = :paidAt,
-                    updated_at = CURRENT_TIMESTAMP
+                    payment_method = 'QR', updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant AND order_id = :order
                 """).param("payment", payment).param("paidAt", paidAt.atOffset(ZoneOffset.UTC))
                 .param("tenant", tenant).param("order", order).update();

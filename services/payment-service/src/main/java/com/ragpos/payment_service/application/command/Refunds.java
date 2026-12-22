@@ -68,9 +68,14 @@ public class Refunds {
                 i.returnedQuantity() == null ? BigDecimal.ZERO : i.returnedQuantity(),
                 i.allocatedAmount().setScale(2))).toList();
         String allocation = normalized.isEmpty() ? "NONE" : allocated.compareTo(amount) == 0 ? "COMPLETE" : "PARTIAL";
+        String method = request.refundMethod() == null || request.refundMethod().isBlank() ? "CASH"
+                : request.refundMethod().trim().toUpperCase();
+        if (!method.equals("CASH") && !method.equals("TRANSFER")) {
+            throw DomainException.badRequest("INVALID_REFUND_METHOD", "Phương thức hoàn tiền phải là CASH hoặc TRANSFER.");
+        }
         return store.create(new Create(tenantId, actorId, request.paymentId(), request.orderId(), request.returnId(),
                 amount, currency, request.reason().trim(), allocation, normalized, idempotencyKey.trim(),
-                sourceService));
+                sourceService, method));
     }
 
     public RefundView get(UUID tenantId, UUID refundId) {
@@ -101,9 +106,13 @@ public class Refunds {
         Page succeededSince(Instant since, int page, int size);
     }
 
-    /** Body of {@code POST /internal/refunds}. */
+    /** Body of {@code POST /internal/refunds}. {@code refundMethod} CASH or TRANSFER; null means CASH. */
     public record Request(UUID paymentId, UUID orderId, UUID returnId, BigDecimal amount, String currency,
-                          String reason, List<Item> items) {
+                          String reason, List<Item> items, String refundMethod) {
+        public Request(UUID paymentId, UUID orderId, UUID returnId, BigDecimal amount, String currency,
+                       String reason, List<Item> items) {
+            this(paymentId, orderId, returnId, amount, currency, reason, items, null);
+        }
     }
 
     public record Item(UUID orderItemId, UUID returnItemId, UUID productId, BigDecimal returnedQuantity,
@@ -116,7 +125,7 @@ public class Refunds {
 
     public record Create(UUID tenantId, UUID actorId, UUID paymentId, UUID orderId, UUID returnId, BigDecimal amount,
                          String currency, String reason, String allocationStatus, List<Line> lines,
-                         String idempotencyKey, String sourceService) {
+                         String idempotencyKey, String sourceService, String refundMethod) {
     }
 
     /** Feed page: {@code {items, page, totalPages}} as read by report-service. */

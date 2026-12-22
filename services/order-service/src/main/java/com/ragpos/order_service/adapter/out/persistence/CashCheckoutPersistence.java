@@ -29,8 +29,11 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
     @Override
     @Transactional
     public Optional<Checkout> prepare(UUID tenant, UUID actor, UUID order, String requestKey,
-                                      BigDecimal cashReceived, boolean canCollect) {
+                                      BigDecimal cashReceived, String method, boolean canCollect) {
         Order current = lockOrder(tenant, order);
+        if ("TRANSFER".equals(method)) {
+            cashReceived = current.total(); // a transfer is exactly the order total; nothing to give back
+        }
         if (!actor.equals(current.createdBy())) {
             throw new NotFound();
         }
@@ -52,17 +55,22 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
             throw new Conflict("Cash payment was refused");
         }
         Optional<Attempt> previous = requestSql("""
-                SELECT operation_id, request_hash, status, (result_data ->> 'cash_received')::numeric AS cash_received
+                SELECT operation_id, request_hash, status, (result_data ->> 'cash_received')::numeric AS cash_received,
+                       coalesce(result_data ->> 'payment_method', 'CASH') AS payment_method
                 FROM operation_requests
                 WHERE tenant_id = :tenant AND operation_type = 'CASH_CHECKOUT' AND request_key = :orderKey
                 """, tenant, order).query((row, index) -> new Attempt(row.getObject("operation_id", UUID.class),
-                        row.getString("request_hash"), row.getString("status"), row.getBigDecimal("cash_received")))
+                        row.getString("request_hash"), row.getString("status"), row.getBigDecimal("cash_received"),
+                        row.getString("payment_method")))
                 .optional();
         if (previous.isPresent()) {
             Attempt attempt = previous.get();
             if (hash.equals(attempt.hash()) && attempt.cashReceived() != null && cashReceived != null
                     && cashReceived.compareTo(attempt.cashReceived()) != 0) {
                 throw new Conflict("Cash received differs from the original checkout");
+            }
+            if (hash.equals(attempt.hash()) && !method.equals(attempt.method())) {
+                throw new Conflict("Payment method differs from the original checkout");
             }
             if (!"FAILED".equals(attempt.status())) {
                 if (!hash.equals(attempt.hash())) {
@@ -75,7 +83,8 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                     throw new Conflict("Previous cash checkout needs reconciliation");
                 }
                 return Optional.of(new Checkout(attempt.id(), current.reservationId(), current.total(),
-                        current.currency(), attempt.cashReceived(), "PAID_PENDING_STOCK".equals(current.status()), false));
+                        current.currency(), attempt.cashReceived(), "PAID_PENDING_STOCK".equals(current.status()), false,
+                        attempt.method()));
             }
             if (hash.equals(attempt.hash())) {
                 throw new Conflict("Cash payment was refused");
@@ -116,11 +125,11 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                 INSERT INTO operation_requests (operation_id, tenant_id, operation_type, request_key,
                     request_hash, actor_user_id, status, result_data)
                 VALUES (:operation, :tenant, 'CASH_CHECKOUT', :orderKey, :hash, :actor, 'PROCESSING',
-                    jsonb_build_object('cash_received', CAST(:cashReceived AS numeric)))
+                    jsonb_build_object('cash_received', CAST(:cashReceived AS numeric), 'payment_method', :method))
                 """, tenant, order).param("operation", operationId).param("hash", hash).param("actor", actor)
-                .param("cashReceived", cashReceived).update();
+                .param("cashReceived", cashReceived).param("method", method).update();
         return Optional.of(new Checkout(operationId, current.reservationId(), current.total(), current.currency(),
-                cashReceived, false, true));
+                cashReceived, false, true, method));
     }
 
     @Override
@@ -147,7 +156,7 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
             return Optional.empty();
         }
         return Optional.of(new Checkout(operation, current.reservationId(), current.total(),
-                current.currency(), null, paid, false));
+                current.currency(), null, paid, false, null));
     }
 
     @Override
@@ -171,9 +180,11 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         }
         orderSql("""
                 UPDATE orders SET status = 'PAID_PENDING_STOCK', payment_id = :payment, paid_at = :paidAt,
+                    payment_method = coalesce((SELECT result_data ->> 'payment_method' FROM operation_requests
+                        WHERE tenant_id = :tenant AND operation_id = :operation), 'CASH'),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = :tenant AND order_id = :order
-                """, tenant, order).param("payment", payment.paymentId())
+                """, tenant, order).param("payment", payment.paymentId()).param("operation", operationId)
                 .param("paidAt", payment.paidAt().atOffset(ZoneOffset.UTC)).update();
         history(tenant, actor, order, "CASH_PAYMENT_CONFIRMED", "AWAITING_PAYMENT", "PAID_PENDING_STOCK");
     }
@@ -201,7 +212,8 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                     jsonb_build_object('tenant_id', o.tenant_id, 'order_id', o.order_id,
                         'order_number', o.order_number, 'completed_at', o.completed_at,
                         'currency', o.currency, 'total_amount', o.total_amount,
-                        'payment_id', o.payment_id, 'stock_operation_id', o.stock_operation_id,
+                        'payment_id', o.payment_id, 'payment_method', o.payment_method,
+                        'stock_operation_id', o.stock_operation_id,
                         'items', (SELECT jsonb_agg(jsonb_build_object(
                             'order_item_id', i.order_item_id, 'product_id', i.product_id, 'sku', i.sku_snapshot,
                             'product_name', i.product_name_snapshot, 'unit', i.unit_snapshot,
@@ -253,6 +265,6 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
                          BigDecimal total, String currency) {
     }
 
-    private record Attempt(UUID id, String hash, String status, BigDecimal cashReceived) {
+    private record Attempt(UUID id, String hash, String status, BigDecimal cashReceived, String method) {
     }
 }

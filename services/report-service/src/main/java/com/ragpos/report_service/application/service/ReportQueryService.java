@@ -3,10 +3,12 @@ package com.ragpos.report_service.application.service;
 import com.ragpos.common.web.DomainException;
 import com.ragpos.report_service.adapter.out.persistence.ReportQueryRepository;
 import com.ragpos.report_service.adapter.out.persistence.ReportQueryRepository.DailyRow;
+import com.ragpos.report_service.adapter.out.persistence.ReportQueryRepository.MethodTotals;
 import com.ragpos.report_service.adapter.out.persistence.ReportQueryRepository.ProductAggregate;
 import com.ragpos.report_service.adapter.out.persistence.ReportQueryRepository.ProductName;
 import com.ragpos.report_service.adapter.out.persistence.SyncStateRepository;
 import com.ragpos.report_service.adapter.out.persistence.SyncStateRepository.SyncState;
+import com.ragpos.report_service.application.query.ReportViews.PaymentMethodTotals;
 import com.ragpos.report_service.application.query.ReportViews.ProductReport;
 import com.ragpos.report_service.application.query.ReportViews.ProductRow;
 import com.ragpos.report_service.application.query.ReportViews.RevenueReport;
@@ -72,7 +74,9 @@ public class ReportQueryService {
                     row.completedOrderCount() + day.completedOrderCount()));
         }
         List<RevenueRow> list = new ArrayList<>(rows.values());
-        return new RevenueReport(from, to, grouping, scope.timeZone(), scope.currency(), scope.sync(), totals(list), list);
+        MethodTotals methods = queries.methodTotals(tenantId, scope.timeZone(), scope.currency(), from, to);
+        return new RevenueReport(from, to, grouping, scope.timeZone(), scope.currency(), scope.sync(), totals(list), list,
+                new PaymentMethodTotals(methods.cashSales(), methods.transferSales(), methods.cashRefund(), methods.transferRefund()));
     }
 
     @Transactional(readOnly = true)

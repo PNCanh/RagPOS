@@ -56,7 +56,7 @@ const SERVICE_LABELS: Record<string, string> = {
   customer: "Khách hàng",
   inventory: "Kho hàng",
   report: "Báo cáo",
-  knowledge: "Tra cứu luật",
+  knowledge: "Trợ lý & tài liệu",
   other: "Quyền khác",
 };
 

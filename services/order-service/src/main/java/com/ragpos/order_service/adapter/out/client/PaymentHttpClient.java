@@ -88,9 +88,9 @@ public class PaymentHttpClient implements Payment {
     @Override
     public Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID actorId, UUID reservationId,
                                              UUID operationId, BigDecimal amount, String currency,
-                                             BigDecimal cashReceived) {
+                                             BigDecimal cashReceived, String method) {
         return receipt(post("/internal/payments/cash", new Collect(tenantId, actorId, orderId, reservationId,
-                operationId, amount, currency, cashReceived)));
+                operationId, amount, currency, cashReceived, method)));
     }
 
     private Optional<CashPayment> receipt(RestClient.RequestHeadersSpec<?> request) {
@@ -140,7 +140,7 @@ public class PaymentHttpClient implements Payment {
     }
 
     record Collect(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, UUID operationId,
-                   BigDecimal amount, String currency, BigDecimal cashReceived) {
+                   BigDecimal amount, String currency, BigDecimal cashReceived, String method) {
     }
 
     record Close(UUID tenantId, UUID orderId, UUID actorId) {

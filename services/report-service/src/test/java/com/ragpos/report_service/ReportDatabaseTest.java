@@ -46,6 +46,7 @@ abstract class ReportDatabaseTest {
         Path sql = Path.of("..", "..", "infra", "postgres", "sql");
         jdbc.execute(Files.readString(sql.resolve("common/inbox_events.sql")));
         jdbc.execute(Files.readString(sql.resolve("07_report.sql")));
+        jdbc.execute(Files.readString(sql.resolve("07_report_payment_methods.sql")));
     }
 
     @AfterAll

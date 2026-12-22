@@ -131,6 +131,7 @@ class DraftOrderIntegrationTests {
         sales.execute(Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(Files.readString(sql.resolve("05_sales.sql")));
         sales.execute(Files.readString(sql.resolve("05_sales_order_discount.sql")));
+        sales.execute(Files.readString(sql.resolve("05_sales_payment_methods.sql")));
         sales.execute("""
                 ALTER TABLE order_history ADD CONSTRAINT reject_test_actor
                 CHECK (actor_user_id <> '00000000-0000-0000-0000-000000000002')
@@ -551,7 +552,7 @@ class DraftOrderIntegrationTests {
         doThrow(new ManageOrderLifecycle.Conflict("Reservation expired"))
                 .when(inventory).requirePayable(tenant, order, reservation);
         assertThrows(ManageOrderLifecycle.Conflict.class, () ->
-                cashCheckout.execute(tenant, ACTOR, order, "expired-cash", new BigDecimal("25000")));
+                cashCheckout.execute(tenant, ACTOR, order, "expired-cash", new BigDecimal("25000"), null));
         assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
         verifyNoInteractions(payment);
         verify(inventory, never()).issue(eq(tenant), eq(order), any(), any());
@@ -571,7 +572,7 @@ class DraftOrderIntegrationTests {
             var client = new InventoryHttpClient(JdbcClient.create(jdbc), server.url(), "inventory-test");
             doReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, paidAt)))
                     .when(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(),
-                            any(), eq("VND"), any());
+                            any(), eq("VND"), any(), any());
             when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenAnswer(call ->
                     client.issue(tenant, order, reservation, call.getArgument(3)));
             server.router = call -> {
@@ -584,7 +585,7 @@ class DraftOrderIntegrationTests {
                          "lineTransactions":[{"orderItemId":"%s","productId":"%s","saleTransactionId":"%s"}]}
                         """.formatted(reservation, order, stockOperation, item, product, item, product, UUID.randomUUID()));
             };
-            cashCheckout.execute(tenant, ACTOR, order, "cash-lost-issue-response", new BigDecimal("25000"));
+            cashCheckout.execute(tenant, ACTOR, order, "cash-lost-issue-response", new BigDecimal("25000"), null);
             assertEquals("COMPLETED", orderStatus(tenant, order));
             assertEquals(stockOperation, jdbc.queryForObject(
                     "SELECT stock_operation_id FROM orders WHERE order_id = ?", UUID.class, order));
@@ -647,12 +648,12 @@ class DraftOrderIntegrationTests {
         mvc.perform(post(path).header("Authorization", "Bearer own")).andExpect(status().isConflict());
         verifyNoInteractions(payment);
 
-        when(payment.collectCash(any(), any(), any(), any(), any(), any(), any(), any()))
+        when(payment.collectCash(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new ManageOrderLifecycle.Unavailable("Response lost"));
         assertThrows(ManageOrderLifecycle.Unavailable.class,
-                () -> cashCheckout.execute(tenant, ACTOR, order, "lost", new BigDecimal("30000")));
+                () -> cashCheckout.execute(tenant, ACTOR, order, "lost", new BigDecimal("30000"), null));
         var operation = ArgumentCaptor.forClass(UUID.class);
-        verify(payment).collectCash(any(), any(), any(), any(), operation.capture(), any(), any(), any());
+        verify(payment).collectCash(any(), any(), any(), any(), operation.capture(), any(), any(), any(), any());
         UUID id = operation.getValue();
         var paid = new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now());
         when(payment.lookupCash(tenant, order, id)).thenThrow(new ManageOrderLifecycle.Unavailable("Pending"))
@@ -666,10 +667,34 @@ class DraftOrderIntegrationTests {
         mvc.perform(post(path).header("Authorization", "Bearer own")).andExpect(status().isNoContent());
         mvc.perform(post(path).header("Authorization", "Bearer own")).andExpect(status().isNoContent());
         verify(payment, times(2)).lookupCash(tenant, order, id);
-        verify(payment).collectCash(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(payment).collectCash(any(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(inventory, times(2)).issue(tenant, order, reservation, id);
         assertEquals(1, completionEvents(tenant, order));
         assertEquals(paid.paymentId(), findOrder.receipt(tenant, ACTOR, false, order).orElseThrow().paymentId());
+    }
+
+    @Test
+    void transferCheckoutCollectsTheTotalAndCarriesTheMethodToTheOrderAndItsEvent() {
+        UUID tenant = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(new BigDecimal("25000.00")),
+                eq("VND"), eq(new BigDecimal("25000.00")), eq("TRANSFER")))
+                .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
+        when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
+
+        // whatever the client sends as cashReceived, a transfer is exactly the order total
+        cashCheckout.execute(tenant, ACTOR, order, "transfer-1", null, "transfer");
+        assertThrows(ManageOrderLifecycle.Conflict.class,
+                () -> cashCheckout.execute(tenant, ACTOR, order, "transfer-1", new BigDecimal("25000.00"), "CASH"));
+        assertThrows(CompleteCashOrder.InvalidCash.class,
+                () -> cashCheckout.execute(tenant, ACTOR, order, "card-1", null, "CARD"));
+
+        assertEquals("COMPLETED", orderStatus(tenant, order));
+        assertEquals("TRANSFER", jdbc.queryForObject("SELECT payment_method FROM orders WHERE order_id = ?", String.class, order));
+        assertEquals("TRANSFER", jdbc.queryForObject("""
+                SELECT payload ->> 'payment_method' FROM outbox_events WHERE aggregate_id = ?
+                """, String.class, order));
     }
 
     @Test
@@ -679,23 +704,23 @@ class DraftOrderIntegrationTests {
         UUID reservation = reserve(tenant, order);
         UUID paymentId = UUID.randomUUID();
         UUID stockId = UUID.randomUUID();
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(new BigDecimal("25000.00")), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(new BigDecimal("25000.00")), eq("VND"), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any()))
                 .thenThrow(new ManageOrderLifecycle.Unavailable("Stock outcome unknown")).thenReturn(stockId);
 
         assertThrows(ManageOrderLifecycle.Unavailable.class,
-                () -> cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00")));
+                () -> cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00"), null));
         assertEquals("PAID_PENDING_STOCK", orderStatus(tenant, order));
         assertEquals(0, completionEvents(tenant, order));
         assertTrue(findOrder.receipt(tenant, ACTOR, false, order).isEmpty());
         assertThrows(ManageOrderLifecycle.Conflict.class,
-                () -> cashCheckout.execute(tenant, ACTOR, order, "different-key", new BigDecimal("25000.00")));
+                () -> cashCheckout.execute(tenant, ACTOR, order, "different-key", new BigDecimal("25000.00"), null));
 
-        cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00"));
-        cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00"));
+        cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00"), null);
+        cashCheckout.execute(tenant, ACTOR, order, "cash-1", new BigDecimal("25000.00"), null);
         verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(),
-                eq(new BigDecimal("25000.00")), eq("VND"), any());
+                eq(new BigDecimal("25000.00")), eq("VND"), any(), any());
         var issueIds = ArgumentCaptor.forClass(UUID.class);
         verify(inventory, times(2)).issue(eq(tenant), eq(order), eq(reservation), issueIds.capture());
         assertEquals(issueIds.getAllValues().getFirst(), issueIds.getAllValues().getLast());
@@ -716,18 +741,18 @@ class DraftOrderIntegrationTests {
         UUID tenant = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, UUID.randomUUID());
         UUID reservation = reserve(tenant, order);
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any()))
                 .thenThrow(new ManageOrderLifecycle.Unavailable("Payment outcome unknown"))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
 
-        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00")));
+        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"), null));
         assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
         verify(inventory, never()).issue(eq(tenant), eq(order), eq(reservation), any());
-        cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"));
+        cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"), null);
         var paymentOperations = ArgumentCaptor.forClass(UUID.class);
         verify(payment, times(2)).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), paymentOperations.capture(),
-                eq(new BigDecimal("25000.00")), eq("VND"), any());
+                eq(new BigDecimal("25000.00")), eq("VND"), any(), any());
         assertEquals(paymentOperations.getAllValues().getFirst(), paymentOperations.getAllValues().getLast());
         assertEquals(1, completionEvents(tenant, order));
     }
@@ -737,17 +762,17 @@ class DraftOrderIntegrationTests {
         UUID tenant = UUID.randomUUID();
         UUID order = orderWithProduct(tenant, UUID.randomUUID());
         UUID reservation = reserve(tenant, order);
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any()))
                 .thenReturn(Optional.empty(), Optional.empty());
 
         for (String key : List.of("cash-A", "cash-B", "cash-A", "cash-B")) {
             var refusal = assertThrows(ManageOrderLifecycle.Conflict.class,
-                    () -> cashCheckout.execute(tenant, ACTOR, order, key, new BigDecimal("25000.00")));
+                    () -> cashCheckout.execute(tenant, ACTOR, order, key, new BigDecimal("25000.00"), null));
             assertEquals("Cash payment was refused", refusal.getMessage());
         }
         var operations = ArgumentCaptor.forClass(UUID.class);
         verify(payment, times(2)).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), operations.capture(),
-                eq(new BigDecimal("25000.00")), eq("VND"), any());
+                eq(new BigDecimal("25000.00")), eq("VND"), any(), any());
         assertNotEquals(operations.getAllValues().getFirst(), operations.getAllValues().getLast());
         assertEquals("AWAITING_PAYMENT", orderStatus(tenant, order));
         assertEquals(0, completionEvents(tenant, order));
@@ -761,7 +786,7 @@ class DraftOrderIntegrationTests {
         UUID reservation = reserve(tenant, order);
         var collectionStarted = new CountDownLatch(1);
         var releaseCollection = new CountDownLatch(1);
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any()))
                 .thenAnswer(invocation -> {
                     collectionStarted.countDown();
                     assertTrue(releaseCollection.await(10, TimeUnit.SECONDS));
@@ -769,17 +794,17 @@ class DraftOrderIntegrationTests {
                 });
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-            var first = workers.submit(() -> cashCheckout.execute(tenant, ACTOR, order, "first-key", new BigDecimal("25000.00")));
+            var first = workers.submit(() -> cashCheckout.execute(tenant, ACTOR, order, "first-key", new BigDecimal("25000.00"), null));
             try {
                 assertTrue(collectionStarted.await(10, TimeUnit.SECONDS));
                 assertThrows(ManageOrderLifecycle.Conflict.class,
-                        () -> cashCheckout.execute(tenant, ACTOR, order, "second-key", new BigDecimal("25000.00")));
+                        () -> cashCheckout.execute(tenant, ACTOR, order, "second-key", new BigDecimal("25000.00"), null));
             } finally {
                 releaseCollection.countDown();
             }
             first.get(10, TimeUnit.SECONDS);
         }
-        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any());
+        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any());
         assertEquals(1, completionEvents(tenant, order));
     }
 
@@ -789,13 +814,13 @@ class DraftOrderIntegrationTests {
         UUID order = orderWithProduct(tenant, UUID.randomUUID());
         UUID reservation = reserve(tenant, order);
         UUID stockId = UUID.randomUUID();
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(stockId);
         jdbc.execute("ALTER TABLE outbox_events ADD CONSTRAINT reject_test_event CHECK (aggregate_id <> '" + order + "')");
         try {
             assertThrows(DataIntegrityViolationException.class,
-                    () -> cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00")));
+                    () -> cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"), null));
             assertEquals("PAID_PENDING_STOCK", orderStatus(tenant, order));
             assertEquals(0, completionEvents(tenant, order));
             assertTrue(findOrder.history(tenant, ACTOR, false, order).orElseThrow().stream()
@@ -803,8 +828,8 @@ class DraftOrderIntegrationTests {
         } finally {
             jdbc.execute("ALTER TABLE outbox_events DROP CONSTRAINT reject_test_event");
         }
-        cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"));
-        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any());
+        cashCheckout.execute(tenant, ACTOR, order, "cash", new BigDecimal("25000.00"), null);
+        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), any(), eq("VND"), any(), any());
         assertEquals("COMPLETED", orderStatus(tenant, order));
         assertEquals(1, completionEvents(tenant, order));
     }
@@ -858,7 +883,7 @@ class DraftOrderIntegrationTests {
                 .andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
 
         when(payment.collectCash(eq(tenant), eq(orderId), eq(ACTOR), eq(reservation), any(),
-                eq(new BigDecimal("25000.00")), eq("VND"), any()))
+                eq(new BigDecimal("25000.00")), eq("VND"), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
         when(inventory.issue(eq(tenant), eq(orderId), eq(reservation), any()))
                 .thenThrow(new ManageOrderLifecycle.Unavailable("Stock outcome unknown")).thenReturn(UUID.randomUUID());
@@ -883,7 +908,7 @@ class DraftOrderIntegrationTests {
         mvc.perform(get(orderPath + "/history").header("Authorization", authorization))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[5].action").value("COMPLETE_ORDER"));
         verify(payment).collectCash(eq(tenant), eq(orderId), eq(ACTOR), eq(reservation), any(),
-                eq(new BigDecimal("25000.00")), eq("VND"), any());
+                eq(new BigDecimal("25000.00")), eq("VND"), any(), any());
         assertEquals(1, completionEvents(tenant, orderId));
     }
 
@@ -967,7 +992,7 @@ class DraftOrderIntegrationTests {
 
         UUID reservation = reserve(tenant, order);
         when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(),
-                eq(new BigDecimal("32500.00")), eq("VND"), eq(new BigDecimal("50000.00"))))
+                eq(new BigDecimal("32500.00")), eq("VND"), eq(new BigDecimal("50000.00")), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
         mvc.perform(post("/api/orders/{orderId}/payments/cash", order).header("Authorization", authorization)
@@ -979,7 +1004,7 @@ class DraftOrderIntegrationTests {
                         .content("{\"cashReceived\":50000,\"totalAmount\":1}"))
                 .andExpect(status().isNoContent());
         verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(),
-                eq(new BigDecimal("32500.00")), eq("VND"), eq(new BigDecimal("50000.00")));
+                eq(new BigDecimal("32500.00")), eq("VND"), eq(new BigDecimal("50000.00")), any());
         mvc.perform(post("/api/orders/{orderId}/payments/cash", order).header("Authorization", authorization)
                         .header("Idempotency-Key", "discounted-cash").contentType("application/json")
                         .content("{\"cashReceived\":60000}"))
@@ -1070,11 +1095,11 @@ class DraftOrderIntegrationTests {
                         .content("{\"type\":\"PERCENT\",\"value\":5}"))
                 .andExpect(status().isConflict());
         BigDecimal total = new BigDecimal("36000.00");
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
-        cashCheckout.execute(tenant, ACTOR, order, "order-discount-cash", new BigDecimal("40000"));
-        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any());
+        cashCheckout.execute(tenant, ACTOR, order, "order-discount-cash", new BigDecimal("40000"), null);
+        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(total), eq("VND"), any(), any());
         assertEquals(Boolean.TRUE, jdbc.queryForObject("""
                 SELECT (payload ->> 'total_amount')::numeric = 36000
                   AND (SELECT SUM((item ->> 'line_total_amount')::numeric) FROM jsonb_array_elements(payload -> 'items') item) = 36000
@@ -1101,13 +1126,13 @@ class DraftOrderIntegrationTests {
 
         UUID reservation = reserve(tenant, order);
         UUID paymentId = UUID.randomUUID();
-        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(zero), eq("VND"), any()))
+        when(payment.collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(zero), eq("VND"), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(paymentId, Instant.now())));
         when(inventory.issue(eq(tenant), eq(order), eq(reservation), any())).thenReturn(UUID.randomUUID());
-        cashCheckout.execute(tenant, ACTOR, order, "zero-total", zero);
-        cashCheckout.execute(tenant, ACTOR, order, "zero-total", zero);
+        cashCheckout.execute(tenant, ACTOR, order, "zero-total", zero, null);
+        cashCheckout.execute(tenant, ACTOR, order, "zero-total", zero, null);
 
-        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(zero), eq("VND"), any());
+        verify(payment).collectCash(eq(tenant), eq(order), eq(ACTOR), eq(reservation), any(), eq(zero), eq("VND"), any(), any());
         var receipt = findOrder.receipt(tenant, ACTOR, false, order).orElseThrow();
         assertEquals(paymentId, receipt.paymentId());
         assertEquals(zero, receipt.totalAmount());

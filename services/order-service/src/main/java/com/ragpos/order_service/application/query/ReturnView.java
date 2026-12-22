@@ -32,7 +32,9 @@ public record ReturnView(
         Instant updatedAt,
         List<Item> items,
         List<Incident> incidents,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String refundErrorCode
+        @JsonInclude(JsonInclude.Include.NON_NULL) String refundErrorCode,
+        /** CASH or TRANSFER: how the refund is paid out. */
+        String refundMethod
 ) {
 
     @com.fasterxml.jackson.annotation.JsonProperty("canReceiveStock")
@@ -67,7 +69,7 @@ public record ReturnView(
     public ReturnView withRefundError(String errorCode) {
         return new ReturnView(returnId, orderId, orderNumber, status, reason, refundAmount, currency, paymentId, refundId,
                 refundStatus, stockReturnStatus, stockOperationId, requestedBy, approvedBy, decidedAt, decisionReason,
-                createdAt, updatedAt, items, incidents, errorCode);
+                createdAt, updatedAt, items, incidents, errorCode, refundMethod);
     }
 
     /** Page of {@code GET /api/returns}, newest first. */

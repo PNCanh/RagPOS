@@ -139,6 +139,7 @@ class OrderLoopIntegrationTests {
         sales.execute(java.nio.file.Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_order_discount.sql")));
+        sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_payment_methods.sql")));
         registry.add("spring.datasource.url", () -> database(SCHEMA).getURL());
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());
@@ -374,10 +375,10 @@ class OrderLoopIntegrationTests {
         UUID order = orderWithProduct(tenant);
         stockAvailable = true;
         lifecycle.confirm(tenant, ACTOR, order);
-        when(payment.collectCash(any(), any(), any(), any(), any(), any(), any(), any()))
+        when(payment.collectCash(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(Optional.of(new ManageOrderLifecycle.CashPayment(UUID.randomUUID(), Instant.now())));
 
-        cashCheckout.execute(tenant, ACTOR, order, "relay-key", new BigDecimal("30000"));
+        cashCheckout.execute(tenant, ACTOR, order, "relay-key", new BigDecimal("30000"), null);
         assertEquals("COMPLETED", orderStatus(order));
         assertEquals(STOCK_OPERATION, jdbc.queryForObject(
                 "SELECT stock_operation_id FROM orders WHERE order_id = ?", UUID.class, order));

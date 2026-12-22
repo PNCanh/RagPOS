@@ -112,7 +112,8 @@ public class ManageOrderLifecycle {
         // Serialize new collections with closeUnpaidOrder. Verify the reservation before collecting.
         // Replay a recorded outcome even after the reservation expires. Empty means definitely not collected.
         Optional<CashPayment> collectCash(UUID tenantId, UUID orderId, UUID actorId, UUID reservationId,
-                                          UUID operationId, BigDecimal amount, String currency, BigDecimal cashReceived);
+                                          UUID operationId, BigDecimal amount, String currency, BigDecimal cashReceived,
+                                          String method);
     }
 
     public record CashPayment(UUID paymentId, Instant paidAt) {

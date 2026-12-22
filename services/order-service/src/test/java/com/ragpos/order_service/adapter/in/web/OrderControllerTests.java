@@ -126,14 +126,14 @@ class OrderControllerTests {
         verifyNoInteractions(cash);
 
         authenticate("sales.order.create");
-        doThrow(new CompleteCashOrder.InvalidKey()).when(cash).execute(tenant, user, order, null, null);
+        doThrow(new CompleteCashOrder.InvalidKey()).when(cash).execute(tenant, user, order, null, null, null);
         lifecycleMvc.perform(post("/api/orders/{orderId}/payments/cash", order)
                         .header("Authorization", "Bearer sample"))
                 .andExpect(status().isBadRequest());
         lifecycleMvc.perform(post("/api/orders/{orderId}/payments/cash", order)
                         .header("Authorization", "Bearer sample").header("Idempotency-Key", "cash"))
                 .andExpect(status().isNoContent());
-        verify(cash).execute(tenant, user, order, "cash", null);
+        verify(cash).execute(tenant, user, order, "cash", null, null);
         mvc.perform(get("/api/orders/{orderId}/receipt", order).header("Authorization", "Bearer sample"))
                 .andExpect(status().isForbidden());
     }

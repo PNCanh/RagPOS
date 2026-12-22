@@ -94,6 +94,7 @@ class ReturnsIntegrationTests {
         sales.execute(java.nio.file.Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_order_discount.sql")));
+        sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_payment_methods.sql")));
         registry.add("spring.datasource.url", () -> database(SCHEMA).getURL());
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());
@@ -197,6 +198,9 @@ class ReturnsIntegrationTests {
         assertEquals(33.33, ((Number) JsonPath.read(refund.body(), "$.amount")).doubleValue());
         assertEquals(order.toString(), JsonPath.read(refund.body(), "$.orderId"));
         assertEquals(a.toString(), JsonPath.read(refund.body(), "$.items[0].orderItemId"));
+        // no refundMethod on create means cash back
+        assertEquals("CASH", JsonPath.read(refund.body(), "$.refundMethod"));
+        assertEquals("CASH", returns.get(tenant, r1).refundMethod());
 
         receiveAll(tenant, r1);
         assertEquals("COMPLETED", returns.get(tenant, r1).status());

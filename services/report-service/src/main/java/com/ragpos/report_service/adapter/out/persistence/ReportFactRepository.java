@@ -55,10 +55,11 @@ public class ReportFactRepository {
     public void insertOrder(CompletedOrder order, UUID sourceEventRowId) {
         jdbc.update("""
                 INSERT INTO report_orders (tenant_id, order_id, order_number, completed_at, total_amount, currency, payment_id,
-                                           stock_operation_id, source_event_row_id, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                                           stock_operation_id, source_event_row_id, recorded_at, payment_method)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?)
                 """, order.tenantId(), order.orderId(), order.orderNumber(), at(order.completedAt()), order.totalAmount(), order.currency(),
-                order.paymentId(), order.stockOperationId(), sourceEventRowId);
+                order.paymentId(), order.stockOperationId(), sourceEventRowId,
+                "TRANSFER".equals(order.paymentMethod()) || "QR".equals(order.paymentMethod()) ? "TRANSFER" : "CASH");
         for (CompletedOrder.Item item : order.items()) {
             jdbc.update("""
                     INSERT INTO report_order_items (tenant_id, order_item_id, order_id, product_id, sku_snapshot, product_name_snapshot,
@@ -79,10 +80,11 @@ public class ReportFactRepository {
 
     public void insertRefund(SucceededRefund refund, List<SucceededRefund.Item> allocatedItems, BigDecimal allocatedAmount, UUID sourceEventRowId) {
         jdbc.update("""
-                INSERT INTO report_refunds (tenant_id, refund_id, order_id, refunded_at, amount, currency, allocated_amount, source_event_row_id, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+                INSERT INTO report_refunds (tenant_id, refund_id, order_id, refunded_at, amount, currency, allocated_amount, source_event_row_id,
+                                            recorded_at, refund_method)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now(), ?)
                 """, refund.tenantId(), refund.refundId(), refund.orderId(), at(refund.refundedAt()), refund.amount(), refund.currency(),
-                allocatedAmount, sourceEventRowId);
+                allocatedAmount, sourceEventRowId, "TRANSFER".equals(refund.refundMethod()) ? "TRANSFER" : "CASH");
         for (SucceededRefund.Item item : allocatedItems) {
             jdbc.update("""
                     INSERT INTO report_refund_items (tenant_id, refund_id, order_item_id, order_id, returned_quantity, allocated_amount, recorded_at)

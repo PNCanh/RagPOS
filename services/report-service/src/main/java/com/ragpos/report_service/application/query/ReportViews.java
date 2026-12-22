@@ -23,8 +23,14 @@ public final class ReportViews {
     public record RevenueTotals(BigDecimal salesAmount, BigDecimal refundAmount, BigDecimal netAmount, long completedOrderCount) {
     }
 
+    /** Sales (by completion day) and refunds (by refund day) of the whole range, split cash / bank transfer (QR counts as transfer). */
+    public record PaymentMethodTotals(BigDecimal cashSalesAmount, BigDecimal transferSalesAmount, BigDecimal cashRefundAmount,
+                                      BigDecimal transferRefundAmount) {
+    }
+
+    /** {@code byMethod} is null in snapshots taken before the split existed. */
     public record RevenueReport(LocalDate from, LocalDate to, String groupBy, String timeZone, String currency, SyncInfo sync,
-                                RevenueTotals totals, List<RevenueRow> rows) {
+                                RevenueTotals totals, List<RevenueRow> rows, PaymentMethodTotals byMethod) {
     }
 
     public record ProductRow(UUID productId, String sku, String productName, String unitCode, BigDecimal soldQuantity,

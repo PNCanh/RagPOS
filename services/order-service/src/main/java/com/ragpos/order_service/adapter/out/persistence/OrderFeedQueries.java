@@ -44,7 +44,8 @@ public class OrderFeedQueries {
                 """).param("tenant", tenantId).param("since", from).query(Long.class).single();
         Map<UUID, CompletedOrder> orders = new LinkedHashMap<>();
         jdbc.sql("""
-                SELECT order_id, order_number, completed_at, currency, total_amount, payment_id, stock_operation_id
+                SELECT order_id, order_number, completed_at, currency, total_amount, payment_id, payment_method,
+                       stock_operation_id
                 FROM orders
                 WHERE tenant_id = :tenant AND completed_at IS NOT NULL AND completed_at >= :since
                 ORDER BY completed_at, order_id LIMIT :size OFFSET :offset
@@ -55,8 +56,8 @@ public class OrderFeedQueries {
                     orders.put(id, new CompletedOrder(tenantId, id, row.getString("order_number"),
                             row.getObject("completed_at", OffsetDateTime.class).toInstant(),
                             row.getString("currency"), row.getBigDecimal("total_amount"),
-                            row.getObject("payment_id", UUID.class), row.getObject("stock_operation_id", UUID.class),
-                            new ArrayList<>()));
+                            row.getObject("payment_id", UUID.class), row.getString("payment_method"),
+                            row.getObject("stock_operation_id", UUID.class), new ArrayList<>()));
                     return id;
                 }).list();
         if (!orders.isEmpty()) {
@@ -132,8 +133,8 @@ public class OrderFeedQueries {
     }
 
     public record CompletedOrder(UUID tenantId, UUID orderId, String orderNumber, Instant completedAt,
-                                 String currency, BigDecimal totalAmount, UUID paymentId, UUID stockOperationId,
-                                 List<CompletedItem> items) {
+                                 String currency, BigDecimal totalAmount, UUID paymentId, String paymentMethod,
+                                 UUID stockOperationId, List<CompletedItem> items) {
     }
 
     public record CompletedItem(UUID orderItemId, UUID productId, String sku, String productName, String unit,

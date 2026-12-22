@@ -42,6 +42,12 @@
   --color-danger-border: #fecaca;
   --color-info-fg: #1d4ed8;
   --color-info-bg: #eff6ff;
+  --color-orange-fg: #9a3412;
+  --color-orange-bg: #ffedd5;
+  --color-purple-fg: #6b21a8;
+  --color-purple-bg: #f3e8ff;
+  --color-pink-fg: #9d174d;
+  --color-pink-bg: #fce7f3;
   --control-h: 44px;
   --control-h-sm: 40px;
   --control-h-lg: 48px;
@@ -723,6 +729,20 @@ textarea {
 .stat-grid.four {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.stat-grid.six {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.stat-grid.compact .stat-card {
+  padding: 12px 14px;
+  gap: 6px;
+}
+.stat-grid.compact .stat-card strong {
+  font-size: var(--text-xl);
+}
+.stat-grid.compact .stat-card small {
+  font-size: var(--text-xs);
+}
 .stat-card {
   padding: 20px;
   border: 1px solid var(--color-border);
@@ -829,6 +849,18 @@ textarea {
 .badge-blue {
   color: var(--color-info-fg);
   background: var(--color-info-bg);
+}
+.badge-orange {
+  color: var(--color-orange-fg);
+  background: var(--color-orange-bg);
+}
+.badge-purple {
+  color: var(--color-purple-fg);
+  background: var(--color-purple-bg);
+}
+.badge-pink {
+  color: var(--color-pink-fg);
+  background: var(--color-pink-bg);
 }
 .table-scroll {
   overflow-x: auto;
@@ -1034,6 +1066,18 @@ tfoot {
 }
 .report-filter-pills button:hover {
   background: var(--color-hover);
+}
+.discount-row {
+  align-items: flex-end;
+}
+.discount-row .field {
+  flex: 1;
+}
+.discount-row select {
+  width: 72px;
+}
+.method-pills button {
+  flex: 1;
 }
 .report-filter-pills .selected {
   color: var(--color-on-primary);
@@ -1402,6 +1446,9 @@ tfoot {
   .stat-grid.four {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .stat-grid.six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .sales-layout {
     grid-template-columns: minmax(0, 1fr) 300px;
     gap: var(--space-md);
@@ -1478,7 +1525,8 @@ tfoot {
     font-size: var(--text-3xl);
   }
   .stat-grid,
-  .stat-grid.four {
+  .stat-grid.four,
+  .stat-grid.six {
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }

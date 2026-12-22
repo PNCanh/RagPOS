@@ -58,7 +58,7 @@ class PaymentHttpClientTests {
             var client = new PaymentHttpClient("http://127.0.0.1:" + server.getAddress().getPort(), token);
             var amount = new BigDecimal("45000");
             var received = new BigDecimal("50000");
-            var paid = client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received)
+            var paid = client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received, "CASH")
                     .orElseThrow();
             assertEquals(payment, paid.paymentId());
             assertEquals(Instant.parse("2026-12-15T08:00:00Z"), paid.paidAt());
@@ -68,14 +68,14 @@ class PaymentHttpClientTests {
             assertTrue(body.get().contains("\"cashReceived\":50000"));
             status.set(409);
             reply.set("{\"code\":\"CASH_REFUSED\"}");
-            assertTrue(client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received)
+            assertTrue(client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received, "CASH")
                     .isEmpty());
             reply.set("{\"code\":\"ALREADY_PAID\"}");
             assertThrows(Conflict.class,
-                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
+                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received, "CASH"));
             reply.set("{\"code\":\"PAYMENT_PENDING\"}");
             assertThrows(Conflict.class,
-                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
+                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received, "CASH"));
             status.set(404);
             assertThrows(Unavailable.class, () -> client.lookupCash(tenant, order, operation));
             assertEquals("GET /internal/payments/cash/" + tenant + "/" + order + "/" + operation, requestLine.get());
@@ -83,7 +83,7 @@ class PaymentHttpClientTests {
             status.set(302);
             location.set("http://127.0.0.1:" + server.getAddress().getPort() + "/redirected");
             assertThrows(Unavailable.class,
-                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received));
+                    () -> client.collectCash(tenant, order, actor, reservation, operation, amount, "VND", received, "CASH"));
             location.set(null);
             status.set(200);
             reply.set("{\"outcome\":\"CLOSED_UNPAID\"}");

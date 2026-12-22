@@ -56,6 +56,8 @@ export type ReturnRequest = {
   paymentId: string | null;
   refundId: string | null;
   refundStatus: RefundStatus;
+  /** How the money goes back to the customer. */
+  refundMethod: RefundMethod;
   stockReturnStatus: StockReturnStatus;
   stockOperationId: string | null;
   requestedBy: string;
@@ -67,6 +69,13 @@ export type ReturnRequest = {
   items: ReturnItem[];
   /** Only on the approve response when Payment refused the refund. */
   refundErrorCode?: string;
+};
+
+export type RefundMethod = "CASH" | "TRANSFER";
+
+export const REFUND_METHOD_LABELS: Record<RefundMethod, string> = {
+  CASH: "Tiền mặt",
+  TRANSFER: "Chuyển khoản",
 };
 
 /** `GET /api/returns` page (ReturnView.Page). */

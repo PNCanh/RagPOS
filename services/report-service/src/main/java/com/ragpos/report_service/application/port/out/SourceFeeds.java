@@ -24,7 +24,9 @@ public final class SourceFeeds {
                                  @JsonAlias("total_amount") BigDecimal totalAmount,
                                  @JsonAlias("payment_id") UUID paymentId,
                                  @JsonAlias("stock_operation_id") UUID stockOperationId,
-                                 List<Item> items) {
+                                 List<Item> items,
+                                 /** CASH, TRANSFER or QR; absent (older events) counts as CASH. */
+                                 @JsonAlias("payment_method") String paymentMethod) {
         public record Item(@JsonAlias("order_item_id") UUID orderItemId,
                            @JsonAlias("product_id") UUID productId,
                            String sku,
@@ -35,8 +37,9 @@ public final class SourceFeeds {
         }
     }
 
+    /** {@code refundMethod} CASH or TRANSFER; absent (older events) counts as CASH. */
     public record SucceededRefund(UUID tenantId, UUID refundId, UUID orderId, Instant refundedAt, BigDecimal amount,
-                                  String currency, List<Item> items) {
+                                  String currency, List<Item> items, String refundMethod) {
         public record Item(UUID orderItemId, BigDecimal returnedQuantity, BigDecimal allocatedAmount) {
         }
     }

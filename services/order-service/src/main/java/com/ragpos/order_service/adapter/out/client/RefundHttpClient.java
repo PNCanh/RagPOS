@@ -51,7 +51,8 @@ public class RefundHttpClient implements ManageReturns.Refunds {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new Body(call.paymentId(), call.orderId(), call.returnId(), call.amount(), call.currency(),
                             call.reason(), call.items().stream().map(i -> new Item(i.orderItemId(), i.returnItemId(),
-                                    i.productId(), i.returnedQuantity(), i.allocatedAmount())).toList()))
+                                    i.productId(), i.returnedQuantity(), i.allocatedAmount())).toList(),
+                            call.refundMethod()))
                     .retrieve().body(Response.class);
             if (response == null || response.refundId() == null || response.status() == null) {
                 return RefundOutcome.unavailable("PAYMENT_BAD_RESPONSE");
@@ -80,7 +81,7 @@ public class RefundHttpClient implements ManageReturns.Refunds {
     }
 
     record Body(UUID paymentId, UUID orderId, UUID returnId, BigDecimal amount, String currency, String reason,
-                List<Item> items) {
+                List<Item> items, String refundMethod) {
     }
 
     record Item(UUID orderItemId, UUID returnItemId, UUID productId, BigDecimal returnedQuantity,

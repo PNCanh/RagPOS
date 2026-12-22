@@ -40,7 +40,7 @@ class JdbcRefundStore implements Refunds.Store {
     private static final String OPERATION_TYPE = "REFUND_CREATE";
     private static final String REFUND_COLUMNS = """
             refund_id, tenant_id, payment_id, order_id, return_id, status, amount, currency, reason, provider_name,
-            provider_refund_id, allocation_status, requested_by, refunded_at, created_at
+            provider_refund_id, allocation_status, requested_by, refunded_at, created_at, refund_method
             """;
 
     private final JdbcClient jdbc;
@@ -66,7 +66,7 @@ class JdbcRefundStore implements Refunds.Store {
         IdempotentRequest request = new IdempotentRequest(command.tenantId(), OPERATION_TYPE, command.idempotencyKey(),
                 operations.hash(command.actorId(), new Fingerprint(command.paymentId(), command.orderId(),
                         command.returnId(), command.amount().toPlainString(), command.currency(), command.reason(),
-                        command.lines())),
+                        command.lines(), command.refundMethod())),
                 command.actorId(), command.sourceService());
         Created created = operations.execute(request, Created.class, operationId -> open(command));
         return find(command.tenantId(), created.refundId()).orElseThrow();
@@ -112,16 +112,16 @@ class JdbcRefundStore implements Refunds.Store {
         String providerRefundId = payment.providerName() == null ? null : "MRF-" + refundId;
         jdbc.sql("""
                 INSERT INTO refunds (refund_id, tenant_id, payment_id, order_id, return_id, status, amount, currency,
-                    reason, provider_name, provider_refund_id, requested_by, refunded_at, allocation_status)
+                    reason, provider_name, provider_refund_id, requested_by, refunded_at, allocation_status, refund_method)
                 VALUES (:refund, :tenant, :payment, :orderId, :ret, 'SUCCEEDED', :amount, :currency, :reason,
-                    :provider, :providerRefund, :actor, :refundedAt, :allocation)
+                    :provider, :providerRefund, :actor, :refundedAt, :allocation, :method)
                 """).param("refund", refundId).param("tenant", tenantId).param("payment", command.paymentId())
                 .param("orderId", command.orderId()).param("ret", command.returnId())
                 .param("amount", command.amount()).param("currency", payment.currency())
                 .param("reason", command.reason()).param("provider", providerName)
                 .param("providerRefund", providerRefundId).param("actor", command.actorId())
                 .param("refundedAt", OffsetDateTime.ofInstant(refundedAt, ZoneOffset.UTC))
-                .param("allocation", command.allocationStatus()).update();
+                .param("allocation", command.allocationStatus()).param("method", command.refundMethod()).update();
         for (Line line : command.lines()) {
             jdbc.sql("""
                     INSERT INTO refund_items (refund_item_id, tenant_id, refund_id, order_id, order_item_id,
@@ -156,6 +156,7 @@ class JdbcRefundStore implements Refunds.Store {
         payload.put("refundedAt", refundedAt.toString());
         payload.put("amount", command.amount());
         payload.put("currency", currency);
+        payload.put("refundMethod", command.refundMethod());
         List<Map<String, Object>> items = new ArrayList<>();
         for (Line line : command.lines()) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -210,7 +211,7 @@ class JdbcRefundStore implements Refunds.Store {
         return new RefundView(refund.refundId(), refund.tenantId(), refund.paymentId(), refund.orderId(),
                 refund.returnId(), refund.status(), refund.amount(), refund.currency(), refund.reason(),
                 refund.providerName(), refund.providerRefundId(), refund.allocationStatus(), refund.requestedBy(),
-                refund.refundedAt(), refund.createdAt(), items);
+                refund.refundedAt(), refund.createdAt(), items, refund.refundMethod());
     }
 
     private static RefundView refund(ResultSet row, int index) throws SQLException {
@@ -220,7 +221,7 @@ class JdbcRefundStore implements Refunds.Store {
                 row.getString("currency").trim(), row.getString("reason"), row.getString("provider_name"),
                 row.getString("provider_refund_id"), row.getString("allocation_status"),
                 row.getObject("requested_by", UUID.class), instant(row, "refunded_at"), instant(row, "created_at"),
-                List.of());
+                List.of(), row.getString("refund_method"));
     }
 
     private static Instant instant(ResultSet row, String column) throws SQLException {
@@ -233,7 +234,7 @@ class JdbcRefundStore implements Refunds.Store {
     }
 
     record Fingerprint(UUID paymentId, UUID orderId, UUID returnId, String amount, String currency, String reason,
-                       List<Line> lines) {
+                       List<Line> lines, String refundMethod) {
     }
 
     record Created(UUID refundId) {
