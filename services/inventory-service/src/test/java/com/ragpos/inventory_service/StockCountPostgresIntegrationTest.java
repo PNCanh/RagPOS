@@ -1070,6 +1070,35 @@ class StockCountPostgresIntegrationTest {
 	}
 
 	@Test
+	void posRejectsEntireCartDuringCountButPendingReductionDoesNotReduceAvailable() {
+		UUID tenant = UUID.randomUUID(), counted = UUID.randomUUID(), other = UUID.randomUUID();
+		seedProductWithStock(tenant, counted, "SP000038", BigDecimal.TEN);
+		seedProductWithStock(tenant, other, "SP000035", BigDecimal.TEN);
+		var session = openSession.open(tenant, USER_A, Set.of("inventory.count"), counted, "pos-open", null, null);
+		var line = new ReservationStore.ReservationLine(UUID.randomUUID(), counted, BigDecimal.valueOf(3),
+				"cai", 0, BigDecimal.valueOf(10000), null);
+		var second = new ReservationStore.ReservationLine(UUID.randomUUID(), other, BigDecimal.ONE,
+				"cai", 0, BigDecimal.valueOf(10000), null);
+		var locked = assertThrows(InventoryException.class, () -> reservations.reserve(tenant, USER_A,
+				"order-service", UUID.randomUUID().toString(),
+				new ManageReservations.ReserveRequest(UUID.randomUUID(), List.of(second, line))));
+		assertTrue(locked.lineErrors().stream().anyMatch(e -> "PRODUCT_COUNT_IN_PROGRESS".equals(e.code())));
+		for (UUID id : List.of(counted, other)) {
+			assertEquals(0, queryBalances.getDetail(tenant, id).reservedQuantity().signum());
+			assertEquals(0, queryBalances.getDetail(tenant, id).availableQuantity().compareTo(BigDecimal.TEN));
+		}
+		submitCount.submit(new SubmitCommand(tenant, USER_A, false, Set.of("inventory.count"), session.sessionId(),
+				"pos-submit", BigDecimal.valueOf(8), DiscrepancyReason.DAMAGED, "Hỏng hai hộp"));
+		reservations.reserve(tenant, USER_A, "order-service", UUID.randomUUID().toString(),
+				new ManageReservations.ReserveRequest(UUID.randomUUID(), List.of(line)));
+		var balance = queryBalances.getDetail(tenant, counted);
+		assertTrue(balance.hasPendingNegativeAdjustment());
+		assertEquals(0, balance.onHandQuantity().compareTo(BigDecimal.TEN));
+		assertEquals(0, balance.reservedQuantity().compareTo(BigDecimal.valueOf(3)));
+		assertEquals(0, balance.availableQuantity().compareTo(BigDecimal.valueOf(7)));
+	}
+
+	@Test
 	void task6QueriesRbacOverdueBoundaryBlindPrivacyPosStatusAndD805LookupIsolationInPostgres() {
 		UUID tenant = UUID.randomUUID();
 		UUID prodOpen = UUID.randomUUID();

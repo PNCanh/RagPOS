@@ -14,10 +14,16 @@ import org.springframework.stereotype.Service;
 public class EditDraftOrder {
 
     private final Store store;
+    private final CountCheck counts;
+
+    public interface CountCheck {
+        boolean isCounting(UUID tenant, UUID product);
+    }
     private final ObjectProvider<ProductCatalog> catalog;
 
-    public EditDraftOrder(Store store, ObjectProvider<ProductCatalog> catalog) {
+    public EditDraftOrder(Store store, CountCheck counts, ObjectProvider<ProductCatalog> catalog) {
         this.store = store;
+        this.counts = counts;
         this.catalog = catalog;
     }
 
@@ -29,12 +35,20 @@ public class EditDraftOrder {
         }
         Product product = products.findActive(tenantId, productId)
                 .orElseThrow(() -> new NotFound("Active product not found"));
+        requireUnlocked(tenantId, productId);
         store.add(tenantId, actorId, orderId, productId, product, quantity);
     }
 
     public void changeQuantity(UUID tenantId, UUID actorId, UUID orderId, UUID productId, BigDecimal quantity) {
         requireQuantity(quantity);
+        requireUnlocked(tenantId, productId);
         store.changeQuantity(tenantId, actorId, orderId, productId, quantity);
+    }
+
+    private void requireUnlocked(UUID tenant, UUID product) {
+        if (counts.isCounting(tenant, product)) {
+            throw new Conflict("Sản phẩm đang kiểm kê. Bạn có thể bỏ dòng này khỏi giỏ.");
+        }
     }
 
     public void remove(UUID tenantId, UUID actorId, UUID orderId, UUID productId) {

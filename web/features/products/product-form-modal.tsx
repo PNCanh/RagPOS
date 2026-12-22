@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel, initialStockLabel } from "@/features/products/validation";
 import { useState, type FormEvent } from "react";
 import { Badge, Button, Field, Modal } from "@/components/ui";
 import { RecoveryBanner } from "@/lib/recovery-banner";
@@ -119,7 +120,7 @@ export function ProductFormModal({
       statusView.status === "FAILED"
         ? statusView.lastError || "Khởi tạo tồn đầu thất bại dứt điểm."
         : statusView.lastError ||
-          `Trạng thái khởi tạo tồn đầu hiện tại: ${statusView.status}. Giữ nguyên khóa thao tác để thử lại hoặc đối chiếu.`,
+          `Trạng thái khởi tạo tồn đầu hiện tại: ${initialStockLabel(statusView.status)}. Giữ nguyên khóa thao tác để thử lại hoặc đối chiếu.`,
     onSuccess: async (statusView) => {
       if (!createdProduct) return;
       if (statusView.status === "SUCCEEDED") {
@@ -280,12 +281,12 @@ export function ProductFormModal({
                     : "amber"
               }
             >
-              {createdProduct.initialStockStatus}
+              {initialStockLabel(createdProduct.initialStockStatus)}
             </Badge>
           </div>
           <p className="muted">
             Sản phẩm đã được tạo thành công, nhưng bước ghi nhận tồn ban đầu (
-            {createdProduct.initialQuantity} {createdProduct.unitCode}) chưa hoàn tất ngay.
+            {createdProduct.initialQuantity} {unitLabel(createdProduct.unitCode)}) chưa hoàn tất ngay.
           </p>
           {createdProduct.initialStockLastError && (
             <p className="form-error" role="alert">
@@ -430,8 +431,7 @@ export function ProductFormModal({
             >
               {PRODUCT_UNITS.map((u) => (
                 <option key={u.code} value={u.code}>
-                  {u.label} ({u.code} ·{" "}
-                  {u.quantityScale === 0 ? "số nguyên" : "tối đa 3 số lẻ"})
+                  {u.label} ({u.quantityScale === 0 ? "số nguyên" : "tối đa 3 số lẻ"})
                 </option>
               ))}
             </select>
@@ -481,7 +481,7 @@ export function ProductFormModal({
           {!isEdit ? (
             canStockIn ? (
               <Field
-                label={`Số lượng tồn ban đầu (${selectedUnit.code}) *`}
+                label={`Số lượng tồn ban đầu (${selectedUnit.label}) *`}
                 name="initialQuantity"
                 type="text"
                 inputMode="decimal"

@@ -1,4 +1,5 @@
 "use client";
+import { reservationLabel } from "@/features/inventory/voucher-helpers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, EmptyState } from "@/components/ui";
 import { lookupInventoryOperation } from "@/features/inventory/api";
@@ -28,9 +29,9 @@ function formatReconciliationOutcome(outcome: string | null): string {
     case "LATE_PAYMENT_ALERTED":
       return "Thu muộn sau nhả giữ";
     case "UNKNOWN":
-      return "Chưa rõ kết quả (UNKNOWN)";
+      return "Chưa rõ kết quả";
     default:
-      return outcome ?? "Chờ đối soát";
+      return outcome ? "Chưa rõ kết quả" : "Chờ đối soát";
   }
 }
 
@@ -101,7 +102,7 @@ function ReconciliationRow({
         <div className="subtle">{item.reservationId}</div>
       </td>
       <td>
-        <Badge tone={item.status === "ACTIVE" ? "amber" : "gray"}>{item.status}</Badge>{" "}
+        <Badge tone={item.status === "ACTIVE" ? "amber" : "gray"}>{reservationLabel(item.status)}</Badge>{" "}
         {item.priceVerificationStatus === "PENDING_POST_CHECK" && (
           <Badge tone="amber">Chờ P15</Badge>
         )}{" "}

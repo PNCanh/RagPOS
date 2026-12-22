@@ -37,7 +37,16 @@ export type PaymentStatus = {
   expiresAt: string | null;
 };
 
+export type CountStatus = {
+  productId: string;
+  isBeingCounted: boolean;
+  countSessionExpiresAt: string | null;
+  hasPendingNegativeAdjustment: boolean;
+};
+
 export const pos = {
+  counts: (productIds: string[]) =>
+    api.post<CountStatus[]>("/api/orders/products/count-status", { productIds }),
   create: (idempotencyKey: string) =>
     api.post<{ orderId: string }>("/api/orders", undefined, { idempotencyKey }),
   products: (q: string) =>
@@ -54,6 +63,7 @@ export const pos = {
   link: (id: string, customerId: string | null) =>
     api.put(`/api/orders/${id}/customer`, { customerId }),
   confirm: (id: string) => api.post<void>(`/api/orders/${id}/confirm`),
+  revise: (id: string) => api.post<{ orderId: string }>(`/api/orders/${id}/revise`),
   cancel: (id: string, reason: string) => api.post<void>(`/api/orders/${id}/cancel`, { reason }),
   cash: (id: string, cashReceived: number, idempotencyKey: string) =>
     api.post<void>(`/api/orders/${id}/payments/cash`, { cashReceived }, { idempotencyKey }),

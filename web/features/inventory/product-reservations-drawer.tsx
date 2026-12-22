@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Button, EmptyState, Modal } from "@/components/ui";
 import { ApiError } from "@/lib/api-client";
@@ -70,7 +71,7 @@ export function ProductReservationsDrawer({
           <div>
             <strong>
               Tổng đang giữ (R):{" "}
-              {data ? data.reservedTotal : (product.reservedQuantity ?? 0)} {product.unitCode}
+              {data ? data.reservedTotal : (product.reservedQuantity ?? 0)} {unitLabel(product.unitCode)}
             </strong>
             {data && (
               <div className="subtle" style={{ marginTop: 4 }}>
@@ -125,7 +126,7 @@ export function ProductReservationsDrawer({
                       </td>
                       <td>
                         <strong>
-                          {line.quantity} {product.unitCode}
+                          {line.quantity} {unitLabel(product.unitCode)}
                         </strong>
                       </td>
                       <td>{new Date(line.reservedAt).toLocaleString("vi-VN")}</td>

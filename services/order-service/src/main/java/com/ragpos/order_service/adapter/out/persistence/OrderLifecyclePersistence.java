@@ -9,6 +9,7 @@ import java.util.UUID;
 import com.ragpos.common.web.DomainException;
 import com.ragpos.order_service.application.command.ApplyReservationExpired;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.Closure;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.NotFound;
 import com.ragpos.order_service.application.command.ManageOrderLifecycle.PriceChange;
@@ -219,10 +220,14 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
 
     @Override
     @Transactional
-    public Optional<UUID> prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason) {
+    public Closure prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason, boolean revise) {
         Order order = lockOrder(tenantId, orderId);
+        if (revise) requireCreator(order, actorId);
+        Optional<Closure> previous = closure(tenantId, actorId, orderId, revise, order);
+        if (previous.isPresent()) return previous.get();
+        if (revise) requireCancellableReservation(order);
         if ("CANCELLED".equals(order.status())) {
-            return Optional.empty();
+            return new Closure(null, null, false);
         }
         if ("DRAFT".equals(order.status())) {
             if (order.hasPayment() || order.reservationId() != null
@@ -230,24 +235,100 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
                 throw new Conflict("Order reservation needs reconciliation");
             }
             writeCancellation(tenantId, actorId, orderId, reason, order.status());
-            return Optional.empty();
+            return new Closure(null, null, false);
         }
         requireCancellableReservation(order);
-        return Optional.of(order.reservationId());
+        return new Closure(order.reservationId(), null, false);
+    }
+
+    private Optional<Closure> closure(UUID tenant, UUID actor, UUID id, boolean revise, Order order) {
+        return orderSql("""
+                SELECT actor_user_id, request_hash, status, result_data->>'draft' AS draft,
+                       result_data->>'released' AS released
+                FROM operation_requests WHERE tenant_id=:tenant AND operation_type='CLOSE_ORDER'
+                  AND request_key=CAST(:order AS text)
+                """, tenant, id).query((row, index) -> {
+            if ("SUCCEEDED".equals(row.getString("status")) && !revise) return new Closure(null, null, true);
+            if (!actor.equals(row.getObject("actor_user_id", UUID.class))
+                    || !(revise ? "REVISE" : "CANCEL").equals(row.getString("request_hash"))) {
+                throw new Conflict("Đơn đang được xử lý bởi một yêu cầu khác.");
+            }
+            String draft = row.getString("draft");
+            if (draft != null) return new Closure(null, UUID.fromString(draft), true);
+            requireCancellableReservation(order);
+            return new Closure(order.reservationId(), null, row.getBoolean("released"));
+        }).optional();
     }
 
     @Override
     @Transactional
-    public void finishCancellation(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, String reason) {
-        Order order = lockOrder(tenantId, orderId);
-        if ("CANCELLED".equals(order.status())) {
-            return;
-        }
+    public Closure claimClosure(UUID tenant, UUID actor, UUID id, boolean revise) {
+        Order order = lockOrder(tenant, id);
+        // Another caller may have finished while this caller checked QR status.
+        Optional<Closure> existing = closure(tenant, actor, id, revise, order);
+        if (existing.isPresent()) return existing.get();
         requireCancellableReservation(order);
-        if (!Objects.equals(reservationId, order.reservationId())) {
-            throw new Conflict("Order reservation changed");
+        boolean pending = orderSql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests
+                    WHERE tenant_id=:tenant AND operation_type IN ('QR_CHECKOUT','CASH_CHECKOUT')
+                      AND (request_key=CAST(:order AS text) OR request_key LIKE CAST(:order AS text)||':%')
+                      AND status <> 'FAILED')
+                """, tenant, id).query(Boolean.class).single();
+        if (pending) throw new Conflict("Cần kiểm tra lại giao dịch thanh toán đang xử lý.");
+        orderSql("""
+                INSERT INTO operation_requests(tenant_id, operation_type, request_key, request_hash, actor_user_id, status)
+                VALUES (:tenant, 'CLOSE_ORDER', CAST(:order AS text), :kind, :actor, 'PROCESSING')
+                """, tenant, id).param("kind", revise ? "REVISE" : "CANCEL").param("actor", actor).update();
+        return new Closure(order.reservationId(), null, false);
+    }
+
+    @Override
+    public void recordRelease(UUID tenant, UUID id) {
+        orderSql("""
+                UPDATE operation_requests SET result_data=jsonb_build_object('released', true), updated_at=now()
+                WHERE tenant_id=:tenant AND operation_type='CLOSE_ORDER' AND request_key=CAST(:order AS text)
+                  AND status='PROCESSING'
+                """, tenant, id).update();
+    }
+
+    @Override
+    @Transactional
+    public UUID finishCancellation(UUID tenant, UUID actor, UUID id, UUID reservation, String reason, boolean revise) {
+        Order order = lockOrder(tenant, id);
+        Closure current = closure(tenant, actor, id, revise, order).orElseThrow(NotFound::new);
+        if (current.reservation() == null) return current.draft();
+        if (!current.released() || !Objects.equals(reservation, order.reservationId())) {
+            throw new Conflict("Chưa xác nhận giải phóng giữ hàng.");
         }
-        writeCancellation(tenantId, actorId, orderId, reason, order.status());
+        writeCancellation(tenant, actor, id, reason, order.status());
+        UUID draft = revise ? copyDraft(tenant, actor, id) : null;
+        orderSql("""
+                UPDATE operation_requests SET status='SUCCEEDED', updated_at=now(),
+                    result_data=jsonb_build_object('draft', CAST(:draft AS uuid), 'released', true)
+                WHERE tenant_id=:tenant AND operation_type='CLOSE_ORDER' AND request_key=CAST(:order AS text)
+                """, tenant, id).param("draft", draft).update();
+        return draft;
+    }
+
+    private UUID copyDraft(UUID tenant, UUID actor, UUID id) {
+        UUID draft = UUID.randomUUID();
+        orderSql("""
+                INSERT INTO orders(order_id, tenant_id, order_number, customer_id, created_by, status,
+                                   gross_amount, discount_amount, currency)
+                SELECT :draft, tenant_id, :number, customer_id, created_by, 'DRAFT', gross_amount, discount_amount, currency
+                FROM orders WHERE tenant_id=:tenant AND order_id=:order
+                """, tenant, id).param("draft", draft).param("number", "POS-" + draft).update();
+        orderSql("""
+                INSERT INTO order_items(order_item_id, tenant_id, order_id, product_id, sku_snapshot,
+                    product_name_snapshot, unit_snapshot, quantity_scale_snapshot, product_version_snapshot,
+                    quantity, unit_price, gross_line_amount, line_discount_amount)
+                SELECT gen_random_uuid(), tenant_id, :draft, product_id, sku_snapshot, product_name_snapshot,
+                    unit_snapshot, quantity_scale_snapshot, product_version_snapshot, quantity, unit_price,
+                    gross_line_amount, line_discount_amount
+                FROM order_items WHERE tenant_id=:tenant AND order_id=:order
+                """, tenant, id).param("draft", draft).update();
+        history(tenant, actor, draft, "CREATE_ORDER", null, "DRAFT");
+        return draft;
     }
 
     private Optional<Attempt> attempt(UUID tenantId, UUID orderId) {
@@ -257,6 +338,16 @@ class OrderLifecyclePersistence implements ManageOrderLifecycle.Store, ApplyRese
                 """).param("tenant", tenantId).param("key", orderId.toString())
                 .query((row, index) -> new Attempt(row.getObject("operation_id", UUID.class), row.getString("status")))
                 .optional();
+    }
+
+    // Caller holds the same order lock used when claiming a cancellation or revision.
+    static void requireNoClosure(JdbcClient jdbc, UUID tenant, UUID order) {
+        if (jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM operation_requests WHERE tenant_id=:tenant
+                    AND operation_type='CLOSE_ORDER' AND request_key=:key AND status='PROCESSING')
+                """).param("tenant", tenant).param("key", order.toString()).query(Boolean.class).single()) {
+            throw DomainException.conflict("ORDER_CLOSING", "Đơn đang được hủy hoặc chuyển sang nháp mới.");
+        }
     }
 
     private Order lockOrder(UUID tenantId, UUID orderId) {

@@ -46,6 +46,7 @@ class QrCheckoutPersistence implements QrCheckout.Store {
         if (!actor.equals(current.createdBy())) {
             throw notFound();
         }
+        OrderLifecyclePersistence.requireNoClosure(jdbc, tenant, order);
         List<Row> attempts = attemptSql("SELECT " + ATTEMPT_COLUMNS + ", request_hash FROM operation_requests "
                 + "WHERE tenant_id = :tenant AND operation_type = 'QR_CHECKOUT' "
                 + "AND (request_key = :key OR request_key LIKE :prefix) ORDER BY created_at, request_key",

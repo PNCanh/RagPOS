@@ -34,6 +34,7 @@ class CashCheckoutPersistence implements CompleteCashOrder.Store {
         if (!actor.equals(current.createdBy())) {
             throw new NotFound();
         }
+        OrderLifecyclePersistence.requireNoClosure(jdbc, tenant, order);
         if (!"AWAITING_PAYMENT".equals(current.status()) && !"PAID_PENDING_STOCK".equals(current.status())
                 && !"COMPLETED".equals(current.status())) {
             throw new Conflict("Order is not ready for cash checkout");

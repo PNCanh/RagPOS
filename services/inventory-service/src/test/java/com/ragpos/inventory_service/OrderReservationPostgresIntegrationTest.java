@@ -467,6 +467,19 @@ class OrderReservationPostgresIntegrationTest {
 	}
 
 	@Test
+	void verifiedOrderClosureReleasesQrHoldOnlyOnce() {
+		UUID tenant = UUID.randomUUID(), order = UUID.randomUUID(), product = balance(tenant, "10", 0);
+		var id = manage.reserve(tenant, null, SOURCE, key("qr-close"), request(order, product, "2")).reservationId();
+		manage.guarantee(tenant, null, SOURCE, id, order, UUID.randomUUID());
+		assertEquals(new BigDecimal("2"), dec(balanceRow(tenant, product).get("reserved_quantity")));
+		var closure = cancel(order);
+		assertEquals("RELEASED", manage.release(tenant, null, SOURCE, id, closure).status());
+		assertEquals("RELEASED", manage.release(tenant, null, SOURCE, id, closure).status());
+		assertEquals(BigDecimal.TEN, dec(balanceRow(tenant, product).get("on_hand_quantity")));
+		assertEquals(BigDecimal.ZERO, dec(balanceRow(tenant, product).get("reserved_quantity")));
+	}
+
+	@Test
 	void abandonedQrExpiresOnlyAfterOrderConfirmsNoPaymentAndNoNewGuarantee() {
 		UUID tenant = UUID.randomUUID(), order = UUID.randomUUID(), product = balance(tenant, "10", 0);
 		var held = manage.reserve(tenant, null, SOURCE, key("qr"), request(order, product, "2"));

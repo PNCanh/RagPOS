@@ -65,7 +65,7 @@ it("warehouse totals override stale Sales quantities even while the callback is 
   render(<ReturnsTab tenantId="t" userId="u"/>);
   fireEvent.click(await screen.findByText(/Đơn OLD/));
   expect(await screen.findByText(/Đang đồng bộ với Sales/)).toBeTruthy();
-  expect(screen.getByText(/Còn 1 chai/)).toBeTruthy();
+  expect(screen.getByText(/Còn 1 Chai/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Thực nhận"),{target:{value:"2"}});
   expect((screen.getByText("Xem lại phiếu") as HTMLButtonElement).disabled).toBe(true);
 });

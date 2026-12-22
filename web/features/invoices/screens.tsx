@@ -1,4 +1,6 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
+import { CancelOrder } from "@/features/sales/cancel-order";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, Button, EmptyState, Field, PageHeading, SearchInput } from "@/components/ui";
@@ -97,6 +99,7 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<Receipt>();
   const [customer, setCustomer] = useState("");
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [cancelling, setCancelling] = useState(false);
   const [returning, setReturning] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -136,18 +139,26 @@ export function InvoiceDetailScreen({ id }: { id: string }) {
           {["DRAFT", "AWAITING_PAYMENT", "PAID_PENDING_STOCK"].includes(order.status) &&
             user?.userId === order.createdBy && hasPermission("sales.order.create") &&
             <Link className="button button-primary" href={"/sales?orderId=" + id}>Tiếp tục đơn</Link>}
+          {order.orderId === id && order.status === "AWAITING_PAYMENT" && hasPermission("sales.order.cancel") &&
+            <CancelOrder key={id} id={id} busy={cancelling} run={async action => {
+              setCancelling(true);
+              setError("");
+              try { await action(); }
+              catch (err) { setError(errorMessage(err)); }
+              finally { setCancelling(false); setReload(v => v + 1); }
+            }} />}
           {receipt && <Button variant="secondary" onClick={() => window.print()}>In biên nhận</Button>}
           {receipt && order.status !== "RETURNED" && hasPermission("sales.return.create") &&
             <Button onClick={() => setReturning(true)}>Trả hàng</Button>}
         </div>} />
       <section className="panel panel-body stack">
         <p>Khách hàng · {customer || "Đang tải…"}</p>
-        {order.cancellationReason && <p>Lý do hủy · {order.cancellationReason}</p>}
+        {order.cancellationReason && <p>Lý do hủy · {order.cancellationReason === "RESERVATION_EXPIRED" ? "Hết hạn giữ hàng" : order.cancellationReason}</p>}
         <div className="table-scroll"><table>
           <thead><tr><th>Sản phẩm</th><th>Số lượng</th><th>Đơn giá</th><th>Giảm giá</th><th>Thành tiền</th></tr></thead>
           <tbody>{order.items.map(item => <tr key={item.productId}>
             <td>{item.name}<p className="subtle">{item.sku}</p></td>
-            <td>{item.quantity} {item.unit}</td><td>{formatMoney(item.unitPrice)}</td>
+            <td>{item.quantity} {unitLabel(item.unit)}</td><td>{formatMoney(item.unitPrice)}</td>
             <td>{formatMoney(item.discountAmount)}</td><td>{formatMoney(item.totalAmount)}</td>
           </tr>)}</tbody>
         </table></div>

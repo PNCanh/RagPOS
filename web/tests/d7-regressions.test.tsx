@@ -1,3 +1,4 @@
+import { VoucherDrawer } from "@/features/inventory/voucher-drawer";
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +92,40 @@ describe("Đợt 8 comprehensive UI & recovery regressions (D7-01 through D7-06)
     globalThis.fetch = originalFetch;
   });
 
+  it("INV-10 shows the latest A in preview and accepts a corrected quantity", async () => {
+    const product = makeBalance({ sku: "SP000021", reservedQuantity: 0, availableQuantity: 10 });
+    const posted: unknown[] = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/scan?")) return jsonRes(product);
+      if (url.endsWith("/balances/prod-1")) return jsonRes({ ...product, reservedQuantity: 3, availableQuantity: 7 });
+      if (url.endsWith("/vouchers/stock-out")) {
+        posted.push(JSON.parse(String(init?.body)));
+        return jsonRes({ code: "VOUCHER_REJECTED", message: "Kiểm tra phiếu",
+          rejectionClass: "DEFINITIVE_BUSINESS_REJECTION", lineErrors: [{ productId: "prod-1", lineIndex: 0,
+            code: "INSUFFICIENT_AVAILABLE_STOCK", availableQuantity: 7, message: "Thiếu hàng" }] }, 409);
+      }
+      throw new Error(url);
+    });
+    render(<VoucherDrawer tenantId={TENANT} userId={USER} mode="stock-out"
+      onClose={vi.fn()} onCreated={vi.fn()} onNotify={vi.fn()} />);
+    const scan = screen.getByPlaceholderText("Quét barcode...");
+    fireEvent.change(scan, { target: { value: "0021" } });
+    fireEvent.keyDown(scan, { key: "Enter" });
+    fireEvent.change(await screen.findByLabelText("Số lượng cho Trà xanh"), { target: { value: "8" } });
+    fireEvent.click(screen.getByText("Xem trước phiếu"));
+    fireEvent.click(screen.getByText("Xác nhận ghi sổ xuất"));
+    expect(await screen.findByText("SP000021 chỉ còn khả dụng 7, bạn đang yêu cầu xuất 8.")).toBeTruthy();
+    expect(await screen.findByText(/Khả dụng 7/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Quay lại chỉnh sửa"));
+    const qty = screen.getByLabelText("Số lượng cho Trà xanh") as HTMLInputElement;
+    expect(qty.value).toBe("8");
+    fireEvent.change(qty, { target: { value: "7" } });
+    fireEvent.click(screen.getByText("Xem trước phiếu"));
+    expect((screen.getByText("Xác nhận ghi sổ xuất") as HTMLButtonElement).disabled).toBe(false);
+    expect(posted).toEqual([expect.objectContaining({ reasonCode: "INTERNAL_USE" })]);
+  });
+
   it("D7-01: renders legacy products (null intent fields) alongside failed-intent products without showing retry for legacy or inventing stock", async () => {
     const legacy = makeLegacyProduct();
     const failedNew = makeLegacyProduct({
@@ -131,7 +166,7 @@ describe("Đợt 8 comprehensive UI & recovery regressions (D7-01 through D7-06)
 
     const failedCell = screen.getByText("Sản phẩm Lỗi Tồn Đầu");
     const failedRow = failedCell.closest("tr")!;
-    expect(within(failedRow).getByText("FAILED")).toBeTruthy();
+    expect(within(failedRow).getByText("Không thành công")).toBeTruthy();
     expect(within(failedRow).getByText("Thử lại")).toBeTruthy();
 
     // Open detail of legacy product
@@ -232,10 +267,10 @@ describe("Đợt 8 comprehensive UI & recovery regressions (D7-01 through D7-06)
     const svcRowText = await within(table).findByText("Xuất bán");
     expect(svcRowText).toBeTruthy();
 
-    // Open detail of service transaction -> displays Hệ thống (order-service), never raw null
+    // Open detail of service transaction -> displays Hệ thống (Bán hàng), never raw null
     const svcRow = svcRowText.closest("tr")!;
     fireEvent.click(within(svcRow).getByText("Chi tiết"));
-    expect(await screen.findByText(/Hệ thống \(order-service\)/)).toBeTruthy();
+    expect(await screen.findByText(/Hệ thống \(Bán hàng\)/)).toBeTruthy();
     expect(screen.queryByText(/Actor:\s*null/)).toBeNull();
     fireEvent.click(screen.getByLabelText("Đóng"));
 

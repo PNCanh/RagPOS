@@ -18,7 +18,7 @@ const VALID_REASON_CODES = new Set<string>(DISCREPANCY_REASONS.map((r) => r.code
 export function discrepancyReasonLabel(code: DiscrepancyReasonCode | string | null | undefined): string {
   if (!code) return "Không có";
   const found = DISCREPANCY_REASONS.find((r) => r.code === code);
-  return found ? found.label : code;
+  return found ? found.label : "Lý do khác";
 }
 
 export function countSessionStatusLabel(status: CountSessionStatus | string): string {
@@ -32,7 +32,7 @@ export function countSessionStatusLabel(status: CountSessionStatus | string): st
     case "EXPIRED":
       return "Đã hết hạn";
     default:
-      return status;
+      return "Chưa rõ trạng thái";
   }
 }
 
@@ -47,7 +47,7 @@ export function adjustmentStatusLabel(status: AdjustmentStatus | string): string
     case "WITHDRAWN":
       return "Đã rút yêu cầu";
     default:
-      return status;
+      return "Chưa rõ trạng thái";
   }
 }
 

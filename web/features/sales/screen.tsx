@@ -1,4 +1,6 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
+import { CancelOrder } from "@/features/sales/cancel-order";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +12,7 @@ import { ApiRequestError, errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { Customer } from "@/types/customer";
 import { ORDER_STATUS_LABELS, type Order, type OrderItem } from "@/types/order";
+import { loadCounts, StockNotice, useCounts } from "./stock";
 import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
 
 export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnabled?: boolean }) {
@@ -93,7 +96,9 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
     try {
       await action();
     } catch (err) {
-      setError(errorMessage(err));
+      const affected = err instanceof ApiRequestError && err.error.errorCode === "PRODUCT_COUNT_IN_PROGRESS"
+        ? order?.items.filter(item => err.error.lineErrors?.some(line => line.productId === item.productId)) : [];
+      setError([affected?.map(item => item.sku).join(", "), errorMessage(err)].filter(Boolean).join(" · "));
     } finally {
       setPayment(undefined);
       refresh();
@@ -116,11 +121,36 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
     }
   }
 
+  const [reviseId, setReviseId] = useState<string>();
+  const [matches, setMatches] = useState<string[]>([]);
   const draft = order?.status === "DRAFT";
+  const cart = draft ? order.items.map(item => item.productId) : [];
+  const counts = useCounts(picker === "product" ? cart.concat(matches) : cart, revision);
+  const locked = (productId: string) => counts.data?.get(productId)?.isBeingCounted;
   const editable = order?.createdBy === user?.userId;
   const awaiting = order?.status === "AWAITING_PAYMENT";
   const pending = payment?.status === "PENDING";
   const stock = order?.status === "PAID_PENDING_STOCK";
+
+  const revisionKey = "revise:" + user?.userId + ":" + id;
+  const recoveringRevision = editable && !!order && !!sessionStorage.getItem(revisionKey);
+
+  function revise(orderId: string) {
+    setReviseId(undefined);
+    void run(async () => {
+      sessionStorage.setItem(revisionKey, "pending");
+      try {
+        const draft = await pos.revise(orderId);
+        router.replace("/sales?orderId=" + draft.orderId);
+        sessionStorage.removeItem(revisionKey);
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.error.status >= 400 && err.error.status < 500) {
+          sessionStorage.removeItem(revisionKey);
+        }
+        throw err;
+      }
+    });
+  }
 
   return <>
     <PageHeading title="Bán lẻ" description={order ? order.orderNumber + " · " + ORDER_STATUS_LABELS[order.status] : "Tạo đơn hoặc tiếp tục một đơn đã lưu."}
@@ -132,22 +162,24 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
       <Link className="text-link" href="/invoices?status=AWAITING_PAYMENT">Xem đơn chờ thanh toán</Link>
     </section>}
     {id && !order && !error && <p>Đang tải đơn hàng…</p>}
-    {order && id && <div className="sales-layout">
+    {order && order.orderId === id && id && <div className="sales-layout">
       <section className="panel">
         <div className="panel-heading">
           <h2>Sản phẩm trong đơn</h2>
           {draft && editable && <Button disabled={busy} onClick={() => setPicker("product")}>Thêm sản phẩm</Button>}
         </div>
+        {draft && counts.unavailable && <p role="status">Chưa thể kiểm tra trạng thái kho</p>}
         {!order.items.length && <EmptyState text="Chưa có sản phẩm trong đơn." />}
         {order.items.map(line => <div className="order-item" key={line.productId}>
           <div className="item-description">
             <strong>{line.name}</strong>
-            <p className="subtle">{line.sku} · {line.quantity} {line.unit} × {formatMoney(line.unitPrice)}</p>
+            <p className="subtle">{line.sku} · {line.quantity} {unitLabel(line.unit)} × {formatMoney(line.unitPrice)}</p>
+            {draft && <StockNotice state={counts.data?.get(line.productId)} />}
             {line.discountAmount > 0 && <p>Giảm {formatMoney(line.discountAmount)}</p>}
           </div>
           <strong>{formatMoney(line.totalAmount)}</strong>
           {draft && editable && <>
-            <Button variant="secondary" disabled={busy} onClick={() => setEditing(line)}>Sửa</Button>
+            <Button variant="secondary" disabled={busy || locked(line.productId)} onClick={() => setEditing(line)}>Sửa</Button>
             <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.remove(id, line.productId))}>Xóa</Button>
           </>}
         </div>)}
@@ -160,9 +192,17 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
         <div className="row between">Tiền hàng <strong>{formatMoney(order.grossAmount)}</strong></div>
         <div className="row between">Giảm giá <strong>{formatMoney(order.discountAmount)}</strong></div>
         <div className="row between total-line">Tổng <strong>{formatMoney(order.totalAmount)}</strong></div>
-        {draft && editable && <Button disabled={busy || !order.items.length} onClick={() => run(() => pos.confirm(id))}>Xác nhận và giữ hàng</Button>}
+        {draft && editable && <Button disabled={busy || !cart.length || cart.some(locked)} onClick={() => run(async () => {
+          const latest = await loadCounts(cart).catch(() => undefined);
+          if (cart.some(pid => latest?.get(pid)?.isBeingCounted)) {
+            throw new Error("Có sản phẩm đang kiểm kê. Hãy bỏ dòng bị khóa hoặc đợi kết thúc kiểm kê.");
+          }
+          await pos.confirm(id);
+        })}>Xác nhận và giữ hàng</Button>}
         {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
-        {editable && payment && (awaiting || stock) && <>
+        {recoveringRevision && awaiting && !pending &&
+          <p role="alert">Chưa rõ kết quả sửa đơn. Hãy thử lại để mở đúng nháp.</p>}
+        {editable && payment && (!recoveringRevision || pending || stock) && (awaiting || stock) && <>
           {pending && <div className="stack">
             <strong>QR mô phỏng · Không chuyển tiền thật</strong>
             {payment.qrPayload && <QRCodeSVG value={payment.qrPayload} size={208} marginSize={4} />}
@@ -183,16 +223,27 @@ export function SalesScreen({ id, mockEnabled = false }: { id?: string; mockEnab
           </>}
           {!pending && payment.status !== "SUCCEEDED" && <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.recover(id))}>Kiểm tra và hoàn tất đơn tiền mặt</Button>}
         </>}
-        {editable && (draft || awaiting) && !pending && hasPermission("sales.order.cancel") &&
-          <Button variant="danger" disabled={busy || (awaiting && !payment)} onClick={() => {
-            const reason = window.prompt("Lý do hủy đơn")?.trim();
-            if (reason) void run(() => pos.cancel(id, reason));
-          }}>Hủy đơn</Button>}
+        {editable && hasPermission("sales.order.create") && awaiting && <>
+          <Button variant="secondary" disabled={busy || !payment || pending || payment.status === "SUCCEEDED"}
+            onClick={() => setReviseId(id)}>Sửa đơn</Button>
+          {pending && <p>Hãy hủy QR trước khi sửa đơn.</p>}
+          {reviseId === id && <Modal title="Sửa đơn bằng nháp mới" onClose={() => setReviseId(undefined)}>
+            <p>Bạn sẽ mất phần hàng đang giữ. Giá và số lượng còn bán có thể thay đổi khi xác nhận lại.</p>
+            <Button variant="secondary" onClick={() => setReviseId(undefined)}>Quay lại</Button>
+            <Button disabled={busy || !payment || pending || payment.status === "SUCCEEDED"}
+              onClick={() => revise(id)}>Đồng ý tạo nháp mới</Button>
+          </Modal>}
+        </>}
+        {editable && order.status === "CANCELLED" && recoveringRevision &&
+          hasPermission("sales.order.create") &&
+          <Button disabled={busy} onClick={() => revise(id)}>Mở lại nháp mới</Button>}
+        {!recoveringRevision && ((draft && editable) || awaiting) && hasPermission("sales.order.cancel") &&
+          <CancelOrder key={id} id={id} busy={busy} run={run} />}
         {order.status === "COMPLETED" && <strong role="status">Thanh toán thành công</strong>}
         <Link className="text-link" href={"/invoices/" + id}>{order.status === "COMPLETED" ? "Xem và in biên nhận" : "Chi tiết đơn"}</Link>
         <Link className="text-link" href="/sales">Đơn hàng mới</Link>
       </section>
-      {picker && <Picker mode={picker} close={() => setPicker(undefined)}
+      {picker && <Picker counts={counts} setMatches={setMatches} mode={picker} close={() => setPicker(undefined)}
         choose={value => run(() => {
           if (picker === "customer") return pos.link(id, value);
           const line = order.items.find(item => item.productId === value);
@@ -244,7 +295,9 @@ function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (act
   </form>;
 }
 
-function Picker({ mode, choose, close }: { mode: "product" | "customer"; choose: (value: string | null) => void; close: () => void }) {
+function Picker({ mode, choose, close, counts, setMatches }: {
+  counts: ReturnType<typeof useCounts>; setMatches: (ids: string[]) => void;
+  mode: "product" | "customer"; choose: (value: string | null) => void; close: () => void }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<(ProductMatch | Customer)[]>();
   const [error, setError] = useState("");
@@ -254,23 +307,28 @@ function Picker({ mode, choose, close }: { mode: "product" | "customer"; choose:
       try {
         const result = mode === "product" ? await pos.products(query.trim()) :
           (await customerApi.search({ q: query.trim() || undefined, status: "ACTIVE", size: 30 })).items;
-        if (!stopped) setItems(result);
+        if (!stopped) {
+          setItems(result);
+          setMatches(result.flatMap(row => "productId" in row ? [row.productId] : []));
+        }
       } catch (err) {
         if (!stopped) setError(errorMessage(err));
       }
     }, 250);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [query, mode]);
+  }, [query, mode, setMatches]);
   return <Modal title={mode === "product" ? "Chọn sản phẩm" : "Chọn khách hàng"} onClose={close}>
     <SearchInput placeholder={mode === "product" ? "Tên hoặc mã SKU" : "Tên hoặc số điện thoại"} value={query}
       onChange={value => { setItems(undefined); setError(""); setQuery(value); }} />
     {error && <p role="alert" className="form-error">{error}</p>}
+    {mode === "product" && counts.unavailable && <p role="status">Chưa thể kiểm tra trạng thái kho</p>}
     {!items && !error && <p>Đang tìm…</p>}
     <div className="product-picker-list">
       {mode === "customer" && <button onClick={() => choose(null)}>Khách vãng lai</button>}
       {items?.map(item => "productId" in item ?
-        <button key={item.productId} onClick={() => choose(item.productId)}>
-          <strong>{item.productName}</strong><span>{item.sku} · {formatMoney(item.sellingPrice)}/{item.unitCode}</span>
+        <button disabled={counts.data?.get(item.productId)?.isBeingCounted} key={item.productId} onClick={() => choose(item.productId)}>
+          <StockNotice state={counts.data?.get(item.productId)} />
+          <strong>{item.productName}</strong><span>{item.sku} · {formatMoney(item.sellingPrice)}/{unitLabel(item.unitCode)}</span>
         </button> :
         <button key={item.customerId} onClick={() => choose(item.customerId)}>{item.fullName} · {item.phone}</button>)}
     </div>

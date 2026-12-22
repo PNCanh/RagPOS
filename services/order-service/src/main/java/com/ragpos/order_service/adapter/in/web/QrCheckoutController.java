@@ -46,7 +46,8 @@ class QrCheckoutController {
     @PostMapping("/payments/qr/cancel")
     @RequirePermission("sales.order.create")
     QrCheckout.QrStatus cancel(AuthenticatedPrincipal principal, @PathVariable UUID orderId) {
-        return checkout.cancel(principal.requireTenantId(), principal.userId(), orderId);
+        return checkout.cancel(principal.requireTenantId(), principal.userId(), orderId,
+                principal.hasPermission("sales.order.cancel"));
     }
 
     record QrPaymentResponse(UUID orderId, UUID paymentId, String qrPayload, Instant expiresAt, String status,

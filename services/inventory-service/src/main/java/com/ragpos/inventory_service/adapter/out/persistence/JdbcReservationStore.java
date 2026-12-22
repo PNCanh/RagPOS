@@ -512,8 +512,17 @@ public class JdbcReservationStore implements ReservationStore, ReservationStore.
 			if ("PAID_CONFIRMED".equals(row.lastReconciliationOutcome())) {
 				throw InventoryException.conflict("RESERVATION_PAID", "Đã nhận thanh toán, cần hoàn tất xuất kho.");
 			}
+			// Only the verified Order closure can end a QR guarantee. Cash claims remain protected.
+			boolean protectedPayment = jdbc.sql("""
+					SELECT EXISTS (SELECT 1 FROM operation_requests
+						WHERE tenant_id = :tenant AND operation_type = 'GUARANTEE_RESERVATION'
+						  AND request_key = :key AND status = 'SUCCEEDED'
+						  AND (source_service IS DISTINCT FROM 'order-service' OR NOT :closed))
+					""").param("tenant", cmd.tenantId()).param("key", cmd.reservationId().toString())
+					.param("closed", cmd.paymentClosedVerified() && "order-service".equals(cmd.callerService()))
+					.query(Boolean.class).single();
 			if (row.reconciliationLockToken() != null || "UNKNOWN".equals(row.lastReconciliationOutcome())
-					|| find(cmd.tenantId(), cmd.reservationId()).orElseThrow().guaranteed()) {
+					|| protectedPayment) {
 				throw InventoryException.conflict("PAYMENT_UNRESOLVED", "Đang đối soát thanh toán, chưa thể giải phóng.");
 			}
 		}

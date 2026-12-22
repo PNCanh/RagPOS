@@ -51,6 +51,16 @@ class OrderLifecycleController {
         lifecycle.cancel(actor.tenantId(), actor.userId(), orderId, request.reason());
     }
 
+    @PostMapping("/revise")
+    Revision revise(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                    @RequestHeader(name = HttpHeaders.COOKIE, required = false) String cookie,
+                    @PathVariable UUID orderId) {
+        var actor = authorize(authorization, cookie, "sales.order.create");
+        return new Revision(lifecycle.revise(actor.tenantId(), actor.userId(), orderId));
+    }
+
+    record Revision(UUID orderId) {}
+
     @PostMapping("/payments/cash")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void collectCash(@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
@@ -86,6 +96,12 @@ class OrderLifecycleController {
 
     @ExceptionHandler
     ProblemDetail conflict(ManageOrderLifecycle.Conflict exception) {
+        if (exception instanceof ManageOrderLifecycle.CountLocked locked) {
+            ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, locked.getMessage());
+            detail.setProperty("errorCode", "PRODUCT_COUNT_IN_PROGRESS");
+            detail.setProperty("lineErrors", locked.lines());
+            return detail;
+        }
         if (exception instanceof ManageOrderLifecycle.PriceChanged changed) {
             ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, changed.getMessage());
             detail.setProperty("errorCode", "PRICE_CHANGED_BEFORE_RESERVE");

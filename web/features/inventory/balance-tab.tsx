@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Badge,
@@ -55,7 +56,7 @@ function formatAvailableText(item: InventoryBalanceView): string {
   if (!item.balanceInitialized || item.availableQuantity === null) {
     return "Chưa khởi tạo";
   }
-  return `${item.availableQuantity} ${item.unitCode}`;
+  return `${item.availableQuantity} ${unitLabel(item.unitCode)}`;
 }
 
 export function InventoryBalanceTab({
@@ -367,14 +368,14 @@ export function InventoryBalanceTab({
                       <strong>{item.sku}</strong> · {item.productName}
                       <br />
                       <span className="subtle">
-                        Đơn vị: {item.unitCode}
+                        Đơn vị: {unitLabel(item.unitCode)}
                         {item.productStatus === "DISCONTINUED" ? " · Ngừng bán" : ""}
                         {item.activeCountLocked ? " · Đang kiểm kê" : ""}
                       </span>
                     </td>
                     <td>
                       {item.balanceInitialized && item.onHandQuantity !== null
-                        ? `${item.onHandQuantity} ${item.unitCode}`
+                        ? `${item.onHandQuantity} ${unitLabel(item.unitCode)}`
                         : "Chưa khởi tạo"}
                     </td>
                     <td>
@@ -395,10 +396,10 @@ export function InventoryBalanceTab({
                               fontWeight: 600,
                             }}
                           >
-                            {item.reservedQuantity} {item.unitCode}
+                            {item.reservedQuantity} {unitLabel(item.unitCode)}
                           </button>
                         ) : (
-                          `${item.reservedQuantity} ${item.unitCode}`
+                          `${item.reservedQuantity} ${unitLabel(item.unitCode)}`
                         )
                       ) : (
                         "Chưa khởi tạo"
@@ -543,7 +544,7 @@ export function InventoryBalanceTab({
             </div>
             {thresholdMode === "number" && (
               <Field
-                label={`Ngưỡng tối thiểu (${thresholdTarget.unitCode})`}
+                label={`Ngưỡng tối thiểu (${unitLabel(thresholdTarget.unitCode)})`}
                 value={thresholdInput}
                 disabled={!thresholdSub.canEditInputs}
                 onChange={(e) => {

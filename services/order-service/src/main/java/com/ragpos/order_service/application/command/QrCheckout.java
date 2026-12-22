@@ -118,8 +118,12 @@ public class QrCheckout {
 
     /** POST /api/orders/{id}/payments/qr/cancel: expires the pending QR at Payment and closes the attempt. */
     public QrStatus cancel(UUID tenantId, UUID actorId, UUID orderId) {
+        return cancel(tenantId, actorId, orderId, false);
+    }
+
+    public QrStatus cancel(UUID tenantId, UUID actorId, UUID orderId, boolean canCancelOthers) {
         OrderState order = store.order(tenantId, orderId)
-                .filter(found -> found.createdBy().equals(actorId))
+                .filter(found -> canCancelOthers || found.createdBy().equals(actorId))
                 .orElseThrow(QrCheckout::orderNotFound);
         Attempt attempt = store.latest(tenantId, orderId)
                 .orElseThrow(() -> DomainException.notFound("QR_PAYMENT_NOT_FOUND", "Đơn hàng chưa có mã QR."));
@@ -138,6 +142,9 @@ public class QrCheckout {
         } catch (Refused refused) {
             payment = client.get(tenantId, attempt.paymentId());
         }
+        if (!attempt.paymentId().equals(payment.paymentId())) {
+            throw new Conflict("Chưa xác minh được giao dịch QR.");
+        }
         String outcome = apply(tenantId, orderId, payment.paymentId(), payment.status(), payment.paidAt());
         if ("SUCCEEDED".equals(payment.status())) {
             throw DomainException.conflict("PAYMENT_ALREADY_COLLECTED",
@@ -145,6 +152,29 @@ public class QrCheckout {
         }
         OrderState after = store.order(tenantId, orderId).orElseThrow(QrCheckout::orderNotFound);
         return new QrStatus(orderId, after.status(), payment.paymentId(), payment.status(), payment.expiresAt(), null);
+    }
+
+    void prepareClosure(UUID tenant, UUID actor, UUID order, boolean expirePending) {
+        var latest = store.latest(tenant, order);
+        if (latest.isEmpty()) return;
+        Attempt attempt = latest.get();
+        if ("FAILED".equals(attempt.status())) {
+            if (attempt.paymentId() == null) return; // definitive refusal before QR creation
+            var current = requirePayments().get(tenant, attempt.paymentId());
+            if (!attempt.paymentId().equals(current.paymentId())) throw new Conflict("Sai giao dịch QR.");
+            if ("EXPIRED".equals(current.status()) || "FAILED".equals(current.status())) return;
+            if ("SUCCEEDED".equals(current.status())) {
+                apply(tenant, order, current.paymentId(), current.status(), current.paidAt());
+            }
+            throw new Conflict("Chưa xác nhận QR đã hết hiệu lực.");
+        }
+        if (!expirePending || !"PROCESSING".equals(latest.get().status())) {
+            throw new Conflict("Kiểm tra thanh toán và hủy QR trước khi tiếp tục.");
+        }
+        var result = cancel(tenant, actor, order, true);
+        if (!"EXPIRED".equals(result.status())) {
+            throw new Conflict("Chưa xác nhận QR đã hết hiệu lực.");
+        }
     }
 
     /**

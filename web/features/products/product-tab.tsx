@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel, initialStockLabel, productActionLabel, productSnapshotLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Badge,
@@ -342,7 +343,7 @@ export function ProductCatalogTab({
     }
     const msg =
       status.lastError ||
-      `Trạng thái khởi tạo tồn đầu hiện tại: ${status.status}. Giữ nguyên khóa thao tác để thử lại hoặc kiểm tra lại.`;
+      `Trạng thái khởi tạo tồn đầu hiện tại: ${initialStockLabel(status.status)}. Giữ nguyên khóa thao tác để thử lại hoặc kiểm tra lại.`;
     const locked = onUncertainOrTransientError(baseState, msg, "INITIAL_STOCK_PENDING");
     inflightRecoveryStore.saveState(ctx, locked);
     setRowRecovery({
@@ -851,7 +852,7 @@ export function ProductCatalogTab({
                         <strong>{item.productName}</strong>
                       </td>
                       <td>{item.categoryName || "—"}</td>
-                      <td>{item.unitCode}</td>
+                      <td>{unitLabel(item.unitCode)}</td>
                       <td>{formatMoney(item.sellingPrice)}</td>
                       <td>
                         <Badge
@@ -878,7 +879,7 @@ export function ProductCatalogTab({
                                     : "amber"
                               }
                             >
-                              {item.initialStockStatus}
+                              {initialStockLabel(item.initialStockStatus)}
                             </Badge>
                             {canRetry && (
                               <button
@@ -1012,7 +1013,7 @@ export function ProductCatalogTab({
               <div>
                 <dt>Đơn vị tính</dt>
                 <dd>
-                  {detail.product.unitCode} (scale {detail.product.quantityScale})
+                  {unitLabel(detail.product.unitCode)} ({detail.product.quantityScale} chữ số thập phân)
                 </dd>
               </div>
               <div>
@@ -1031,8 +1032,8 @@ export function ProductCatalogTab({
                   detail.product.initialQuantity !== null ? (
                     <div className="row wrap" style={{ gap: 8 }}>
                       <span>
-                        {detail.product.initialQuantity} {detail.product.unitCode} ·{" "}
-                        {detail.product.initialStockStatus}
+                        {detail.product.initialQuantity} {unitLabel(detail.product.unitCode)} ·{" "}
+                        {initialStockLabel(detail.product.initialStockStatus)}
                       </span>
                       {detail.product.initialStockStatus !== "SUCCEEDED" &&
                         (detail.product.initialStockIntentType === "ZERO_BALANCE_INIT"
@@ -1074,14 +1075,14 @@ export function ProductCatalogTab({
                 {detail.recentChanges.map((ch) => (
                   <div className="history-entry" key={ch.logId}>
                     <div className="row between">
-                      <strong>{ch.action}</strong>
+                      <strong>{productActionLabel(ch.action)}</strong>
                       <span className="subtle">
                         {new Date(ch.occurredAt).toLocaleString("vi-VN")}
                       </span>
                     </div>
                     {ch.afterData && (
                       <div className="subtle" style={{ marginTop: 4 }}>
-                        Sau: {ch.afterData}
+                        Sau: {productSnapshotLabel(ch.afterData)}
                       </div>
                     )}
                   </div>

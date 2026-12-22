@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Modal } from "@/components/ui";
 import {
@@ -517,7 +518,7 @@ export function CountHistoryPanel({
                                 S: <strong>{item.systemQuantity}</strong> · Thực tế:{" "}
                                 <strong>{item.actualQuantity}</strong> · Δ:{" "}
                                 <strong>
-                                  {formatSigned(item.deltaQuantity)} {item.unitCode ?? ""}
+                                  {formatSigned(item.deltaQuantity)} {unitLabel(item.unitCode)}
                                 </strong>
                                 {item.reasonCode && (
                                   <div className="subtle">
@@ -565,7 +566,7 @@ export function CountHistoryPanel({
                                 <div>
                                   <strong>Mã phiên đầy đủ:</strong> {item.sessionId} ·{" "}
                                   <strong>Mã sản phẩm:</strong> {item.productId} ·{" "}
-                                  <strong>Đơn vị:</strong> {item.unitCode ?? "Chưa tải được"}
+                                  <strong>Đơn vị:</strong> {unitLabel(item.unitCode)}
                                 </div>
                                 <div>
                                   <strong>Mở lúc:</strong> {formatDateTime(item.openedAt)} ·{" "}
@@ -743,7 +744,7 @@ export function CountHistoryPanel({
                               S: <strong>{item.systemQuantity}</strong> · Thực tế:{" "}
                               <strong>{item.actualQuantity}</strong> · Δ:{" "}
                               <strong>
-                                {formatSigned(item.deltaQuantity)} {item.unitCode ?? ""}
+                                {formatSigned(item.deltaQuantity)} {unitLabel(item.unitCode)}
                               </strong>
                             </div>
                             <div className="subtle">

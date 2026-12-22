@@ -173,3 +173,36 @@ export function buildProductExportRows(rows: ProductExportRow[]): (string | numb
     ]),
   ];
 }
+
+export function unitLabel(code?: string | null) {
+  return code ? getUnitOption(code)?.label ?? "Đơn vị khác" : "—";
+}
+
+export function initialStockLabel(status: string | null) {
+  if (!status) return "Chưa khởi tạo";
+  const labels: Record<string, string> = {
+    SUCCEEDED: "Đã khởi tạo", FAILED: "Không thành công", RETRY_REQUIRED: "Cần thử lại",
+    PENDING: "Đang chờ", PROCESSING: "Đang xử lý", NEEDS_RECONCILIATION: "Cần đối soát",
+    NOT_FOUND: "Chưa tìm thấy",
+  };
+  return labels[status] ?? "Chưa rõ trạng thái";
+}
+
+export function productActionLabel(action: string) {
+  const labels: Record<string, string> = {
+    CREATE: "Tạo sản phẩm", UPDATE: "Cập nhật sản phẩm", DISCONTINUE: "Ngừng bán", REACTIVATE: "Bán lại",
+  };
+  return labels[action] ?? "Thay đổi sản phẩm";
+}
+
+export function productSnapshotLabel(json: string) {
+  try {
+    const data = JSON.parse(json);
+    return [data.sku, data.productName, data.barcode, data.categoryName,
+      data.unitCode && unitLabel(data.unitCode),
+      typeof data.sellingPrice === "number" && data.sellingPrice.toLocaleString("vi-VN") + " đ",
+      data.status && statusLabelVi(data.status)].filter(Boolean).join(" · ") || "Chưa có thông tin";
+  } catch {
+    return "Chưa đọc được chi tiết thay đổi";
+  }
+}

@@ -1,5 +1,6 @@
 package com.ragpos.order_service.adapter.out.client;
 
+import com.ragpos.order_service.application.command.EditDraftOrder;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -10,13 +11,23 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
 @Component
-public class InventoryCountHttpClient {
+public class InventoryCountHttpClient implements EditDraftOrder.CountCheck {
 
     private final InternalServiceClient service;
 
-    public InventoryCountHttpClient(@Value("${INVENTORY_SERVICE_URL:}") String url,
+    public InventoryCountHttpClient(@Value("${order.clients.inventory-url:}") String url,
                                     @Value("${ORDER_INVENTORY_CREDENTIAL:}") String credential) {
         service = new InternalServiceClient(url, credential);
+    }
+
+    @Override
+    public boolean isCounting(UUID tenant, UUID product) {
+        try {
+            return check(tenant, List.of(product)).getFirst().isBeingCounted();
+        } catch (RestClientException unavailable) {
+            // Draft edits do not reserve stock. Inventory enforces the lock on reserve.
+            return false;
+        }
     }
 
     public List<CountStatus> check(UUID tenantId, List<UUID> productIds) {

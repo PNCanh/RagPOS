@@ -74,11 +74,18 @@ class OrderLoopIntegrationTests {
     private static final StubServer REPORT = stub();
     private static final Map<UUID, String> PRODUCT_STATUS = new ConcurrentHashMap<>();
     private static final Map<UUID, String> CUSTOMER_STATUS = new ConcurrentHashMap<>();
+    private static volatile UUID counted;
     private static volatile boolean stockAvailable = true;
     private static volatile UUID lastReservation;
 
     static {
         INVENTORY.router = call -> {
+            if (call.uri().endsWith("/count-status")) {
+                if (counted == null) return new StubServer.Reply(503, "{}");
+                return new StubServer.Reply(200, call.body().replace("\"productIds\":[\"" + counted + "\"]",
+                        "\"items\":[{\"productId\":\"" + counted + "\",\"isBeingCounted\":true,"
+                        + "\"countSessionExpiresAt\":\"2030-01-01T00:00:00Z\",\"hasPendingNegativeAdjustment\":false}]"));
+            }
             if (call.uri().endsWith("/issue")) {
                 return InventoryContractFixture.issue(call, lastReservation, STOCK_OPERATION);
             }
@@ -209,6 +216,13 @@ class OrderLoopIntegrationTests {
                 () -> editDraftOrder.add(tenant, ACTOR, order, discontinued, BigDecimal.ONE));
         assertThrows(EditDraftOrder.NotFound.class,
                 () -> editDraftOrder.add(tenant, ACTOR, order, missing, BigDecimal.ONE));
+        counted = active;
+        try {
+            assertThrows(EditDraftOrder.Conflict.class,
+                    () -> editDraftOrder.add(tenant, ACTOR, order, active, BigDecimal.ONE));
+        } finally {
+            counted = null;
+        }
         editDraftOrder.add(tenant, ACTOR, order, active, new BigDecimal("2"));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM order_items WHERE order_id = ?", Integer.class, order));
         var call = PRODUCT.calls.stream().filter(c -> c.uri().contains(active.toString())).findFirst().orElseThrow();

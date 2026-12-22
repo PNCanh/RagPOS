@@ -104,6 +104,9 @@ class DraftOrderIntegrationTests {
     private ManageOrderLifecycle lifecycle;
 
     @Autowired
+    private ManageOrderLifecycle.Store lifecycleStore;
+
+    @Autowired
     private CompleteCashOrder cashCheckout;
 
     @MockitoBean
@@ -622,6 +625,80 @@ class DraftOrderIntegrationTests {
         lifecycle.cancel(tenant, ACTOR, order, "Cancel");
         assertEquals("CANCELLED", orderStatus(tenant, order));
         verifyNoInteractions(inventory, payment);
+    }
+
+    @Test
+    void revisionRetainsCustomerAndLinesOnlyOnceAfterReleaseRetry() {
+        UUID tenant = UUID.randomUUID(), customer = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, UUID.randomUUID());
+        jdbc.update("UPDATE orders SET customer_id=? WHERE order_id=?", customer, order);
+        UUID reservation = reserve(tenant, order);
+        assertThrows(ManageOrderLifecycle.NotFound.class, () -> lifecycle.revise(tenant, UUID.randomUUID(), order));
+        when(payment.closeUnpaidOrder(tenant, order, ACTOR)).thenReturn(true);
+        doThrow(new ManageOrderLifecycle.Unavailable("timeout")).doNothing()
+                .when(inventory).release(tenant, order, reservation);
+        assertThrows(ManageOrderLifecycle.Unavailable.class, () -> lifecycle.revise(tenant, ACTOR, order));
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Hủy"));
+        UUID draft = lifecycle.revise(tenant, ACTOR, order);
+        assertEquals(draft, lifecycle.revise(tenant, ACTOR, order));
+        verify(inventory, times(2)).release(tenant, order, reservation);
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM orders WHERE order_id=?", String.class, order));
+        assertEquals(customer, jdbc.queryForObject("""
+                SELECT customer_id FROM orders JOIN order_items USING (order_id)
+                WHERE order_id=? AND status='DRAFT' AND reservation_id IS NULL AND payment_id IS NULL
+                  AND confirmed_at IS NULL AND created_by=? AND quantity=2
+                """, UUID.class, draft, ACTOR));
+    }
+
+    @Test
+    void concurrentRevisionReturnsOneDraftAndRejectsOtherActionsDuringRelease() throws Exception {
+        UUID tenant = UUID.randomUUID(), product = UUID.randomUUID();
+        UUID order = orderWithProduct(tenant, product);
+        UUID reservation = reserve(tenant, order);
+        var entered = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        when(payment.closeUnpaidOrder(tenant, order, ACTOR)).thenReturn(true);
+        org.mockito.Mockito.doAnswer(call -> {
+            entered.countDown();
+            assertTrue(resume.await(15, TimeUnit.SECONDS));
+            return null;
+        }).when(inventory).release(tenant, order, reservation);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var first = pool.submit(() -> lifecycle.revise(tenant, ACTOR, order));
+            UUID draft;
+            try {
+                assertTrue(entered.await(15, TimeUnit.SECONDS));
+                assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Hủy"));
+                assertThrows(com.ragpos.common.web.DomainException.class,
+                        () -> cashCheckout.execute(tenant, ACTOR, order, "cash-blocked", BigDecimal.valueOf(25000)));
+                resume.countDown();
+                draft = lifecycle.revise(tenant, ACTOR, order);
+            } finally {
+                resume.countDown();
+            }
+            assertEquals(draft, first.get());
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM orders WHERE tenant_id=? AND status='DRAFT'",
+                    Integer.class, tenant));
+            editDraftOrder.changeQuantity(tenant, ACTOR, draft, product, BigDecimal.valueOf(3));
+            reserve(tenant, draft);
+            assertEquals("AWAITING_PAYMENT", orderStatus(tenant, draft));
+        }
+    }
+
+    @Test
+    void revisionResumesAfterPersistedReleaseAndLateClaimReplaysCompletedDraft() {
+        UUID tenant = UUID.randomUUID(), order = orderWithProduct(tenant, UUID.randomUUID());
+        UUID reservation = reserve(tenant, order);
+        lifecycleStore.prepareCancellation(tenant, ACTOR, order, "Sửa đơn", true);
+        lifecycleStore.claimClosure(tenant, ACTOR, order, true);
+        // Simulate a process restart after the release checkpoint, before local finalization.
+        lifecycleStore.recordRelease(tenant, order);
+        UUID draft = lifecycle.revise(tenant, ACTOR, order);
+        verify(inventory, never()).release(tenant, order, reservation);
+        verifyNoInteractions(payment);
+        // A second request passed prepareCancellation before the first request committed.
+        assertEquals(draft, lifecycleStore.claimClosure(tenant, ACTOR, order, true).draft());
+        assertEquals(draft, lifecycle.revise(tenant, ACTOR, order));
     }
 
     private UUID orderWithProduct(UUID tenant, UUID productId) {

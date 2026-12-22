@@ -257,6 +257,58 @@ class InventoryCorePostgresIntegrationTest {
 	}
 
 	@Test
+	void inv16PartialCompensationIsFinalAndSameRequestReplays() {
+		UUID tenant = UUID.randomUUID(), prod = UUID.randomUUID();
+		var summary = new ProductSummary(prod, "SP000024", "0024", "Bánh", "hop", 0, BigDecimal.TEN, "VND", "ACTIVE");
+		when(productCatalog.findByIds(eq(tenant), any())).thenReturn(Map.of(prod, summary));
+		when(productCatalog.getById(tenant, prod)).thenReturn(Optional.of(summary));
+		when(activeCountLocks.findActiveCountProductIds(eq(tenant), any())).thenReturn(Set.of());
+		var original = createStockIn.execute(new CreateStockInVoucher.Command(tenant, STAFF, "inv16-in",
+				"NEW_PURCHASE", null, "NCC", null, List.of(new CreateStockInVoucher.LineInput(prod, BigDecimal.valueOf(5)))))
+				.lines().getFirst().transactionId();
+		var cmd = new CompensateStockTransaction.Command(tenant, OWNER, true, original, "inv16-comp",
+				BigDecimal.valueOf(2), "QTY_TYPO", "Nhập nhầm");
+		var compensation = compensateStock.execute(cmd).compensationTransactionId();
+		assertEquals(compensation, compensateStock.execute(cmd).compensationTransactionId());
+		for (int quantity : List.of(4, 3)) {
+			assertEquals("TRANSACTION_ALREADY_COMPENSATED", assertThrows(InventoryException.class,
+					() -> compensateStock.execute(new CompensateStockTransaction.Command(tenant, OWNER, true, original,
+							"inv16-" + quantity, BigDecimal.valueOf(quantity), "QTY_TYPO", "Nhập nhầm"))).code());
+		}
+		var balance = queryBalances.getDetail(tenant, prod);
+		assertEquals(0, balance.onHandQuantity().compareTo(BigDecimal.valueOf(3)));
+		assertEquals(0, balance.reservedQuantity().signum());
+		assertEquals(0, balance.availableQuantity().compareTo(BigDecimal.valueOf(3)));
+		assertFalse(queryLedger.getDetail(tenant, original).canCompensate());
+		assertEquals(compensation, queryLedger.getDetail(tenant, original).compensatedByTransactionId());
+		assertEquals(original, queryLedger.getDetail(tenant, compensation).compensatesTransactionId());
+	}
+
+	@Test
+	void inv10StockOutUsesLatestAvailableAndNeverPostsTwice() {
+		UUID tenant = UUID.randomUUID(), prod = UUID.randomUUID();
+		var summary = new ProductSummary(prod, "SP000021", "0021", "Bánh", "hop", 0, BigDecimal.TEN, "VND", "ACTIVE");
+		when(productCatalog.findByIds(eq(tenant), any())).thenReturn(Map.of(prod, summary));
+		when(productCatalog.getById(tenant, prod)).thenReturn(Optional.of(summary));
+		when(activeCountLocks.findActiveCountProductIds(eq(tenant), any())).thenReturn(Set.of());
+		createStockIn.execute(new CreateStockInVoucher.Command(tenant, STAFF, "inv10-in", "NEW_PURCHASE", null,
+				"NCC", null, List.of(new CreateStockInVoucher.LineInput(prod, BigDecimal.TEN))));
+		jdbc.update("UPDATE inventory_balances SET reserved_quantity=3 WHERE tenant_id=? AND product_id=?", tenant, prod);
+		var rejected = assertThrows(InventoryException.class, () -> createStockOut.execute(new CreateStockOutVoucher.Command(
+				tenant, STAFF, "inv10-out", "INTERNAL_USE", null, null,
+				List.of(new CreateStockOutVoucher.LineInput(prod, BigDecimal.valueOf(8))))));
+		assertEquals(0, rejected.lineErrors().getFirst().availableQuantity().compareTo(BigDecimal.valueOf(7)));
+		assertEquals(0, queryBalances.getDetail(tenant, prod).onHandQuantity().compareTo(BigDecimal.TEN));
+		var corrected = new CreateStockOutVoucher.Command(tenant, STAFF, "inv10-fixed", "INTERNAL_USE", null, null,
+				List.of(new CreateStockOutVoucher.LineInput(prod, BigDecimal.valueOf(7))));
+		assertEquals(createStockOut.execute(corrected).voucherId(), createStockOut.execute(corrected).voucherId());
+		var balance = queryBalances.getDetail(tenant, prod);
+		assertEquals(0, balance.onHandQuantity().compareTo(BigDecimal.valueOf(3)));
+		assertEquals(0, balance.reservedQuantity().compareTo(BigDecimal.valueOf(3)));
+		assertEquals(0, balance.availableQuantity().signum());
+	}
+
+	@Test
 	void compensationEnforcesXnDesign02SinglePartialCompensationUnderConcurrencyAndOutboxSkipLocked() throws Exception {
 		UUID tenant = UUID.randomUUID();
 		UUID prod = UUID.randomUUID();

@@ -1,5 +1,7 @@
 package com.ragpos.order_service.adapter.out.client;
 
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.CountLocked;
+import com.ragpos.order_service.application.command.ManageOrderLifecycle.LockedLine;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -81,6 +83,12 @@ public class InventoryHttpClient implements Inventory {
                 if ("RESERVATION_EXPIRED_DURING_VERIFICATION".equals(failure.code())) {
                     throw new ReservationExpired();
                 }
+                if ("COUNT_LOCKED".equals(failure.code()) || "RESERVATION_REJECTED".equals(failure.code())) {
+                    List<LockedLine> locked = failure.lineErrors() == null ? List.of() : failure.lineErrors().stream()
+                            .filter(line -> "PRODUCT_COUNT_IN_PROGRESS".equals(line.code()))
+                            .map(line -> new LockedLine(line.productId(), line.orderItemId(), line.code())).toList();
+                    if (!locked.isEmpty() || "COUNT_LOCKED".equals(failure.code())) throw new CountLocked(locked);
+                }
                 if (STOCK_REFUSALS.contains(failure.code())) {
                     return Optional.empty();
                 }
@@ -99,20 +107,21 @@ public class InventoryHttpClient implements Inventory {
                     .body(new Release(tenantId, orderId, "close-unpaid:" + reservationId, true, "OTHER",
                             "Order cancelled after payment was closed"))
                     .retrieve().body(Reservation.class);
-            if (released == null || !reservationId.equals(released.reservationId())
-                    || !"RELEASED".equals(released.status())) {
-                throw new Unavailable("Inventory release could not be confirmed");
-            }
+            if (released != null && reservationId.equals(released.reservationId())
+                    && "RELEASED".equals(released.status())) return;
         } catch (RestClientResponseException exception) {
             Failure refusal = failure(exception);
             if (exception.getStatusCode().value() == 409 && refusal != null && refusal.code() != null
                     && RELEASE_CONFLICTS.contains(refusal.code())) {
                 throw new Conflict("Inventory rejected release: " + refusal.code());
             }
-            throw new Unavailable("Inventory release could not be confirmed");
         } catch (RestClientException exception) {
-            throw new Unavailable("Inventory release could not be confirmed");
+            // A lost response may hide a committed release. Verify the exact hold below.
         }
+        byOrder(tenantId, orderId)
+                .filter(row -> reservationId.equals(row.reservationId()) && "RELEASED".equals(row.status())
+                        && !Boolean.TRUE.equals(row.requiresReconciliation()))
+                .orElseThrow(() -> new Unavailable("Chưa xác nhận nhả giữ. Vui lòng thử lại cùng thao tác."));
     }
 
     @Override
@@ -290,5 +299,5 @@ public class InventoryHttpClient implements Inventory {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record PriceError(UUID orderItemId, UUID productId, BigDecimal currentSellingPrice, String currentProductStatus) {}
+    record PriceError(String code, UUID orderItemId, UUID productId, BigDecimal currentSellingPrice, String currentProductStatus) {}
 }

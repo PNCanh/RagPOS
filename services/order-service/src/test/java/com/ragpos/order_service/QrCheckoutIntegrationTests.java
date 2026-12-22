@@ -76,6 +76,9 @@ class QrCheckoutIntegrationTests {
     static {
         INVENTORY.router = call -> {
             String[] parts = call.uri().split("/");
+            if (call.uri().endsWith("/release")) {
+                return new StubServer.Reply(200, "{\"reservationId\":\"" + parts[parts.length - 2] + "\",\"status\":\"RELEASED\"}");
+            }
             if (call.uri().endsWith("/issue")) {
                 if (commitStatus != 200) {
                     return new StubServer.Reply(commitStatus, "{\"errorCode\":\"DOWN\"}");
@@ -440,6 +443,49 @@ class QrCheckoutIntegrationTests {
                 "SELECT status FROM operation_requests WHERE tenant_id = ? AND operation_type = 'QR_CHECKOUT'",
                 String.class, tenant));
         assertEquals(0, outbox(tenant, order));
+    }
+
+    @Test
+    void ownerCancelsPendingQrOnceAndCannotCancelPaidOrder() {
+        UUID tenant = UUID.randomUUID(), owner = UUID.randomUUID();
+        UUID order = awaitingOrder(tenant);
+        UUID payment = createdQr(tenant, order);
+        org.mockito.Mockito.when(cashPayment.closeUnpaidOrder(tenant, order, owner)).thenReturn(true);
+        int before = INVENTORY.calls.size();
+        assertThrows(ManageOrderLifecycle.InvalidReason.class, () -> lifecycle.cancel(tenant, owner, order, " "));
+        assertThrows(ManageOrderLifecycle.NotFound.class, () -> lifecycle.cancel(UUID.randomUUID(), owner, order, "Sai"));
+        assertEquals("PENDING", PAYMENT_STATUS.get(payment));
+        lifecycle.cancel(tenant, owner, order, "Hủy");
+        lifecycle.cancel(tenant, owner, order, "Hủy");
+        assertEquals("EXPIRED", PAYMENT_STATUS.get(payment));
+        assertEquals("CANCELLED", orderStatus(order));
+        UUID paid = awaitingOrder(tenant);
+        PAYMENT_STATUS.put(createdQr(tenant, paid), "SUCCEEDED");
+        assertThrows(com.ragpos.common.web.DomainException.class, () -> lifecycle.cancel(tenant, owner, paid, "Hủy"));
+        assertEquals("COMPLETED", orderStatus(paid));
+        assertEquals(1, INVENTORY.calls.stream().skip(before).filter(call -> call.uri().endsWith("/release")).count());
+    }
+
+    @Test
+    void revisionRequiresManualQrCancellation() {
+        UUID tenant = UUID.randomUUID(), order = awaitingOrder(tenant);
+        UUID payment = createdQr(tenant, order);
+        assertThrows(ManageOrderLifecycle.Conflict.class, () -> lifecycle.revise(tenant, ACTOR, order));
+        assertEquals("PENDING", PAYMENT_STATUS.get(payment));
+        checkout.cancel(tenant, ACTOR, order);
+        org.mockito.Mockito.when(cashPayment.closeUnpaidOrder(tenant, order, ACTOR)).thenReturn(true);
+        assertEquals("DRAFT", orderStatus(lifecycle.revise(tenant, ACTOR, order)));
+    }
+
+    @Test
+    void missingQrPaymentIdNeverReleasesStock() {
+        UUID tenant = UUID.randomUUID(), order = awaitingOrder(tenant);
+        createdQr(tenant, order);
+        jdbc.update("UPDATE operation_requests SET result_data=NULL WHERE tenant_id=? AND operation_type='QR_CHECKOUT'", tenant);
+        int before = INVENTORY.calls.size();
+        assertThrows(com.ragpos.common.web.DomainException.class, () -> lifecycle.cancel(tenant, ACTOR, order, "Hủy"));
+        assertEquals(before, INVENTORY.calls.size());
+        assertEquals("AWAITING_PAYMENT", orderStatus(order));
     }
 
     private UUID createdQr(UUID tenant, UUID order) {

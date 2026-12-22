@@ -80,6 +80,18 @@ class InventoryHttpClientTests {
             assertEquals(item, changed.lines().getFirst().orderItemId());
             server.respond(409, "{\"code\":\"INSUFFICIENT_STOCK\"}");
             assertTrue(client.reserve(tenant, order, operation, items).isEmpty());
+            server.respond(409, """
+                    {"errorCode":"COUNT_LOCKED","lineErrors":[{"code":"PRODUCT_COUNT_IN_PROGRESS","productId":"%s"}]}
+                    """.formatted(product));
+            var locked = assertThrows(com.ragpos.order_service.application.command.ManageOrderLifecycle.Conflict.class,
+                    () -> client.reserve(tenant, order, operation, items));
+            assertTrue(locked.getMessage().contains("kiểm kê"));
+            server.respond(409, """
+                    {"code":"RESERVATION_REJECTED","lineErrors":[{"code":"PRODUCT_COUNT_IN_PROGRESS","productId":"%s"}]}
+                    """.formatted(product));
+            var refusal = assertThrows(com.ragpos.order_service.application.command.ManageOrderLifecycle.CountLocked.class,
+                    () -> client.reserve(tenant, order, operation, items));
+            assertEquals(product, refusal.lines().getFirst().productId());
             server.respond(503, "{}");
             assertThrows(Unavailable.class, () -> client.reserve(tenant, order, operation, items));
             server.respond(200, view(reservation, "ACTIVE", "PENDING_POST_CHECK", Instant.now().plusSeconds(60)));
@@ -119,6 +131,13 @@ class InventoryHttpClientTests {
             server.respond(200, view(reservation, "RELEASED", "VERIFIED", paidAt));
             client.release(tenant, order, reservation);
             assertEquals(call.body(), server.last().body());
+            server.router = request -> request.method().equals("POST") ? new StubServer.Reply(503, "{}")
+                    : new StubServer.Reply(200, view(reservation, "RELEASED", "VERIFIED", paidAt));
+            client.release(tenant, order, reservation);
+            assertEquals("GET", server.last().method());
+            server.router = request -> request.method().equals("POST") ? new StubServer.Reply(503, "{}")
+                    : new StubServer.Reply(200, view(UUID.randomUUID(), "RELEASED", "VERIFIED", paidAt));
+            assertThrows(Unavailable.class, () -> client.release(tenant, order, reservation));
         }
     }
 

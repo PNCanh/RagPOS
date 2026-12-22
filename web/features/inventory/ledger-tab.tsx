@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Badge,
@@ -23,6 +24,8 @@ import {
 } from "@/features/inventory/api";
 import { searchReservationHistory } from "@/features/inventory/reservation-api";
 import {
+  referenceLabel,
+  reasonLabel,
   canShowCompensateAction,
   validateCompensationForm,
 } from "@/features/inventory/voucher-helpers";
@@ -57,6 +60,19 @@ const COMPENSATE_REASON_CODES = [
   { code: "CORRECTION", label: "Hiệu chỉnh số liệu nhập/xuất" },
   { code: "OTHER", label: "Lý do khác" },
 ];
+
+function serviceLabel(source: string) {
+  const names: Record<string, string> = {
+    "order-service": "Bán hàng", "inventory-service": "Kho", "product-service": "Sản phẩm",
+    "payment-service": "Thanh toán",
+  };
+  return names[source] ?? "Hệ thống";
+}
+
+function historyReason(reason: string) {
+  if (reason === "OTHER: Order cancelled after payment was closed") return "Đã đóng thanh toán và nhả giữ";
+  return reason.replace(/^(CUSTOMER_CHANGED_MIND|OTHER): /, "");
+}
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -667,7 +683,7 @@ export function StockLedgerTab({
                   <span>
                     <strong>{p.sku}</strong> · {p.productName}
                   </span>
-                  <span className="subtle">{p.unitCode}</span>
+                  <span className="subtle">{unitLabel(p.unitCode)}</span>
                 </button>
               ))}
             </div>
@@ -718,7 +734,7 @@ export function StockLedgerTab({
                                 : "gray"
                           }
                         >
-                          {RESERVATION_ACTION_LABELS[row.action] || row.action}
+                          {RESERVATION_ACTION_LABELS[row.action] || "Thao tác khác"}
                         </Badge>
                       </td>
                       <td>
@@ -735,22 +751,22 @@ export function StockLedgerTab({
                           {row.quantityDelta > 0
                             ? `+${row.quantityDelta}`
                             : row.quantityDelta}{" "}
-                          {row.unitCode || ""}
+                          {unitLabel(row.unitCode)}
                         </strong>
                       </td>
                       <td>
                         {row.reservedBefore} → <strong>{row.reservedAfter}</strong>{" "}
-                        {row.unitCode || ""}
+                        {unitLabel(row.unitCode)}
                       </td>
                       <td>
                         <code>{row.orderId}</code>
                       </td>
                       <td>
-                        <span>{row.sourceService || "—"}</span>
+                        <span>{row.sourceService ? serviceLabel(row.sourceService) : "—"}</span>
                         {row.reason && (
                           <>
                             <br />
-                            <span className="subtle">{row.reason}</span>
+                            <span className="subtle">{historyReason(row.reason)}</span>
                           </>
                         )}
                       </td>
@@ -785,12 +801,12 @@ export function StockLedgerTab({
                       {new Date(row.createdAt).toLocaleString("vi-VN")}
                     </td>
                     <td>
-                      <strong>{row.voucherCode || row.referenceType || "—"}</strong>
+                      <strong>{row.voucherCode || referenceLabel(row.referenceType)}</strong>
                       <br />
                       <Badge tone={row.isInitialStock ? "blue" : "gray"}>
                         {row.isInitialStock
                           ? "Tồn ban đầu"
-                          : MOVEMENT_LABELS[row.movementType] || row.movementType}
+                          : MOVEMENT_LABELS[row.movementType] || "Biến động khác"}
                       </Badge>
                     </td>
                     <td>
@@ -805,14 +821,14 @@ export function StockLedgerTab({
                         }}
                       >
                         {row.deltaQuantity > 0 ? `+${row.deltaQuantity}` : row.deltaQuantity}{" "}
-                        {row.unitCode}
+                        {unitLabel(row.unitCode)}
                       </strong>
                     </td>
                     <td>
-                      {row.beforeOnHand} → <strong>{row.afterOnHand}</strong> {row.unitCode}
+                      {row.beforeOnHand} → <strong>{row.afterOnHand}</strong> {unitLabel(row.unitCode)}
                     </td>
                     <td>
-                      <span>{row.reasonCode || "—"}</span>
+                      <span>{reasonLabel(row.reasonCode)}</span>
                       {row.reasonDetail && (
                         <>
                           <br />
@@ -906,14 +922,13 @@ export function StockLedgerTab({
               <div>
                 <dt>Mã phiếu / Loại phiếu</dt>
                 <dd>
-                  {detailEntry.voucherCode || "—"} ({detailEntry.voucherType || detailEntry.movementType})
+                  {detailEntry.voucherCode || "—"} ({detailEntry.isInitialStock ? "Tồn ban đầu" : MOVEMENT_LABELS[detailEntry.voucherType || detailEntry.movementType] ?? "Biến động khác"})
                 </dd>
               </div>
               <div>
                 <dt>Sản phẩm & Đơn vị</dt>
                 <dd>
-                  {detailEntry.sku} · {detailEntry.productName || "—"} ({detailEntry.unitCode}, scale{" "}
-                  {detailEntry.quantityScale})
+                  {detailEntry.sku} · {detailEntry.productName || "—"} ({unitLabel(detailEntry.unitCode)}, {detailEntry.quantityScale} chữ số thập phân)
                 </dd>
               </div>
               <div>
@@ -922,26 +937,26 @@ export function StockLedgerTab({
                   {detailEntry.deltaQuantity > 0
                     ? `+${detailEntry.deltaQuantity}`
                     : detailEntry.deltaQuantity}{" "}
-                  {detailEntry.unitCode} ·{" "}
-                  {detailEntry.isInitialStock ? "Tồn ban đầu" : detailEntry.movementType}
+                  {unitLabel(detailEntry.unitCode)} ·{" "}
+                  {detailEntry.isInitialStock ? "Tồn ban đầu" : MOVEMENT_LABELS[detailEntry.movementType] ?? "Biến động khác"}
                 </dd>
               </div>
               <div>
                 <dt>Số dư S (Trước → Sau)</dt>
                 <dd>
-                  {detailEntry.beforeOnHand} → {detailEntry.afterOnHand} {detailEntry.unitCode}
+                  {detailEntry.beforeOnHand} → {detailEntry.afterOnHand} {unitLabel(detailEntry.unitCode)}
                 </dd>
               </div>
               <div>
                 <dt>Đang giữ R (Trước → Sau)</dt>
                 <dd>
-                  {detailEntry.beforeReserved} → {detailEntry.afterReserved} {detailEntry.unitCode}
+                  {detailEntry.beforeReserved} → {detailEntry.afterReserved} {unitLabel(detailEntry.unitCode)}
                 </dd>
               </div>
               <div>
                 <dt>Lý do & Chi tiết</dt>
                 <dd>
-                  {detailEntry.reasonCode || "—"}
+                  {reasonLabel(detailEntry.reasonCode)}
                   {detailEntry.reasonDetail ? ` · ${detailEntry.reasonDetail}` : ""}
                 </dd>
               </div>
@@ -954,11 +969,11 @@ export function StockLedgerTab({
               <div>
                 <dt>Tham chiếu & Người thao tác</dt>
                 <dd>
-                  {detailEntry.referenceType || "—"} · {detailEntry.referenceId || "—"} · Nguồn:{" "}
+                  {referenceLabel(detailEntry.referenceType)} · {detailEntry.referenceId || "—"} · Nguồn:{" "}
                   {detailEntry.actorUserId
                     ? detailEntry.actorUserId
                     : detailEntry.sourceService
-                      ? `Hệ thống (${detailEntry.sourceService})`
+                      ? `Hệ thống (${serviceLabel(detailEntry.sourceService)})`
                       : "Hệ thống"}
                 </dd>
               </div>
@@ -1054,7 +1069,7 @@ export function StockLedgerTab({
                       {completedCompensate.deltaQuantity > 0
                         ? `+${completedCompensate.deltaQuantity}`
                         : completedCompensate.deltaQuantity}{" "}
-                      {compensateTarget.unitCode}
+                      {unitLabel(compensateTarget.unitCode)}
                     </strong>
                   </dd>
                 </div>
@@ -1062,7 +1077,7 @@ export function StockLedgerTab({
                   <dt>Tồn kho (S) Trước → Sau</dt>
                   <dd>
                     {completedCompensate.beforeOnHand} →{" "}
-                    <strong>{completedCompensate.afterOnHand}</strong> {completedCompensate.unitCode || compensateTarget.unitCode}
+                    <strong>{completedCompensate.afterOnHand}</strong> {unitLabel(completedCompensate.unitCode || compensateTarget.unitCode)}
                   </dd>
                 </div>
                 <div>
@@ -1070,7 +1085,7 @@ export function StockLedgerTab({
                   <dd>
                     R = {completedCompensate.afterReserved} · A ={" "}
                     <strong>{completedCompensate.afterAvailable}</strong>{" "}
-                    {completedCompensate.unitCode || compensateTarget.unitCode}
+                    {unitLabel(completedCompensate.unitCode || compensateTarget.unitCode)}
                   </dd>
                 </div>
               </dl>
@@ -1122,7 +1137,7 @@ export function StockLedgerTab({
                     : activeCountBlocked
                       ? "Sản phẩm đang bị khóa bởi phiên kiểm kê; không thể bù giao dịch."
                       : insufficientLiveA
-                        ? `Tồn khả dụng hiện tại (${liveA} ${compensateTarget.unitCode}) không đủ để bù giảm ${Math.abs(compProjectedDelta)} ${compensateTarget.unitCode}.`
+                        ? `Tồn khả dụng hiện tại (${liveA} ${unitLabel(compensateTarget.unitCode)}) không đủ để bù giảm ${Math.abs(compProjectedDelta)} ${unitLabel(compensateTarget.unitCode)}.`
                         : "";
               const canConfirmComp =
                 isOwner &&
@@ -1187,8 +1202,8 @@ export function StockLedgerTab({
                         {compensateTarget.deltaQuantity > 0
                           ? `+${compensateTarget.deltaQuantity}`
                           : compensateTarget.deltaQuantity}{" "}
-                        {compensateTarget.unitCode}; S sau dòng gốc: {compensateTarget.afterOnHand}{" "}
-                        {compensateTarget.unitCode})
+                        {unitLabel(compensateTarget.unitCode)}; S sau dòng gốc: {compensateTarget.afterOnHand}{" "}
+                        {unitLabel(compensateTarget.unitCode)})
                       </dd>
                     </div>
                     <div>
@@ -1198,7 +1213,7 @@ export function StockLedgerTab({
                           {compProjectedDelta > 0
                             ? `+${compProjectedDelta}`
                             : compProjectedDelta}{" "}
-                          {compensateTarget.unitCode}
+                          {unitLabel(compensateTarget.unitCode)}
                         </strong>
                       </dd>
                     </div>
@@ -1207,7 +1222,7 @@ export function StockLedgerTab({
                       <dd>
                         {initialized && liveS !== null ? (
                           <>
-                            {liveS} → <strong>{projectedS}</strong> {compensateTarget.unitCode}
+                            {liveS} → <strong>{projectedS}</strong> {unitLabel(compensateTarget.unitCode)}
                           </>
                         ) : (
                           "Chưa khả dụng"
@@ -1223,7 +1238,7 @@ export function StockLedgerTab({
                             <strong style={insufficientLiveA ? { color: "#b91c1c" } : undefined}>
                               {projectedA}
                             </strong>{" "}
-                            {compensateTarget.unitCode}
+                            {unitLabel(compensateTarget.unitCode)}
                           </>
                         ) : (
                           "Chưa khả dụng"
@@ -1233,7 +1248,7 @@ export function StockLedgerTab({
                     <div>
                       <dt>Lý do bù</dt>
                       <dd>
-                        {compReasonCode} · {compReasonDetail.trim()}
+                        {reasonLabel(compReasonCode)} · {compReasonDetail.trim()}
                       </dd>
                     </div>
                   </dl>
@@ -1306,7 +1321,7 @@ export function StockLedgerTab({
                 thể bù lần thứ hai.
               </div>
               <Field
-                label={`Số lượng bù (${compensateTarget.quantityScale === 0 ? "số nguyên" : `tối đa ${compensateTarget.quantityScale} số lẻ`}, tối đa ${Math.abs(compensateTarget.deltaQuantity)} ${compensateTarget.unitCode}) *`}
+                label={`Số lượng bù (${compensateTarget.quantityScale === 0 ? "số nguyên" : `tối đa ${compensateTarget.quantityScale} số lẻ`}, tối đa ${Math.abs(compensateTarget.deltaQuantity)} ${unitLabel(compensateTarget.unitCode)}) *`}
                 value={compQty}
                 disabled={!compSub.canEditInputs}
                 onChange={(e) => {
@@ -1331,7 +1346,7 @@ export function StockLedgerTab({
                   <option value="">-- Chọn mã lý do bù --</option>
                   {COMPENSATE_REASON_CODES.map((r) => (
                     <option key={r.code} value={r.code}>
-                      {r.label} ({r.code})
+                      {r.label}
                     </option>
                   ))}
                 </select>

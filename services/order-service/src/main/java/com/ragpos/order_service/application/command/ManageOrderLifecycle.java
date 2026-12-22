@@ -13,13 +13,15 @@ import org.springframework.stereotype.Service;
 public class ManageOrderLifecycle {
 
     private final Store store;
+    private final QrCheckout qr;
     private final ObjectProvider<Inventory> inventory;
     private final ObjectProvider<Payment> payment;
     private final ObjectProvider<EditDraftOrder.ProductCatalog> catalog;
 
-    public ManageOrderLifecycle(Store store, ObjectProvider<Inventory> inventory, ObjectProvider<Payment> payment,
+    public ManageOrderLifecycle(Store store, QrCheckout qr, ObjectProvider<Inventory> inventory, ObjectProvider<Payment> payment,
                                 ObjectProvider<EditDraftOrder.ProductCatalog> catalog) {
         this.store = store;
+        this.qr = qr;
         this.inventory = inventory;
         this.payment = payment;
         this.catalog = catalog;
@@ -54,9 +56,9 @@ public class ManageOrderLifecycle {
             }).toList();
             store.repriceDraft(tenantId, actorId, orderId, request.operationId(), updates);
             throw changed;
-        } catch (ReservationExpired expired) {
+        } catch (ReservationExpired | CountLocked rejected) {
             store.finishConfirmation(tenantId, actorId, orderId, request.operationId(), null);
-            throw expired;
+            throw rejected;
         }
         store.finishConfirmation(tenantId, actorId, orderId, request.operationId(), reservation.orElse(null));
         if (reservation.isEmpty()) {
@@ -68,22 +70,37 @@ public class ManageOrderLifecycle {
         if (reason == null || reason.isBlank() || reason.indexOf(0) >= 0) {
             throw new InvalidReason();
         }
-        Optional<UUID> reservation = store.prepareCancellation(tenantId, actorId, orderId, reason);
-        if (reservation.isEmpty()) {
-            return;
-        }
-
-        Inventory stock = inventory.getIfAvailable();
-        Payment payments = payment.getIfAvailable();
-        if (stock == null || payments == null) {
-            throw new Unavailable("Inventory and Payment are required to cancel a reserved order");
-        }
-        if (!payments.closeUnpaidOrder(tenantId, orderId, actorId)) {
-            throw new Conflict("Payment has succeeded or its result is still uncertain");
-        }
-        stock.release(tenantId, orderId, reservation.get());
-        store.finishCancellation(tenantId, actorId, orderId, reservation.get(), reason);
+        close(tenantId, actorId, orderId, reason.strip(), false);
     }
+
+    public UUID revise(UUID tenantId, UUID actorId, UUID orderId) {
+        return close(tenantId, actorId, orderId, "Sửa đơn", true);
+    }
+
+    private UUID close(UUID tenantId, UUID actorId, UUID orderId, String reason, boolean revise) {
+        Closure closure = store.prepareCancellation(tenantId, actorId, orderId, reason, revise);
+        if (closure.reservation() == null) return closure.draft();
+        if (!closure.released()) {
+            Inventory stock = inventory.getIfAvailable();
+            Payment payments = payment.getIfAvailable();
+            if (stock == null || payments == null) {
+                throw new Unavailable("Chưa kết nối được kho hoặc thanh toán.");
+            }
+            qr.prepareClosure(tenantId, actorId, orderId, !revise);
+            closure = store.claimClosure(tenantId, actorId, orderId, revise);
+            if (closure.reservation() == null) return closure.draft();
+            if (!closure.released()) {
+                if (!payments.closeUnpaidOrder(tenantId, orderId, actorId)) {
+                    throw new Conflict("Đơn đã thu tiền hoặc chưa rõ kết quả thanh toán.");
+                }
+                stock.release(tenantId, orderId, closure.reservation());
+                store.recordRelease(tenantId, orderId);
+            }
+        }
+        return store.finishCancellation(tenantId, actorId, orderId, closure.reservation(), reason, revise);
+    }
+
+    public record Closure(UUID reservation, UUID draft, boolean released) {}
 
     public interface Inventory {
         // Repeating an operation returns the same outcome. Empty means a definitive refusal with no stock held.
@@ -127,8 +144,10 @@ public class ManageOrderLifecycle {
                                                        boolean inventoryAvailable);
         void finishConfirmation(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, UUID reservationId);
         void repriceDraft(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, List<PriceChange> changes);
-        Optional<UUID> prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason);
-        void finishCancellation(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, String reason);
+        Closure prepareCancellation(UUID tenantId, UUID actorId, UUID orderId, String reason, boolean revise);
+        Closure claimClosure(UUID tenantId, UUID actorId, UUID orderId, boolean revise);
+        void recordRelease(UUID tenantId, UUID orderId);
+        UUID finishCancellation(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, String reason, boolean revise);
     }
 
     public record StockItem(UUID orderItemId, UUID productId, BigDecimal quantity, String unitCode, int quantityScale,
@@ -166,6 +185,21 @@ public class ManageOrderLifecycle {
         }
 
         public List<PriceChange> lines() {
+            return lines;
+        }
+    }
+
+    public record LockedLine(UUID productId, UUID orderItemId, String code) {}
+
+    public static class CountLocked extends Conflict {
+        private final List<LockedLine> lines;
+
+        public CountLocked(List<LockedLine> lines) {
+            super("Sản phẩm đang kiểm kê. Hãy bỏ dòng bị khóa hoặc đợi kết thúc kiểm kê.");
+            this.lines = lines;
+        }
+
+        public List<LockedLine> lines() {
             return lines;
         }
     }

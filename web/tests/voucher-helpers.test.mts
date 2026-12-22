@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  voucherLineMessage,
   applyScannedProductToLines,
   canShowCompensateAction,
   computeProjectedVoucherLine,
@@ -197,4 +198,27 @@ describe("inventory voucher & compensation helpers (K14, D5-05, D5-08, D5-12, D5
     assert.ok(summary.humanText.includes("PK-OUT-000012"));
     assert.equal(summary.humanText.includes("{"), false);
   });
+});
+
+it("INV-10 shows the rejected quantity and never projects a negative balance", () => {
+  const product = sampleBalance({ sku: "SP000021", onHandQuantity: 10, reservedQuantity: 3, availableQuantity: 7 });
+  const error = { productId: product.productId, lineIndex: 0, code: "INSUFFICIENT_AVAILABLE_STOCK",
+    availableQuantity: 7, message: "Thiếu hàng" };
+  assert.equal(voucherLineMessage(error, { product, quantityText: "8" }),
+    "SP000021 chỉ còn khả dụng 7, bạn đang yêu cầu xuất 8.");
+  assert.equal(computeProjectedVoucherLine("stock-out", product, 8).projectedAvailable, null);
+  assert.equal(computeProjectedVoucherLine("stock-out", product, 7).projectedAvailable, 0);
+  assert.equal(voucherLineMessage({ ...error, code: "PRODUCT_COUNT_IN_PROGRESS", message: "Đang kiểm kê" },
+    { product, quantityText: "8" }), "Đang kiểm kê");
+});
+
+it("localizes labels while keeping submitted codes", async () => {
+  const { reasonLabel, STOCK_IN_REASONS } = await import("../features/inventory/voucher-helpers.ts");
+  const { unitLabel } = await import("../features/products/validation.ts");
+  assert.equal(reasonLabel("REPLENISHMENT"), "Bổ sung hàng");
+  assert.equal(reasonLabel("INTERNAL_USE"), "Sử dụng nội bộ");
+  assert.equal(reasonLabel("INITIAL_STOCK"), "Tồn ban đầu");
+  assert.equal(unitLabel("hop"), "Hộp");
+  assert.equal(unitLabel("unknown"), "Đơn vị khác");
+  assert.equal(STOCK_IN_REASONS.find(r => r.label === "Bổ sung hàng")?.code, "REPLENISHMENT");
 });

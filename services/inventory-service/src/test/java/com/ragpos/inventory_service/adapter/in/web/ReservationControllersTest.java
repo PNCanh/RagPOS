@@ -374,6 +374,18 @@ class ReservationControllersTest {
 				.andExpect(jsonPath("$.lineErrors[0].currentSellingPrice").value(12500))
 				.andExpect(jsonPath("$.lineErrors[1].code").value("INSUFFICIENT_AVAILABLE"));
 
+		org.mockito.Mockito.doThrow(InventoryException.conflictLines("RESERVATION_REJECTED", "Đang kiểm kê",
+				List.of(new InventoryException.LineError(0, productId, "PRODUCT_COUNT_IN_PROGRESS",
+						"Đang kiểm kê", null, orderItemId, BigDecimal.ONE, null, null))))
+				.when(reserveOrderStock).execute(any());
+		internalMvc.perform(post("/internal/inventory/reservations")
+						.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"tenantId\":\"" + tenantId + "\",\"orderId\":\"" + orderId + "\",\"operationId\":\"" + UUID.randomUUID() + "\",\"items\":[]}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("RESERVATION_REJECTED"))
+				.andExpect(jsonPath("$.lineErrors[0].productId").value(productId.toString()));
+
 		// D12-08: Malformed JSON / invalid body -> 400 INVALID_REQUEST
 		internalMvc.perform(post("/internal/inventory/reservations")
 						.header(CredentialMapServiceCallerVerifier.CREDENTIAL_HEADER, "order-secret")

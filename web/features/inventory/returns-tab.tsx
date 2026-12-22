@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useEffect, useState } from "react";
 import { source, type ReceiptSource, incidentLink, receiptPage, receiptDetail } from "./return-api";
 import { returnApi } from "@/features/returns/api";
@@ -52,12 +53,12 @@ function ReceiptDetail({ctx,receipt,onCount}:{ctx:Context;receipt:ReturnReceipt;
     <p>Đơn {receipt.orderNumber || info?.orderNumber || receipt.orderId} · Yêu cầu {receipt.returnId}</p>
     {info && <p>{progress(info.items)} dòng hoàn tất · Hoàn tiền {REFUND_STATUS_LABELS[info.refundStatus as ReturnRequest["refundStatus"]]}</p>}
     {info?.syncPending && <p>Kho đã ghi nhận phiếu. Đang đồng bộ với Sales.</p>}
-    <p>Người nhận {receipt.receivedBy} · {receipt.status==="CONFIRMED"?"Đã xác nhận":receipt.status}</p>
+    <p>Người nhận {receipt.receivedBy} · {receipt.status==="CONFIRMED"?"Đã xác nhận":"Chưa rõ trạng thái"}</p>
     {failed && <p role="alert">Không tải được sự cố.</p>}
     {receipt.items.map(i=><div key={i.receiptItemId}>
       <strong>{info?.items.find(line=>line.returnItemId===i.returnItemId)?.productName || i.productId}</strong>
-      <p>Nhận {i.receivedQuantity} · Nhập kho {i.sellableQuantity} · Hỏng {i.damagedQuantity} {info?.items.find(line=>line.returnItemId===i.returnItemId)?.unitCode}
-        {i.damageReasonCode && " · "+(reasons[i.damageReasonCode as keyof typeof reasons]??i.damageReasonCode)} {i.damageReasonDetail}</p>
+      <p>Nhận {i.receivedQuantity} · Nhập kho {i.sellableQuantity} · Hỏng {i.damagedQuantity} {unitLabel(info?.items.find(line=>line.returnItemId===i.returnItemId)?.unitCode)}
+        {i.damageReasonCode && " · "+(reasons[i.damageReasonCode as keyof typeof reasons]??"Lý do khác")} {i.damageReasonDetail}</p>
       {reports.filter(r=>r.receiptItemId===i.receiptItemId).map(r=><div key={r.incidentId}>
         Sự cố {r.incidentId} · {r.description}
         {r.linkedCountId ? <CountResult id={r.incidentId}/> :

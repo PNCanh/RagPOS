@@ -104,7 +104,7 @@ describe("Phase 3 Inventory Reservation UI & RBAC", () => {
     );
 
     const rBtn = await screen.findByRole("button", { name: "Xem chi tiết giữ hàng SP000001" });
-    expect(rBtn.textContent).toContain("5 chai");
+    expect(rBtn.textContent).toContain("5 Chai");
     expect(screen.queryByLabelText("Đơn giữ chỗ chờ đối soát")).toBeNull();
 
     fireEvent.click(rBtn);
@@ -206,7 +206,7 @@ describe("Phase 3 Inventory Reservation UI & RBAC", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Lịch sử giữ hàng" }));
     await waitFor(() => expect(screen.getByText(ORD_1)).toBeTruthy());
-    expect(screen.getByText("order-service")).toBeTruthy();
+    expect(screen.getByText("Bán hàng")).toBeTruthy();
     expect(screen.getByText(/\+5 chai/i)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Lọc theo mã đơn (UUID)"), {

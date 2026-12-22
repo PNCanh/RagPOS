@@ -9,6 +9,7 @@ export type ApiError = {
   message: string;
   fieldErrors: Record<string, string>;
   timestamp?: string;
+  lineErrors?: { productId: string; code: string }[];
 };
 
 export class ApiRequestError extends Error {
@@ -59,6 +60,7 @@ async function parseError(response: Response): Promise<ApiError> {
       message: data.message ?? data.detail ?? `Yêu cầu thất bại (${response.status}).`,
       fieldErrors: data.fieldErrors ?? {},
       timestamp: data.timestamp,
+      lineErrors: Array.isArray(data.lineErrors) ? data.lineErrors : undefined,
     };
   } catch {
     return {

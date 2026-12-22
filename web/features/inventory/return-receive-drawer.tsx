@@ -1,3 +1,4 @@
+import { unitLabel } from "@/features/products/validation";
 import { useEffect, useState } from "react";
 import { useOperationSubmission } from "@/lib/use-operation-recovery";
 import { lookupInventoryOperation } from "./api";
@@ -123,7 +124,7 @@ function ReceiptForm({ctx,returnId,onDirtyChange}:{ctx:Context;returnId:string;o
         <legend>{item.productName}</legend>
         {lineError && <p role="alert">{lineError}</p>}
         <p>Bán được {item.sellableQuantity} · Hỏng {item.damagedQuantity}</p>
-        <p>Duyệt {item.approvedQuantity} · Đã nhận {item.receivedQuantity} · Còn {remaining} {item.unitCode}</p>
+        <p>Duyệt {item.approvedQuantity} · Đã nhận {item.receivedQuantity} · Còn {remaining} {unitLabel(item.unitCode)}</p>
         <div className="row wrap">
           <label className="field">Thực nhận<input inputMode="decimal" disabled={rowDisabled} value={value.actual} onChange={e=>update({actual:e.target.value})}/></label>
           <label className="field">Hỏng<input inputMode="decimal" placeholder="0" disabled={rowDisabled} value={value.damaged} onChange={e=>update({damaged:e.target.value,...(Number(e.target.value.replace(",","."))===0?{reason:"",detail:""}:{})})}/></label>
@@ -131,7 +132,7 @@ function ReceiptForm({ctx,returnId,onDirtyChange}:{ctx:Context;returnId:string;o
             <option value="">Chọn lý do hỏng</option>{Object.entries(reasons).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>}
           {value.reason==="OTHER" && <input aria-label="Chi tiết hỏng" maxLength={500} disabled={rowDisabled} value={value.detail} onChange={e=>update({detail:e.target.value})}/>}
         </div>
-        {sellable!==null ? <strong>Nhập lại kho {sellable} {item.unitCode}</strong> :
+        {sellable!==null ? <strong>Nhập lại kho {sellable} {unitLabel(item.unitCode)}</strong> :
           (value.actual||value.damaged) && <p role="alert">Kiểm tra hạn mức, lý do hỏng và số lẻ (tối đa {item.quantityScale}).</p>}
       </fieldset>;
     })}

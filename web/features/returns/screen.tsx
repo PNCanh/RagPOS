@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Modal, PageHeading, SearchInput } from "@/components/ui";
@@ -475,7 +476,7 @@ export function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSumm
               <div>
                 <strong>{item.name}</strong>
                 <p className="subtle">
-                  Đã bán {quantity(item.quantity, ORDER_QUANTITY_SCALE)} {item.unit} · còn được trả {quantity(left, ORDER_QUANTITY_SCALE)} ·{" "}
+                  Đã bán {quantity(item.quantity, ORDER_QUANTITY_SCALE)} {unitLabel(item.unit)} · còn được trả {quantity(left, ORDER_QUANTITY_SCALE)} ·{" "}
                   {formatMoney(item.totalAmount)}
                 </p>
                 {lineErrors[itemId] && (
@@ -577,7 +578,7 @@ function DecisionModal({
               <div>
                 <strong>{item.productName}</strong>
                 <p className="subtle">
-                  Yêu cầu trả {quantity(item.requestedQuantity, item.quantityScale)} {item.unitCode} · đã bán{" "}
+                  Yêu cầu trả {quantity(item.requestedQuantity, item.quantityScale)} {unitLabel(item.unitCode)} · đã bán{" "}
                   {quantity(item.soldQuantity, item.quantityScale)}
                 </p>
                 {lineErrors[item.orderItemId] && (

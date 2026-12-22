@@ -1,8 +1,10 @@
 import type {
   InventoryBalanceView,
+  LineErrorDto,
   StockInReasonCode,
   StockOutReasonCode,
 } from "../../types/product-inventory.ts";
+import { DISCREPANCY_REASONS } from "./count-helpers.ts";
 import { validateQuantityByScale } from "../products/validation.ts";
 
 export interface DraftVoucherLine {
@@ -25,7 +27,7 @@ export interface ApplyScanResult {
 
 export const STOCK_IN_REASONS: readonly { code: StockInReasonCode; label: string }[] = [
   { code: "NEW_PURCHASE", label: "Nhập hàng mới" },
-  { code: "REPLENISHMENT", label: "Bổ sung tồn kho" },
+  { code: "REPLENISHMENT", label: "Bổ sung hàng" },
   { code: "GIFT_RECEIVED", label: "Quà tặng / hàng khuyến mãi" },
   { code: "OTHER", label: "Khác (bắt buộc mô tả)" },
 ];
@@ -50,6 +52,30 @@ export const COMPENSATE_REASON_LABELS: Record<string, string> = {
   CORRECTION: "Hiệu chỉnh số liệu nhập/xuất",
   OTHER: "Lý do khác",
 };
+
+export function reasonLabel(code?: string | null) {
+  if (!code) return "—";
+  if (code === "INITIAL_STOCK") return "Tồn ban đầu";
+  if (code === "OTHER") return "Khác";
+  return [...STOCK_IN_REASONS, ...STOCK_OUT_REASONS, ...DISCREPANCY_REASONS]
+    .find(item => item.code === code)?.label ?? COMPENSATE_REASON_LABELS[code] ?? "Lý do khác";
+}
+
+export function referenceLabel(code?: string | null) {
+  const labels: Record<string, string> = {
+    ORDER: "Đơn hàng", VOUCHER: "Phiếu kho", ADJUSTMENT: "Điều chỉnh kiểm kê",
+    RETURN_RECEIPT_ITEM: "Dòng nhận trả", RESERVATION: "Giữ hàng", STOCK_RESERVATION: "Giữ hàng",
+    STOCK_VOUCHER: "Phiếu kho", PRODUCT: "Sản phẩm",
+  };
+  return code ? labels[code] ?? "Tham chiếu khác" : "—";
+}
+
+export function reservationLabel(code: string) {
+  const labels: Record<string, string> = {
+    ACTIVE: "Đang giữ", EXPIRED: "Đã hết hạn", RELEASED: "Đã nhả giữ", COMMITTED: "Đã xuất bán",
+  };
+  return labels[code] ?? "Chưa rõ trạng thái";
+}
 
 function roundByScale(value: number, scale: number): number {
   const factor = Math.pow(10, Math.max(0, scale));
@@ -226,6 +252,13 @@ export function validateVoucherDraft({
   };
 }
 
+export function voucherLineMessage(error: LineErrorDto, line: DraftVoucherLine) {
+  if (error.code === "INSUFFICIENT_AVAILABLE_STOCK" && typeof error.availableQuantity === "number") {
+    return `${line.product.sku} chỉ còn khả dụng ${error.availableQuantity}, bạn đang yêu cầu xuất ${line.quantityText.trim()}.`;
+  }
+  return error.message;
+}
+
 export function computeProjectedVoucherLine(
   mode: "stock-in" | "stock-out",
   product: InventoryBalanceView,
@@ -247,6 +280,10 @@ export function computeProjectedVoucherLine(
       projectedOnHand: mode === "stock-in" ? roundByScale(quantity, product.quantityScale) : null,
       projectedAvailable: mode === "stock-in" ? roundByScale(quantity, product.quantityScale) : null,
     };
+  }
+  if (mode === "stock-out" && quantity > product.availableQuantity) {
+    return { currentOnHand: product.onHandQuantity, currentAvailable: product.availableQuantity,
+      projectedOnHand: null, projectedAvailable: null };
   }
   const delta = mode === "stock-in" ? quantity : -quantity;
   return {
@@ -390,10 +427,10 @@ export function parseAlertSummary(summaryPayloadJson: string): ParsedAlertSummar
     if (orderId) parts.push(`Đơn hàng: ${orderId}`);
     if (reservationId) parts.push(`Giữ chỗ: ${reservationId}`);
     if (paymentId) parts.push(`Thanh toán: ${paymentId}`);
-    if (reservationStatus) parts.push(`Trạng thái: ${reservationStatus}`);
+    if (reservationStatus) parts.push(`Trạng thái: ${reservationLabel(reservationStatus)}`);
     if (sku || productName) parts.push(`Sản phẩm: ${[sku, productName].filter(Boolean).join(" - ")}`);
     if (totalLines !== undefined) parts.push(`Số dòng: ${totalLines}`);
-    if (reasonCode) parts.push(`Lý do: ${reasonCode}`);
+    if (reasonCode) parts.push(`Lý do: ${reasonLabel(reasonCode)}`);
     if (reasonDetail) parts.push(`Chi tiết: ${reasonDetail}`);
     if (expiresAt) parts.push(`Hết hạn giữ: ${expiresAt}`);
     if (paidAt) parts.push(`Thanh toán lúc: ${paidAt}`);

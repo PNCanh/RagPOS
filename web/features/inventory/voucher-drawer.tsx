@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Badge, Button, Field, Modal } from "@/components/ui";
 import { RecoveryBanner } from "@/lib/recovery-banner";
@@ -6,6 +7,7 @@ import { useOperationSubmission } from "@/lib/use-operation-recovery";
 import {
   createStockInVoucher,
   createStockOutVoucher,
+  getBalanceDetail,
   listBalances,
   lookupInventoryOperation,
   scanInventoryBarcode,
@@ -15,6 +17,8 @@ import {
   computeProjectedVoucherLine,
   STOCK_IN_REASONS,
   STOCK_OUT_REASONS,
+  reasonLabel,
+  voucherLineMessage,
   validateVoucherDraft,
   type DraftVoucherLine,
 } from "@/features/inventory/voucher-helpers";
@@ -26,7 +30,7 @@ function formatAvail(item: InventoryBalanceView): string {
   if (!item.balanceInitialized || item.availableQuantity === null) {
     return "Chưa khởi tạo";
   }
-  return `${item.availableQuantity} ${item.unitCode}`;
+  return `${item.availableQuantity} ${unitLabel(item.unitCode)}`;
 }
 
 export function VoucherDrawer({
@@ -78,6 +82,9 @@ export function VoucherDrawer({
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
 
+  const [staleIds, setStaleIds] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
   const sub = useOperationSubmission<VoucherResult>({
     tenantId,
     userId,
@@ -85,6 +92,27 @@ export function VoucherDrawer({
     resourceScopeId: scope,
     isAuthorized: canAuthorize,
     lookupFn: lookupInventoryOperation,
+    onRejected: async err => {
+      if (isStockIn) return;
+      const ids = [...new Set(err.lineErrors
+        .filter(e => e.code === "INSUFFICIENT_AVAILABLE_STOCK")
+        .map(e => e.productId))];
+      if (!ids.length) return;
+      const generation = sessionGenRef.current;
+      setRefreshing(true);
+      setStaleIds(ids);
+      const results = await Promise.allSettled(ids.map(getBalanceDetail));
+      if (!mountedRef.current || generation !== sessionGenRef.current) return;
+      const fresh = new Map<string, InventoryBalanceView>();
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value.productId === ids[index]) {
+          fresh.set(ids[index], result.value);
+        }
+      });
+      setLines(prev => prev.map(line => ({ ...line, product: fresh.get(line.product.productId) ?? line.product })));
+      setStaleIds(ids.filter(id => !fresh.has(id)));
+      setRefreshing(false);
+    },
     onSuccess: async (res) => {
       onNotify(
         isStockIn
@@ -138,8 +166,9 @@ export function VoucherDrawer({
 
   const effectiveLineErrors: Record<string, string> = { ...lineErrors };
   for (const le of sub.lineErrors) {
-    if (!effectiveLineErrors[le.productId]) {
-      effectiveLineErrors[le.productId] = le.message;
+    const line = lines.find(l => l.product.productId === le.productId) ?? (!le.productId && lines[le.lineIndex]);
+    if (line && !effectiveLineErrors[line.product.productId]) {
+      effectiveLineErrors[line.product.productId] = voucherLineMessage(le, line);
     }
   }
 
@@ -255,6 +284,7 @@ export function VoucherDrawer({
   function updateLineQty(productId: string, val: string) {
     if (!sub.canEdit) return;
     sub.markEdited();
+    sub.setLineErrors(sub.lineErrors.filter(error => error.productId !== productId));
     setLines((prev) =>
       prev.map((l) =>
         l.product.productId === productId ? { ...l, quantityText: val } : l,
@@ -270,6 +300,8 @@ export function VoucherDrawer({
   function removeLine(productId: string) {
     if (!sub.canEdit) return;
     sub.markEdited();
+    sub.setLineErrors(sub.lineErrors.filter(error => error.productId !== productId));
+    setStaleIds(prev => prev.filter(id => id !== productId));
     setLines((prev) => prev.filter((l) => l.product.productId !== productId));
   }
 
@@ -307,6 +339,7 @@ export function VoucherDrawer({
     }
     setLineErrors({});
     setFormError("");
+    sub.setLineErrors([]);
     setStep("preview");
   }
 
@@ -350,6 +383,7 @@ export function VoucherDrawer({
 
   function resetForAnotherVoucher() {
     sub.resetAfterResolved();
+    setStaleIds([]);
     setCompletedVoucher(null);
     setLines([]);
     setReasonCode(isStockIn ? "NEW_PURCHASE" : "INTERNAL_USE");
@@ -435,15 +469,15 @@ export function VoucherDrawer({
                       </td>
                       <td>
                         <strong>
-                          {ln.deltaQuantity > 0 ? `+${ln.deltaQuantity}` : ln.deltaQuantity} {ln.unitCode}
+                          {ln.deltaQuantity > 0 ? `+${ln.deltaQuantity}` : ln.deltaQuantity} {unitLabel(ln.unitCode)}
                         </strong>
                       </td>
                       <td>
-                        {ln.beforeOnHand} → <strong>{ln.afterOnHand}</strong> {ln.unitCode}
+                        {ln.beforeOnHand} → <strong>{ln.afterOnHand}</strong> {unitLabel(ln.unitCode)}
                       </td>
                       <td>
                         <strong>
-                          {ln.afterAvailable} {ln.unitCode}
+                          {ln.afterAvailable} {unitLabel(ln.unitCode)}
                         </strong>
                       </td>
                     </tr>
@@ -498,7 +532,7 @@ export function VoucherDrawer({
                 <div>
                   <span className="subtle">Lý do</span>
                   <div>
-                    <strong>{reasonCode}</strong>
+                    <strong>{reasonLabel(reasonCode)}</strong>
                     {reasonDetail.trim() ? ` · ${reasonDetail.trim()}` : ""}
                   </div>
                 </div>
@@ -538,26 +572,32 @@ export function VoucherDrawer({
                   </thead>
                   <tbody>
                     {lines.map((line) => {
+                      const message = effectiveLineErrors[line.product.productId];
+                      const stale = staleIds.includes(line.product.productId);
                       const qty = Number(line.quantityText);
                       const proj = computeProjectedVoucherLine(mode, line.product, qty);
                       return (
                         <tr key={line.product.productId}>
                           <td>
                             <strong>{line.product.sku}</strong> · {line.product.productName}
+                            {message && <p role="alert" className="form-error">{message}</p>}
                           </td>
                           <td>
                             <strong>
-                              {qty} {line.product.unitCode}
+                              {qty} {unitLabel(line.product.unitCode)}
                             </strong>
                           </td>
-                          <td>
+                          {message || stale ? <td colSpan={2}>
+                            {stale ? (refreshing ? "Đang tải lại số dư…" : "Số dư cũ, chưa thể tải lại.") :
+                              `Tồn hiện tại ${proj.currentOnHand ?? "—"} · Khả dụng ${proj.currentAvailable ?? "—"}`}
+                          </td> : <><td>
                             {proj.currentOnHand ?? "Chưa khởi tạo"} →{" "}
-                            <strong>{proj.projectedOnHand ?? "—"}</strong> {line.product.unitCode}
+                            <strong>{proj.projectedOnHand ?? "—"}</strong> {unitLabel(line.product.unitCode)}
                           </td>
                           <td>
                             {proj.currentAvailable ?? "Chưa khởi tạo"} →{" "}
-                            <strong>{proj.projectedAvailable ?? "—"}</strong> {line.product.unitCode}
-                          </td>
+                            <strong>{proj.projectedAvailable ?? "—"}</strong> {unitLabel(line.product.unitCode)}
+                          </td></>}
                         </tr>
                       );
                     })}
@@ -589,7 +629,7 @@ export function VoucherDrawer({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={sub.isSubmitting}
+                disabled={sub.isSubmitting || refreshing}
                 onClick={() => setStep("input")}
               >
                 Quay lại chỉnh sửa
@@ -601,7 +641,7 @@ export function VoucherDrawer({
             {!sub.isLocked && (
               <Button
                 type="button"
-                disabled={sub.isSubmitting || !canAuthorize}
+                disabled={sub.isSubmitting || refreshing || !!sub.lineErrors.length || !canAuthorize}
                 onClick={() => void handleConfirmSubmit()}
               >
                 {sub.isSubmitting
@@ -768,9 +808,9 @@ export function VoucherDrawer({
                     </div>
                     <div className="row between wrap" style={{ marginTop: 8 }}>
                       <span className="subtle">
-                        Đơn vị: {line.product.unitCode}
+                        Đơn vị: {unitLabel(line.product.unitCode)}
                         {line.product.quantityScale > 0 ? " (số thập phân ≤ 3 chữ số)" : ""} · Khả dụng:{" "}
-                        {formatAvail(line.product)}
+                        {staleIds.includes(line.product.productId) ? "Số dư cũ, cần tải lại" : formatAvail(line.product)}
                       </span>
                       <input
                         ref={(el) => {

@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, Button, EmptyState, Icon, PageHeading, StatCard } from "@/components/ui";
@@ -294,7 +295,7 @@ export function ReportsScreen() {
                       </small>
                     </td>
                     <td>
-                      {quantity(row.soldQuantity)} {row.unitCode}
+                      {quantity(row.soldQuantity)} {unitLabel(row.unitCode)}
                     </td>
                     <td>{quantity(row.returnedQuantity)}</td>
                     <td>{formatMoney(row.salesAmount)}</td>

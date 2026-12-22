@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
@@ -96,6 +97,12 @@ class OrderControllerTests {
                         .header("Authorization", "Bearer sample"))
                 .andExpect(status().isNoContent());
         verify(lifecycle).confirm(tenant, user, order);
+        UUID draft = UUID.randomUUID();
+        when(lifecycle.revise(tenant, user, order)).thenReturn(draft);
+        lifecycleMvc.perform(post("/api/orders/{orderId}/revise", order)
+                        .header("Authorization", "Bearer sample"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderId").value(draft.toString()));
         lifecycleMvc.perform(post("/api/orders/{orderId}/cancel", order)
                         .header("Authorization", "Bearer sample").contentType("application/json")
                         .content("{\"reason\":\"Customer request\"}"))

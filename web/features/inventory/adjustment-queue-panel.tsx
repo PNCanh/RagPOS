@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Modal } from "@/components/ui";
 import {
@@ -386,15 +387,15 @@ export function AdjustmentQueuePanel({
           <div className="row wrap" style={{ gap: 16, fontSize: 13 }}>
             <span>
               Tồn trước duyệt: <strong>{lastApprovedOutcome.onHandBefore}</strong>{" "}
-              {lastApprovedOutcome.unitCode ?? ""}
+              {unitLabel(lastApprovedOutcome.unitCode)}
             </span>
             <span>
               Chênh lệch áp dụng: <strong>{formatSigned(lastApprovedOutcome.deltaQuantity)}</strong>{" "}
-              {lastApprovedOutcome.unitCode ?? ""}
+              {unitLabel(lastApprovedOutcome.unitCode)}
             </span>
             <span>
               Tồn sau duyệt (S mới): <strong>{lastApprovedOutcome.onHandAfter}</strong>{" "}
-              {lastApprovedOutcome.unitCode ?? ""}
+              {unitLabel(lastApprovedOutcome.unitCode)}
             </span>
             <span>
               Đang giữ (R): <strong>{lastApprovedOutcome.reservedAfter}</strong> · Khả dụng (A):{" "}
@@ -402,7 +403,7 @@ export function AdjustmentQueuePanel({
                 {Math.round((lastApprovedOutcome.onHandAfter - lastApprovedOutcome.reservedAfter) * 1000) /
                   1000}
               </strong>{" "}
-              {lastApprovedOutcome.unitCode ?? ""}
+              {unitLabel(lastApprovedOutcome.unitCode)}
             </span>
             {lastApprovedOutcome.transactionId && (
               <span className="subtle">Bút toán: {lastApprovedOutcome.transactionId}</span>
@@ -472,7 +473,7 @@ export function AdjustmentQueuePanel({
                     <div style={{ minWidth: 0 }}>
                       <strong>{item.sku ?? `SP (${item.productId.slice(0, 8)})`}</strong> ·{" "}
                       {item.productName ?? "Chưa tải được tên sản phẩm"}{" "}
-                      <span className="subtle">({item.unitCode ?? "—"})</span>
+                      <span className="subtle">({unitLabel(item.unitCode)})</span>
                       <div className="subtle">
                         Yêu cầu: {item.adjustmentId} · Nhân viên: {item.requestedBy} ·{" "}
                         {formatWaitingDuration(item.pendingHours)}
@@ -481,7 +482,7 @@ export function AdjustmentQueuePanel({
                     <div className="row wrap">
                       {overdue && <Badge tone="red">Quá hạn &gt; 3 ngày</Badge>}
                       <Badge tone={item.deltaQuantity >= 0 ? "green" : "amber"}>
-                        Δ {formatSigned(item.deltaQuantity)} {item.unitCode ?? ""}
+                        Δ {formatSigned(item.deltaQuantity)} {unitLabel(item.unitCode)}
                       </Badge>
                       {item.sourceIncidentId && (
                         <Badge tone="blue">Sự cố: {item.sourceIncidentId.slice(0, 8)}</Badge>
@@ -630,7 +631,7 @@ export function AdjustmentQueuePanel({
             <p className="subtle">
               Chênh lệch{" "}
               <strong>
-                {formatSigned(rejectTarget.deltaQuantity)} {rejectTarget.unitCode ?? ""}
+                {formatSigned(rejectTarget.deltaQuantity)} {unitLabel(rejectTarget.unitCode)}
               </strong>{" "}
               sẽ không áp dụng vào tồn kho. Nhân viên có thể mở phiên kiểm kê lại nếu cần.
             </p>

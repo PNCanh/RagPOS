@@ -93,7 +93,12 @@ class QrCheckoutWebTests {
                 .thenReturn(new QrCheckout.QrStatus(order, "AWAITING_PAYMENT", payment, "PENDING", null, null));
         mvc.perform(get("/api/orders/{id}/payment-status", order).header("Authorization", "Bearer " + reader))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
-        when(checkout.cancel(tenant, user, order))
+        when(checkout.cancel(tenant, user, order, true))
+                .thenReturn(new QrCheckout.QrStatus(order, "AWAITING_PAYMENT", payment, "EXPIRED", null, null));
+        mvc.perform(post("/api/orders/{id}/payments/qr/cancel", order)
+                        .header("Authorization", "Bearer " + token(List.of("sales.order.create", "sales.order.cancel"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXPIRED"));
+        when(checkout.cancel(tenant, user, order, false))
                 .thenReturn(new QrCheckout.QrStatus(order, "AWAITING_PAYMENT", payment, "EXPIRED", null, null));
         mvc.perform(post("/api/orders/{id}/payments/qr/cancel", order)
                         .header("Authorization", "Bearer " + token(List.of("sales.order.create"))))

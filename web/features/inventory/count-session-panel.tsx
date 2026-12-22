@@ -1,4 +1,5 @@
 "use client";
+import { unitLabel } from "@/features/products/validation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Field, Modal, SearchInput } from "@/components/ui";
 import { searchProducts, getProductDetail } from "@/features/products/api";
@@ -1158,7 +1159,7 @@ export function CountSessionPanel({
                             <td>
                               <strong>{item.sku}</strong> · {item.productName}
                             </td>
-                            <td>{item.unitCode}</td>
+                            <td>{unitLabel(item.unitCode)}</td>
                             <td>
                               <div className="table-actions">
                                 <button
@@ -1208,7 +1209,7 @@ export function CountSessionPanel({
                   : `Sản phẩm ${session.productId.slice(0, 8)}`}
               </h3>
               <p className="subtle">
-                Đơn vị: {sessionProduct?.unitCode ?? "chưa tải được"} · Đã gia hạn{" "}
+                Đơn vị: {unitLabel(sessionProduct?.unitCode)} · Đã gia hạn{" "}
                 {session.extensionCount}/{session.maxExtensions} lần
                 {session.recountOfAdjustmentId
                   ? ` · Kiểm kê lại yêu cầu ${session.recountOfAdjustmentId}`
@@ -1311,7 +1312,7 @@ export function CountSessionPanel({
               <div className="row wrap" style={{ alignItems: "flex-end" }}>
                 <div style={{ minWidth: 240 }}>
                   <Field
-                    label={`Số lượng thực tế (${sessionProduct?.unitCode ?? "chờ tải đơn vị"})`}
+                    label={`Số lượng thực tế (${unitLabel(sessionProduct?.unitCode)})`}
                     name="actualQuantity"
                     value={actualInput}
                     error={inputError}
@@ -1362,20 +1363,20 @@ export function CountSessionPanel({
                     <div>
                       <span className="subtle">Tồn chốt sổ (S): </span>
                       <strong data-testid="preview-cutoff-system">
-                        {preview.cutoffSystemQuantity} {sessionProduct?.unitCode ?? ""}
+                        {preview.cutoffSystemQuantity} {unitLabel(sessionProduct?.unitCode)}
                       </strong>
                     </div>
                     <div>
                       <span className="subtle">Thực tế đếm được: </span>
                       <strong data-testid="preview-actual">
-                        {preview.actualQuantity} {sessionProduct?.unitCode ?? ""}
+                        {preview.actualQuantity} {unitLabel(sessionProduct?.unitCode)}
                       </strong>
                     </div>
                     <div>
                       <span className="subtle">Chênh lệch (Δ): </span>
                       <strong data-testid="preview-delta">
                         {formatSignedNumber(preview.deltaQuantity)}{" "}
-                        {sessionProduct?.unitCode ?? ""}
+                        {unitLabel(sessionProduct?.unitCode)}
                       </strong>
                     </div>
                   </div>

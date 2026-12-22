@@ -1,4 +1,5 @@
 "use client";
+import { referenceLabel } from "@/features/inventory/voucher-helpers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Button, Modal } from "@/components/ui";
 import { acknowledgeOwnerAlert, pollOwnerAlerts } from "@/features/inventory/api";
@@ -242,7 +243,7 @@ export function OwnerAlertsBar({
                   <div className="row between wrap">
                     <div>
                       <Badge tone={al.alertType === "LATE_PAYMENT_AFTER_RELEASE" ? "red" : "amber"}>
-                        {ALERT_TYPE_LABELS[al.alertType] || al.alertType}
+                        {ALERT_TYPE_LABELS[al.alertType] || "Cảnh báo kho"}
                       </Badge>{" "}
                       <strong style={{ marginLeft: 8 }}>{al.title}</strong>
                     </div>
@@ -251,7 +252,7 @@ export function OwnerAlertsBar({
                     </span>
                   </div>
                   <p className="subtle" style={{ marginTop: 6 }}>
-                    Tham chiếu: {al.referenceType} · {al.referenceId}
+                    Tham chiếu: {referenceLabel(al.referenceType)} · {al.referenceId}
                   </p>
                   {al.summaryPayloadJson && (
                     <p className="subtle" style={{ marginTop: 4 }}>
