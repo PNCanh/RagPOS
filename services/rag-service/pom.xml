@@ -48,6 +48,28 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- Text extraction from documents the owner uploads for the assistant (PDF, DOCX, XLSX). -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.poi</groupId>
+			<artifactId>poi-ooxml</artifactId>
+			<version>5.5.1</version>
+		</dependency>
+		<!-- Local sentence embeddings: ONNX model run in-process, tokenized with the model's tokenizer.json. -->
+		<dependency>
+			<groupId>com.microsoft.onnxruntime</groupId>
+			<artifactId>onnxruntime</artifactId>
+			<version>1.32.0</version>
+		</dependency>
+		<dependency>
+			<groupId>ai.djl.huggingface</groupId>
+			<artifactId>tokenizers</artifactId>
+			<version>0.41.0</version>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -76,7 +98,7 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
-			<!-- Integration tests run against the real knowledge_db schema (baseline + migration 002) from infra/postgres. -->
+			<!-- Integration tests run against the real knowledge_db schema (baseline + migrations 002-004) from infra/postgres. -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-resources-plugin</artifactId>
@@ -100,6 +122,8 @@
 									<directory>${project.basedir}/../../infra/postgres/migrations/knowledge_db/ddl</directory>
 									<includes>
 										<include>002_legal_graph.ddl.sql</include>
+										<include>003_store_documents.ddl.sql</include>
+										<include>004_drop_legal_graph.ddl.sql</include>
 									</includes>
 								</resource>
 							</resources>

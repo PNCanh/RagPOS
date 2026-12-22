@@ -317,22 +317,25 @@ run(async () => {
   assert(Array.isArray(orderHistory) && orderHistory.length >= 3, "đơn có nhật ký thay đổi");
   ok(`${own.length} đơn của Thu ngân, đơn đầu có ${orderHistory.length} mốc`);
 
-  step("FR-KG01–03: Tra cứu và hỏi đáp pháp luật có trích dẫn");
-  const lawUp = await cashier.session.get(`/api/law/search?q=${encodeURIComponent("lệ phí môn bài hộ kinh doanh")}`).then((search) => ({ search }), (error) => {
-    if (error instanceof ApiError && error.status >= 500) return null; // gateway answers 5xx when rag-service is not part of the stack
+  step("FR-KG01–03: Chủ hộ tải văn bản pháp luật lên, nhân viên hỏi đáp có trích dẫn");
+  const ragUp = await owner.get("/api/knowledge/documents").then(() => true, (error) => {
+    if (error instanceof ApiError && error.status >= 500) return false; // gateway answers 5xx when rag-service is not part of the stack
     throw error;
   });
-  if (!lawUp) {
+  if (!ragUp) {
     ok("BỎ QUA: rag-service không chạy trong stack này");
   } else {
-    const { search } = lawUp;
-    assert(search.total > 0 && search.hits.length > 0, "tra cứu trả về điều khoản");
+    const text = "Lệ phí môn bài\nHộ kinh doanh có doanh thu từ 100 triệu đồng/năm trở xuống được miễn lệ phí môn bài.\n";
+    const uploaded = await owner.request("POST", `/api/knowledge/documents?fileName=le-phi-mon-bai-${stamp}.txt&category=LAW`, {
+      raw: { body: new TextEncoder().encode(text), contentType: "application/octet-stream" }, expect: 201,
+    });
+    assert(uploaded.category === "LAW" && uploaded.chunkCount > 0, "tải lên văn bản pháp luật");
     const conversation = await cashier.session.post("/api/law/conversations", {}, { expect: [200, 201] });
     const answer = await cashier.session.post(`/api/law/conversations/${conversation.conversationId}/messages`, { content: "Hộ kinh doanh có phải nộp lệ phí môn bài không?" });
-    assert(answer.answer.citations.length > 0, `trả lời với ${answer.answer.citations.length} trích dẫn (${answer.generator})`);
+    assert(answer.answer.citations.some((c) => c.documentId === uploaded.documentId), `trả lời trích dẫn tệp vừa tải (${answer.generator})`);
     const list = await cashier.session.get("/api/law/conversations");
     assert(rows(list).some((c) => c.conversationId === conversation.conversationId), "hội thoại được lưu");
-    ok(`${answer.answer.citations.length} trích dẫn, ví dụ ${answer.answer.citations[0].docNumber}`);
+    ok(`${answer.answer.citations.length} trích dẫn, ví dụ ${answer.answer.citations[0].title}`);
   }
 
   step("FR-AUTH: Khóa nhân sự thu hồi quyền truy cập");

@@ -34,7 +34,8 @@ export class Session {
     return copy;
   }
 
-  async request(method, path, { body, headers = {}, expect } = {}) {
+  /** {@code raw: {body, contentType}} sends bytes as they are (file uploads) instead of JSON. */
+  async request(method, path, { body, raw, headers = {}, expect } = {}) {
     const init = { method, headers: { Accept: "application/json", ...headers } };
     if (this.cookies.size) init.headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     const token = this.cookies.get(ACCESS_COOKIE);
@@ -42,6 +43,9 @@ export class Session {
     if (body !== undefined) {
       init.headers["Content-Type"] = "application/json; charset=utf-8";
       init.body = JSON.stringify(body);
+    } else if (raw !== undefined) {
+      init.headers["Content-Type"] = raw.contentType;
+      init.body = raw.body;
     }
     const response = await fetch(this.baseUrl + path, init);
     for (const cookie of response.headers.getSetCookie?.() ?? []) {

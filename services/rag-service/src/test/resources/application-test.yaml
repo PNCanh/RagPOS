@@ -10,11 +10,11 @@ ragpos:
     jwt-secret: test-only-jwt-secret-key-at-least-32-bytes-long
     jwt-issuer: ragpos-auth
     internal-secret: test-internal-secret
-  law:
-    # Small deterministic fixtures instead of the real legal seed.
-    seed-location: classpath:legal-seed-test/*.json
-    seed-on-startup: true
+  retrieval:
     candidates-per-retriever: 20
     min-similarity: 0.2
+  embedding:
+    # Tests use StubEmbeddingConfig; LocalEmbeddingClientTest loads the real model itself when it is present.
+    model-dir: does-not-exist
   llm:
     api-key: ""

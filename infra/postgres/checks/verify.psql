@@ -662,7 +662,7 @@ SELECT 'reporting_db: 11 tables and Word column definitions OK' AS result;
 \connect knowledge_db
 DO $verify$
 BEGIN
- IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 5 THEN RAISE EXCEPTION 'knowledge_db: unexpected table count'; END IF;
+ IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 4 THEN RAISE EXCEPTION 'knowledge_db: unexpected table count'; END IF;
  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations') <> 7 THEN RAISE EXCEPTION 'knowledge_db.conversations: unexpected columns'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations' AND column_name='conversation_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversations.conversation_id: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversations' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversations.tenant_id: type/nullability mismatch'; END IF;
@@ -681,28 +681,28 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='citations' AND data_type='jsonb') THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.citations: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='answer_status' AND data_type='character varying' AND character_maximum_length=20) THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.answer_status: type/nullability mismatch'; END IF;
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='conversation_messages' AND column_name='created_at' AND data_type='timestamp with time zone' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.conversation_messages.created_at: type/nullability mismatch'; END IF;
- -- Migration 002_legal_graph (SRS 3.5 / 5.5): legal knowledge graph on pgvector.
+ -- Migration 003_store_documents: files owners upload (LAW or STORE), split into passages with full text and a 384-dim vector.
+ -- Migration 004_drop_legal_graph removed the shared legal graph of 002 (legal texts are uploaded per household now).
  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') THEN RAISE EXCEPTION 'knowledge_db: extension vector missing'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname='unaccent') THEN RAISE EXCEPTION 'knowledge_db: extension unaccent missing'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname='vi') THEN RAISE EXCEPTION 'knowledge_db: text search configuration vi missing'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents') <> 15 THEN RAISE EXCEPTION 'knowledge_db.legal_documents: unexpected columns'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='doc_number' AND data_type='character varying' AND character_maximum_length=60 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.doc_number: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='effective_status' AND data_type='character varying' AND character_maximum_length=20 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.effective_status: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_documents' AND column_name='source_version' AND data_type='integer' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_documents.source_version: type/nullability mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes') <> 14 THEN RAISE EXCEPTION 'knowledge_db.legal_nodes: unexpected columns'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='document_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.document_id: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='parent_id' AND data_type='uuid' AND is_nullable='YES') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.parent_id: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='level' AND data_type='character varying' AND character_maximum_length=10 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.level: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='tsv' AND data_type='tsvector' AND is_generated='ALWAYS') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.tsv: type/generation mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_nodes' AND column_name='embedding' AND udt_name='vector') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes.embedding: type mismatch'; END IF;
- IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_relations') <> 5 THEN RAISE EXCEPTION 'knowledge_db.legal_relations: unexpected columns'; END IF;
- IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='legal_relations' AND column_name='relation_type' AND data_type='character varying' AND character_maximum_length=10 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.legal_relations.relation_type: type/nullability mismatch'; END IF;
- IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='legal_nodes' AND indexdef ILIKE '%USING hnsw%') THEN RAISE EXCEPTION 'knowledge_db.legal_nodes: hnsw index missing'; END IF;
+ IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('legal_documents','legal_nodes','legal_relations')) THEN RAISE EXCEPTION 'knowledge_db: legal graph tables still present'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='store_documents') <> 10 THEN RAISE EXCEPTION 'knowledge_db.store_documents: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='store_documents' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.store_documents.tenant_id: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='store_documents' AND column_name='category' AND data_type='character varying' AND character_maximum_length=10 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.store_documents.category: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='store_documents' AND column_name='sha256' AND data_type='character varying' AND character_maximum_length=64 AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.store_documents.sha256: type/nullability mismatch'; END IF;
+ IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='store_chunks') <> 9 THEN RAISE EXCEPTION 'knowledge_db.store_chunks: unexpected columns'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='store_chunks' AND column_name='tenant_id' AND data_type='uuid' AND is_nullable='NO') THEN RAISE EXCEPTION 'knowledge_db.store_chunks.tenant_id: type/nullability mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='store_chunks' AND column_name='tsv' AND data_type='tsvector' AND is_generated='ALWAYS') THEN RAISE EXCEPTION 'knowledge_db.store_chunks.tsv: type/generation mismatch'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.store_chunks'::regclass AND attname='embedding' AND format_type(atttypid, atttypmod)='vector(384)') THEN RAISE EXCEPTION 'knowledge_db.store_chunks.embedding: expected vector(384)'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='store_chunks' AND indexdef ILIKE '%USING hnsw%') THEN RAISE EXCEPTION 'knowledge_db.store_chunks: hnsw index missing'; END IF;
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='001_word_5_1_5_2') THEN RAISE EXCEPTION 'Missing baseline version'; END IF;
  IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='002_legal_graph') THEN RAISE EXCEPTION 'knowledge_db: migration 002_legal_graph missing'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='003_store_documents') THEN RAISE EXCEPTION 'knowledge_db: migration 003_store_documents missing'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM ragpos_meta.schema_migrations WHERE version='004_drop_legal_graph') THEN RAISE EXCEPTION 'knowledge_db: migration 004_drop_legal_graph missing'; END IF;
 END;
 $verify$;
-SELECT 'knowledge_db: 5 tables (2 Word + 3 legal graph) and column definitions OK' AS result;
+SELECT 'knowledge_db: 4 tables (2 Word + 2 uploaded documents) and column definitions OK' AS result;
 \connect postgres
 DO $isolation$
 DECLARE r TEXT; d TEXT; own_db TEXT;
@@ -729,4 +729,4 @@ $isolation$;
 \ir verify_inventory_004.psql
 \ir verify_inventory_005.psql
 \ir verify_inventory_006.psql
-SELECT 'PASS: 8 databases, 65 public tables after migrations' AS result;
+SELECT 'PASS: 8 databases, 64 public tables after migrations' AS result;

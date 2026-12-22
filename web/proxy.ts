@@ -8,6 +8,7 @@ const GATEWAY_PREFIXES = [
   "/api/orders",
   "/api/returns",
   "/api/law",
+  "/api/knowledge",
   "/api/reports",
   "/api/customers",
 ] as const;
@@ -41,6 +42,7 @@ export const config = {
     "/api/returns",
     "/api/returns/:path*",
     "/api/law/:path*",
+    "/api/knowledge/:path*",
     "/api/reports/:path*",
     "/api/customers",
     "/api/customers/:path*",

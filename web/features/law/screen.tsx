@@ -3,45 +3,38 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { PageHeading } from "@/components/ui";
 import { ChatTab } from "@/features/law/chat";
-import { LookupTab, type Selection } from "@/features/law/lookup";
+import { StoreDocumentsTab } from "@/features/law/store-documents";
+import { useSession } from "@/features/session/provider";
 
-type Tab = "lookup" | "chat";
+type Tab = "chat" | "documents";
 
-/** SRS 2.2.5: "Tra cứu" browses the legal graph; "Hỏi đáp" asks the assistant, whose citations open in "Tra cứu". */
+/**
+ * SRS 2.2.5: "Hỏi đáp" asks the assistant (sales data and the files the owner uploaded); "Tài liệu" (knowledge.manage)
+ * holds those files, legal documents and store documents alike.
+ */
 export function LawScreen() {
   const params = useSearchParams();
-  const fromUrl: Selection = params.get("node")
-    ? { kind: "node", id: params.get("node") as string }
-    : params.get("doc")
-      ? { kind: "doc", id: params.get("doc") as string }
-      : null;
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "chat" ? "chat" : "lookup");
-  // Remounting LookupTab with a new key is how a citation card hands its node over.
-  const [lookup, setLookup] = useState<{ key: number; selection: Selection }>({ key: 0, selection: fromUrl });
-  function openNode(nodeId: string) {
-    setLookup((l) => ({ key: l.key + 1, selection: { kind: "node", id: nodeId } }));
-    setTab("lookup");
-  }
+  const { hasPermission } = useSession();
+  const canManageDocuments = hasPermission("knowledge.manage");
+  const [tab, setTab] = useState<Tab>(params.get("tab") === "documents" && canManageDocuments ? "documents" : "chat");
 
   return (
     <>
       <PageHeading
-        title="Tra cứu luật"
-        description="Văn bản, điều khoản và quy định dành cho hộ kinh doanh: thuế, đăng ký kinh doanh, hóa đơn, kế toán, lao động."
+        title="Trợ lý RagPOS"
+        description="Hỏi đáp về doanh thu, đơn hàng, tồn kho và các tài liệu chủ hộ tải lên: văn bản pháp luật, sự kiện, khuyến mãi, nội quy của cửa hàng."
       />
-      <nav className="tabs" aria-label="Chế độ tra cứu" style={{ marginBottom: 16 }}>
-        <button type="button" className={tab === "lookup" ? "selected" : ""} onClick={() => setTab("lookup")}>
-          Tra cứu văn bản
-        </button>
-        <button type="button" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}>
-          Hỏi đáp
-        </button>
-      </nav>
-      {tab === "lookup" ? (
-        <LookupTab key={lookup.key} initialQuery={lookup.key ? "" : params.get("q") ?? ""} initialSelection={lookup.selection} />
-      ) : (
-        <ChatTab onOpenNode={openNode} />
+      {canManageDocuments && (
+        <nav className="tabs" aria-label="Chế độ trợ lý" style={{ marginBottom: 16 }}>
+          <button type="button" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}>
+            Hỏi đáp
+          </button>
+          <button type="button" className={tab === "documents" ? "selected" : ""} onClick={() => setTab("documents")}>
+            Tài liệu
+          </button>
+        </nav>
       )}
+      {tab === "documents" ? <StoreDocumentsTab /> : <ChatTab />}
     </>
   );
 }

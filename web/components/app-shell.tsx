@@ -12,7 +12,7 @@ const NAV: { href: string; label: string; icon: IconName; permissions: string[] 
   { href: "/customers", label: "Khách hàng", icon: "users", permissions: ["customer.manage", "sales.order.create"] },
   { href: "/inventory", label: "Kho", icon: "box", permissions: ["inventory.read"] },
   { href: "/reports", label: "Báo cáo", icon: "report", permissions: ["report.view"] },
-  { href: "/law", label: "Tra cứu luật", icon: "law", permissions: ["law.access"] },
+  { href: "/law", label: "Trợ lý", icon: "law", permissions: ["law.access"] },
   { href: "/staff", label: "Nhân sự", icon: "users", permissions: ["staff.read"] },
 ];
 

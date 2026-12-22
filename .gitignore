@@ -12,7 +12,6 @@
 *.key
 *.p12
 *.jks
-
 # Local agent/session metadata
 .agents/
 skills-lock.json

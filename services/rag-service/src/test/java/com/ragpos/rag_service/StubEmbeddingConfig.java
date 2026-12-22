@@ -11,13 +11,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Deterministic "embeddings": a hashed bag of unaccented words in 1536 dimensions, so texts sharing words are close
+ * Deterministic "embeddings": a hashed bag of unaccented words in 384 dimensions, so texts sharing words are close
  * under cosine distance. Exercises the vector path (literals, HNSW index, fusion) without any external model.
  */
 @TestConfiguration
 public class StubEmbeddingConfig {
 
-    public static final int DIMENSION = 1536;
+    public static final int DIMENSION = 384;
 
     @Bean
     @Primary

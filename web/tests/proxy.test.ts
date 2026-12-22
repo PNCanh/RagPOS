@@ -13,6 +13,7 @@ const GATEWAY_PATHS = [
   "/api/orders?page=0&size=20",
   "/api/returns",
   "/api/law/ask",
+  "/api/knowledge/documents?fileName=su-kien.docx",
   "/api/reports/summary",
   "/api/customers",
 ];

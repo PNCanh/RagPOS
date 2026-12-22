@@ -71,6 +71,7 @@ public class AuthCatalogSeeder implements ApplicationRunner {
             new PermissionSeed("report.view", "report", "Xem và phân tích báo cáo doanh thu"),
             new PermissionSeed("report.export", "report", "Xuất tệp báo cáo doanh thu CSV"),
             new PermissionSeed("law.access", "knowledge", "Tra cứu văn bản luật và hỏi đáp trợ lý pháp lý"),
+            new PermissionSeed("knowledge.manage", "knowledge", "Quản lý tài liệu cửa hàng cho trợ lý và hỏi đáp trên các tài liệu đó"),
             new PermissionSeed("product.read", "product", "Tra cứu sản phẩm"),
             new PermissionSeed("product.manage", "product", "Quản lý sản phẩm và danh mục"),
             new PermissionSeed("product.export", "product", "Xuất danh sách sản phẩm"),
@@ -90,7 +91,7 @@ public class AuthCatalogSeeder implements ApplicationRunner {
                     "inventory.history.read", "inventory.return.receive", "inventory.adjust.approve",
                     "inventory.threshold.manage",
                     "product.read", "product.manage", "product.export", "customer.manage",
-                    "report.view", "report.export", "law.access"
+                    "report.view", "report.export", "law.access", "knowledge.manage"
             ),
             RoleCode.MANAGER, List.of(
                     "staff.read", "staff.support",

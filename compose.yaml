@@ -228,9 +228,7 @@ services:
   rag-service:
     build:
       context: .
-      dockerfile: services/Dockerfile
-      args:
-        SERVICE_NAME: rag-service
+      dockerfile: services/rag-service/Dockerfile
     environment:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_ISSUER: ${JWT_ISSUER:-ragpos-auth}
@@ -244,9 +242,12 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com}
       LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-gpt-4o-mini}
-      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
-      LLM_EMBEDDINGS_PATH: ${LLM_EMBEDDINGS_PATH:-/v1/embeddings}
       LLM_CHAT_PATH: ${LLM_CHAT_PATH:-/v1/chat/completions}
+      LLM_GATEWAY_ID: ${LLM_GATEWAY_ID:-}
+      REPORT_SERVICE_URL: http://report-service:8085
+      ORDER_SERVICE_URL: http://order-service:8083
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      PRODUCT_SERVICE_URL: http://product-service:8086
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     ports:
       - "127.0.0.1:${RAG_PORT:-8084}:8084"

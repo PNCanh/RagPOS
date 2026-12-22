@@ -3717,224 +3717,128 @@
       ]
     },
     {
-      "section": "migration 002_legal_graph",
-      "table": "legal_documents",
+      "section": "migration 003_store_documents",
+      "table": "store_documents",
       "columns": [
         {
           "name": "document_id",
           "type": "UUID",
           "constraints": "PK",
-          "description": "Mã văn bản pháp luật."
+          "description": "Mã tệp."
         },
         {
-          "name": "doc_number",
-          "type": "VARCHAR(60)",
-          "constraints": "NN; UQ",
-          "description": "Số hiệu văn bản, ví dụ 168/2025/NĐ-CP."
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NOT NULL",
+          "description": "Hộ kinh doanh sở hữu tệp."
         },
         {
-          "name": "title",
-          "type": "TEXT",
-          "constraints": "NN",
-          "description": "Tên văn bản."
+          "name": "file_name",
+          "type": "VARCHAR(255)",
+          "constraints": "NOT NULL",
+          "description": "Tên tệp khi tải lên."
         },
         {
-          "name": "doc_type",
-          "type": "VARCHAR(15)",
-          "constraints": "NN",
-          "description": "LUAT, NGHI_QUYET, NGHI_DINH hoặc THONG_TU."
+          "name": "category",
+          "type": "VARCHAR(10)",
+          "constraints": "NOT NULL, CHECK LAW/STORE",
+          "description": "LAW: văn bản pháp luật; STORE: tài liệu cửa hàng."
         },
         {
-          "name": "field",
-          "type": "VARCHAR(15)",
-          "constraints": "NN",
-          "description": "Lĩnh vực: THUE, DANG_KY_KD, HOA_DON, KE_TOAN, LAO_DONG, KHAC."
+          "name": "file_type",
+          "type": "VARCHAR(10)",
+          "constraints": "NOT NULL, CHECK PDF/DOCX/XLSX/TXT",
+          "description": "Định dạng tệp."
         },
         {
-          "name": "issuer",
-          "type": "VARCHAR(120)",
-          "constraints": "NN",
-          "description": "Cơ quan ban hành."
+          "name": "size_bytes",
+          "type": "BIGINT",
+          "constraints": "NOT NULL, > 0",
+          "description": "Kích thước tệp."
         },
         {
-          "name": "issued_date",
-          "type": "DATE",
-          "constraints": "NN",
-          "description": "Ngày ban hành."
-        },
-        {
-          "name": "effective_date",
-          "type": "DATE",
-          "constraints": "NULL",
-          "description": "Ngày có hiệu lực."
-        },
-        {
-          "name": "effective_status",
-          "type": "VARCHAR(20)",
-          "constraints": "NN",
-          "description": "CON_HIEU_LUC, SUA_DOI_BO_SUNG hoặc HET_HIEU_LUC."
-        },
-        {
-          "name": "source_url",
-          "type": "TEXT",
-          "constraints": "NULL",
-          "description": "Nguồn công khai đã trích văn bản."
-        },
-        {
-          "name": "summary",
-          "type": "TEXT",
-          "constraints": "NULL",
-          "description": "Tóm tắt phần liên quan hộ kinh doanh."
-        },
-        {
-          "name": "source_version",
-          "type": "INTEGER",
-          "constraints": "NN; DEFAULT 1",
-          "description": "Tăng mỗi khi nội dung nạp lại thay đổi; trích dẫn ghi kèm phiên bản này."
-        },
-        {
-          "name": "seed_hash",
+          "name": "sha256",
           "type": "VARCHAR(64)",
-          "constraints": "NULL",
-          "description": "SHA-256 của tệp nguồn đã nạp để bỏ qua khi không đổi."
+          "constraints": "NOT NULL, UNIQUE (tenant_id, sha256)",
+          "description": "Băm nội dung; mỗi hộ lưu một tệp giống nhau một lần."
+        },
+        {
+          "name": "chunk_count",
+          "type": "INTEGER",
+          "constraints": "NOT NULL, >= 0",
+          "description": "Số đoạn văn bản tách được."
+        },
+        {
+          "name": "uploaded_by",
+          "type": "UUID",
+          "constraints": "NOT NULL",
+          "description": "Người tải lên."
         },
         {
           "name": "created_at",
           "type": "TIMESTAMPTZ",
-          "constraints": "NN; DEFAULT now()",
-          "description": "Thời điểm tạo bản ghi."
-        },
-        {
-          "name": "updated_at",
-          "type": "TIMESTAMPTZ",
-          "constraints": "NN; DEFAULT now()",
-          "description": "Thời điểm nạp lại gần nhất."
+          "constraints": "NOT NULL",
+          "description": "Thời điểm tải lên."
         }
       ]
     },
     {
-      "section": "migration 002_legal_graph",
-      "table": "legal_nodes",
+      "section": "migration 003_store_documents",
+      "table": "store_chunks",
       "columns": [
         {
-          "name": "node_id",
+          "name": "chunk_id",
           "type": "UUID",
           "constraints": "PK",
-          "description": "Mã nút (Chương/Điều/Khoản/Điểm)."
+          "description": "Mã đoạn."
+        },
+        {
+          "name": "tenant_id",
+          "type": "UUID",
+          "constraints": "NOT NULL",
+          "description": "Hộ kinh doanh."
         },
         {
           "name": "document_id",
           "type": "UUID",
-          "constraints": "NN; FK",
-          "description": "Văn bản chứa nút."
-        },
-        {
-          "name": "parent_id",
-          "type": "UUID",
-          "constraints": "NULL; FK",
-          "description": "Nút cha trong cùng văn bản; NULL với Chương hoặc Điều không thuộc Chương."
-        },
-        {
-          "name": "node_key",
-          "type": "VARCHAR(60)",
-          "constraints": "NN; UQ (document_id)",
-          "description": "Khóa ổn định trong văn bản, ví dụ d79.k1."
-        },
-        {
-          "name": "level",
-          "type": "VARCHAR(10)",
-          "constraints": "NN",
-          "description": "CHUONG, DIEU, KHOAN hoặc DIEM."
-        },
-        {
-          "name": "label",
-          "type": "VARCHAR(60)",
-          "constraints": "NN",
-          "description": "Nhãn hiển thị: Điều 79, Khoản 1, Điểm a."
-        },
-        {
-          "name": "heading",
-          "type": "TEXT",
-          "constraints": "NULL",
-          "description": "Tiêu đề Chương/Điều."
-        },
-        {
-          "name": "content",
-          "type": "TEXT",
-          "constraints": "NULL",
-          "description": "Toàn văn nút; bắt buộc trừ Chương."
-        },
-        {
-          "name": "path",
-          "type": "TEXT",
-          "constraints": "NN",
-          "description": "Chuỗi đường dẫn đọc được: Chương VIII › Điều 79 › Khoản 1."
+          "constraints": "NOT NULL, FK (tenant_id, document_id) → store_documents ON DELETE CASCADE",
+          "description": "Tệp chứa đoạn."
         },
         {
           "name": "position",
           "type": "INTEGER",
-          "constraints": "NN",
-          "description": "Thứ tự trong văn bản."
+          "constraints": "NOT NULL, >= 0, UNIQUE (document_id, position)",
+          "description": "Thứ tự đoạn trong tệp."
+        },
+        {
+          "name": "location",
+          "type": "TEXT",
+          "constraints": "NOT NULL",
+          "description": "Vị trí trong tệp (trang, sheet, dòng)."
+        },
+        {
+          "name": "content",
+          "type": "TEXT",
+          "constraints": "NOT NULL",
+          "description": "Nội dung đoạn."
         },
         {
           "name": "tsv",
           "type": "TSVECTOR",
           "constraints": "GENERATED",
-          "description": "Vector tìm kiếm toàn văn cấu hình vi (bỏ dấu), tiêu đề trọng số A."
+          "description": "Chỉ mục toàn văn cấu hình vi (bỏ dấu)."
         },
         {
           "name": "embedding",
-          "type": "vector(1536)",
-          "constraints": "NULL",
-          "description": "Embedding của nội dung khi có cấu hình model."
+          "type": "VECTOR(384)",
+          "constraints": "",
+          "description": "Vector của mô hình embedding cục bộ; trống khi không có mô hình."
         },
         {
           "name": "embedding_model",
           "type": "VARCHAR(80)",
-          "constraints": "NULL",
-          "description": "Model đã tạo embedding; NULL cùng với embedding."
-        },
-        {
-          "name": "source_version",
-          "type": "INTEGER",
-          "constraints": "NN; DEFAULT 1",
-          "description": "Phiên bản nguồn của văn bản khi nạp nút."
-        }
-      ]
-    },
-    {
-      "section": "migration 002_legal_graph",
-      "table": "legal_relations",
-      "columns": [
-        {
-          "name": "relation_id",
-          "type": "UUID",
-          "constraints": "PK",
-          "description": "Mã quan hệ."
-        },
-        {
-          "name": "from_node_id",
-          "type": "UUID",
-          "constraints": "NN; FK",
-          "description": "Nút nguồn (văn bản hướng dẫn / sửa đổi / thay thế / dẫn chiếu)."
-        },
-        {
-          "name": "to_node_id",
-          "type": "UUID",
-          "constraints": "NN; FK",
-          "description": "Nút đích."
-        },
-        {
-          "name": "relation_type",
-          "type": "VARCHAR(10)",
-          "constraints": "NN",
-          "description": "GUIDES, AMENDS, REPLACES hoặc REFERS."
-        },
-        {
-          "name": "note",
-          "type": "TEXT",
-          "constraints": "NULL",
-          "description": "Ghi chú ngắn."
+          "constraints": "",
+          "description": "Tên mô hình đã tạo vector."
         }
       ]
     }

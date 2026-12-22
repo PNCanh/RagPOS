@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { LawScreen } from "@/features/law/screen";
 import { Access } from "@/components/access";
-export const metadata = { title: "Tra cứu luật" };
+export const metadata = { title: "Trợ lý RagPOS" };
 export default function Page() {
   return (
     <Access permissions={["law.access"]}>
