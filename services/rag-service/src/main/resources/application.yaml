@@ -28,25 +28,31 @@ ragpos:
     session-check: ${RAGPOS_SESSION_CHECK:remote}
     auth-base-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
     public-paths: /actuator/**,/error,/v3/api-docs/**,/v3/api-docs.yaml,/swagger-ui/**,/swagger-ui.html
-  law:
-    # Seed JSON files (one per legal document) loaded at startup; unchanged files (same hash) are skipped.
-    seed-location: classpath:legal-seed/*.json
-    seed-on-startup: true
-    # Hybrid search: candidates taken from each retriever before reciprocal-rank fusion.
+  retrieval:
+    # Hybrid search over uploaded documents: candidates taken from each retriever before reciprocal-rank fusion.
     candidates-per-retriever: 30
     # Vector neighbours below this cosine similarity are dropped (unrelated text would otherwise always fill the list).
-    min-similarity: 0.3
+    min-similarity: 0.35
+  embedding:
+    # Local multilingual sentence model (ONNX, 384 dimensions, matches store_chunks.embedding vector(384)). Without the
+    # model files only full-text search is used.
+    model-dir: ${RAG_EMBEDDING_MODEL_DIR:models/paraphrase-multilingual-MiniLM-L12-v2}
   llm:
-    # OpenAI-compatible embeddings and chat; leave api-key empty to run full-text search and template answers only.
+    # Any OpenAI-compatible chat-completions API. Used only to rewrite the question for search and to word the answer;
+    # leave LLM_API_KEY empty to answer from the retrieved sources directly.
     api-key: ${LLM_API_KEY:}
     base-url: ${LLM_BASE_URL:https://api.openai.com}
-    embeddings-path: ${LLM_EMBEDDINGS_PATH:/v1/embeddings}
-    # Chat completions endpoint used by the assistant (Gemini: /chat/completions).
     chat-path: ${LLM_CHAT_PATH:/v1/chat/completions}
-    embedding-model: ${LLM_EMBEDDING_MODEL:text-embedding-3-small}
-    # Must match legal_nodes.embedding vector(1536).
-    embedding-dimension: 1536
     chat-model: ${LLM_CHAT_MODEL:gpt-4o-mini}
+    # Cloudflare AI Gateway: the gateway's id, sent as the cf-aig-gateway-id header (empty: not sent).
+    gateway-id: ${LLM_GATEWAY_ID:}
+  # Services the assistant reads the household's data from, with the asking user's own credentials.
+  services:
+    report-url: ${REPORT_SERVICE_URL:http://localhost:8085}
+    order-url: ${ORDER_SERVICE_URL:http://localhost:8083}
+    inventory-url: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+    product-url: ${PRODUCT_SERVICE_URL:http://localhost:8086}
+    auth-url: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
 springdoc:
   api-docs:
     enabled: ${SWAGGER_ENABLED:true}

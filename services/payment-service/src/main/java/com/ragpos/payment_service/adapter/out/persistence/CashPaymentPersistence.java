@@ -76,11 +76,11 @@ class CashPaymentPersistence implements CashPayment.Store {
         var paidAt = orderSql("""
                 INSERT INTO payments (payment_id, tenant_id, order_id, initiated_by, confirmed_by,
                     method, status, amount, currency, cash_received, paid_at)
-                VALUES (:payment, :tenant, :orderId, :actor, :actor, 'CASH', 'SUCCEEDED',
+                VALUES (:payment, :tenant, :orderId, :actor, :actor, :method, 'SUCCEEDED',
                     :amount, :currency, :cashReceived, CURRENT_TIMESTAMP)
                 RETURNING paid_at
                 """, request.tenantId(), request.orderId()).param("payment", paymentId)
-                .param("actor", request.actorId()).param("amount", request.amount())
+                .param("actor", request.actorId()).param("method", request.method()).param("amount", request.amount())
                 .param("currency", request.currency()).param("cashReceived", request.cashReceived())
                 .query(OffsetDateTime.class).single();
         cashSql("""

@@ -9,7 +9,7 @@ import java.util.UUID;
 public record RefundView(UUID refundId, UUID tenantId, UUID paymentId, UUID orderId, UUID returnId, String status,
                          BigDecimal amount, String currency, String reason, String providerName,
                          String providerRefundId, String allocationStatus, UUID requestedBy, Instant refundedAt,
-                         Instant createdAt, List<Item> items) {
+                         Instant createdAt, List<Item> items, String refundMethod) {
 
     public record Item(UUID refundItemId, UUID orderItemId, UUID returnItemId, UUID productId,
                        BigDecimal returnedQuantity, BigDecimal allocatedAmount) {

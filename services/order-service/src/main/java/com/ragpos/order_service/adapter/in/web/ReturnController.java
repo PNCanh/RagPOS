@@ -37,7 +37,7 @@ class ReturnController {
                                       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                       @RequestBody CreateReturn body) {
         ReturnView view = returns.create(principal.requireTenantId(), principal.userId(), idempotencyKey,
-                body.orderId(), body.reason(), lines(body.lines()));
+                body.orderId(), body.reason(), lines(body.lines()), body.refundMethod());
         return ResponseEntity.status(HttpStatus.CREATED).body(view);
     }
 
@@ -87,7 +87,8 @@ class ReturnController {
     record LineBody(UUID orderItemId, BigDecimal quantity) {
     }
 
-    record CreateReturn(UUID orderId, String reason, @JsonAlias("items") List<LineBody> lines) {
+    /** {@code refundMethod} CASH (default) or TRANSFER: how the money goes back to the customer. */
+    record CreateReturn(UUID orderId, String reason, @JsonAlias("items") List<LineBody> lines, String refundMethod) {
     }
 
     /** Omit lines to approve exactly what was requested. */

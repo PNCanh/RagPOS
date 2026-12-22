@@ -25,9 +25,14 @@ public class CompleteCashOrder {
         this.payment = payment;
     }
 
-    public void execute(UUID tenantId, UUID actorId, UUID orderId, String requestKey, BigDecimal cashReceived) {
+    public void execute(UUID tenantId, UUID actorId, UUID orderId, String requestKey, BigDecimal cashReceived,
+                        String method) {
         if (requestKey == null || requestKey.isBlank() || requestKey.length() > 128 || requestKey.indexOf(0) >= 0) {
             throw new InvalidKey();
+        }
+        String paymentMethod = method == null || method.isBlank() ? "CASH" : method.trim().toUpperCase();
+        if (!paymentMethod.equals("CASH") && !paymentMethod.equals("TRANSFER")) {
+            throw new InvalidCash("Payment method must be CASH or TRANSFER");
         }
         if (cashReceived != null && (cashReceived.signum() < 0
                 || (cashReceived.signum() != 0 && ((long) cashReceived.precision() - cashReceived.scale() > 16
@@ -38,7 +43,7 @@ public class CompleteCashOrder {
         Payment payments = payment.getIfAvailable();
         Optional<Checkout> pending = store.prepare(
                 tenantId, actorId, orderId, requestKey, cashReceived == null ? null : cashReceived.setScale(2),
-                payments != null && stock != null);
+                paymentMethod, payments != null && stock != null);
         pending.ifPresent(order -> finish(tenantId, actorId, orderId, order, false));
     }
 
@@ -71,7 +76,7 @@ public class CompleteCashOrder {
                 }
                 try {
                     collected = payments.collectCash(tenantId, orderId, actorId, order.reservationId(),
-                            order.operationId(), order.total(), order.currency(), order.cashReceived());
+                            order.operationId(), order.total(), order.currency(), order.cashReceived(), order.method());
                 } catch (ManageOrderLifecycle.PaymentPending pending) {
                     store.recordRefusal(tenantId, orderId, order.operationId());
                     throw pending;
@@ -93,14 +98,15 @@ public class CompleteCashOrder {
     public interface Store {
         Optional<Checkout> recover(UUID tenantId, UUID actorId, UUID orderId);
         Optional<Checkout> prepare(UUID tenantId, UUID actorId, UUID orderId, String requestKey,
-                                   BigDecimal cashReceived, boolean canCollect);
+                                   BigDecimal cashReceived, String method, boolean canCollect);
         void recordRefusal(UUID tenantId, UUID orderId, UUID operationId);
         void recordPayment(UUID tenantId, UUID actorId, UUID orderId, UUID operationId, CashPayment payment);
         void complete(UUID tenantId, UUID actorId, UUID orderId, UUID stockOperationId);
     }
 
+    /** {@code method} CASH or TRANSFER; null only on recovery, which never collects again. */
     public record Checkout(UUID operationId, UUID reservationId, BigDecimal total, String currency,
-                           BigDecimal cashReceived, boolean paid, boolean fresh) {
+                           BigDecimal cashReceived, boolean paid, boolean fresh, String method) {
     }
 
     public static class InvalidKey extends RuntimeException {

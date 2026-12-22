@@ -59,7 +59,7 @@ class OrderLifecycleController {
                      @PathVariable UUID orderId, @RequestBody(required = false) CashCheckout request) {
         var actor = authorize(authorization, cookie, "sales.order.create");
         cashCheckout.execute(actor.tenantId(), actor.userId(), orderId, requestKey,
-                request == null ? null : request.cashReceived());
+                request == null ? null : request.cashReceived(), request == null ? null : request.method());
     }
 
     @PostMapping("/payments/cash/recover")
@@ -126,7 +126,8 @@ class OrderLifecycleController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
-    record CashCheckout(BigDecimal cashReceived) {
+    /** {@code method} CASH (default) or TRANSFER; a transfer is always the order total, so cashReceived is ignored. */
+    record CashCheckout(BigDecimal cashReceived, String method) {
     }
 
     record CancelOrder(String reason) {

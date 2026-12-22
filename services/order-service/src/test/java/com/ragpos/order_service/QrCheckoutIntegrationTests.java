@@ -145,6 +145,7 @@ class QrCheckoutIntegrationTests {
         sales.execute(java.nio.file.Files.readString(sql.resolve("common/outbox_events.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales.sql")));
         sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_order_discount.sql")));
+        sales.execute(java.nio.file.Files.readString(sql.resolve("05_sales_payment_methods.sql")));
         registry.add("spring.datasource.url", () -> database(SCHEMA).getURL());
         registry.add("spring.datasource.username", () -> database(SCHEMA).getUser());
         registry.add("spring.datasource.password", () -> database(SCHEMA).getPassword());
@@ -217,7 +218,7 @@ class QrCheckoutIntegrationTests {
         UUID order = awaitingOrder(tenant);
         createdQr(tenant, order);
         var conflict = assertThrows(ManageOrderLifecycle.Conflict.class,
-                () -> cash.execute(tenant, ACTOR, order, "cash", new BigDecimal("40000")));
+                () -> cash.execute(tenant, ACTOR, order, "cash", new BigDecimal("40000"), null));
         assertEquals("PAYMENT_PENDING", conflict.getMessage());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM operation_requests WHERE tenant_id = ? "
                 + "AND operation_type = 'CASH_CHECKOUT'", Integer.class, tenant));

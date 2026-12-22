@@ -8,3 +8,4 @@ services/**/target
 **/.vscode
 **/*.iml
 **/*.log
+services/rag-service/models

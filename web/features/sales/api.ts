@@ -14,6 +14,8 @@ export const orderApi = {
   /** `GET /api/orders/{id}`: the order with its lines. */
   get: (orderId: string) => api.get<Order>(`/api/orders/${orderId}`),
 };
+export type PaymentMethod = "CASH" | "TRANSFER";
+
 export type ProductMatch = {
   productId: string;
   sku: string;
@@ -58,8 +60,9 @@ export const pos = {
     api.put(`/api/orders/${id}/customer`, { customerId }),
   confirm: (id: string) => api.post<void>(`/api/orders/${id}/confirm`),
   cancel: (id: string, reason: string) => api.post<void>(`/api/orders/${id}/cancel`, { reason }),
-  cash: (id: string, cashReceived: number, idempotencyKey: string) =>
-    api.post<void>(`/api/orders/${id}/payments/cash`, { cashReceived }, { idempotencyKey }),
+  /** Cash or a bank transfer the cashier saw arrive; a transfer is always the order total. */
+  pay: (id: string, method: PaymentMethod, cashReceived: number, idempotencyKey: string) =>
+    api.post<void>(`/api/orders/${id}/payments/cash`, { method, cashReceived }, { idempotencyKey }),
   recover: (id: string) => api.post<void>(`/api/orders/${id}/payments/cash/recover`),
   status: (id: string) => api.get<PaymentStatus>(`/api/orders/${id}/payment-status`),
   receipt: (id: string) => api.get<Receipt>(`/api/orders/${id}/receipt`),

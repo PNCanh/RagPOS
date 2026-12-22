@@ -66,31 +66,48 @@ it("confirms stock, retries cash with the same amount and key after reload, then
   const first = render(<SalesScreen id="o" />);
   fireEvent.click(await screen.findByText("Xác nhận và giữ hàng"));
   fireEvent.change(await screen.findByLabelText("Tiền khách đưa (đ)"), { target: { value: "30000" } });
-  fireEvent.click(screen.getByText("Thu tiền mặt"));
-  await screen.findByText("Thử lại cùng giao dịch");
+  fireEvent.click(screen.getByText("Xác nhận thanh toán"));
+  await screen.findByText(/Chưa rõ kết quả lần xác nhận trước/);
   expect(screen.queryByText(/QR/)).toBeNull();
+  expect(screen.queryByText(/Kiểm tra và hoàn tất/)).toBeNull();
   first.unmount();
   render(<SalesScreen id="o" />);
-  fireEvent.click(await screen.findByText("Thử lại cùng giao dịch"));
+  await screen.findByText(/Chưa rõ kết quả lần xác nhận trước/);
+  fireEvent.click(screen.getByText("Xác nhận thanh toán"));
   expect((await screen.findByText("Xem và in biên nhận")).getAttribute("href")).toBe("/invoices/o");
   expect(calls).toHaveLength(2);
-  expect(calls[0].body).toBe('{"cashReceived":30000}');
+  expect(calls[0].body).toBe('{"method":"CASH","cashReceived":30000}');
   expect(calls[0].headers).toHaveProperty("Idempotency-Key");
   expect(calls[1]).toEqual(calls[0]);
 });
 
-it("offers cash only, with no QR payment option", async () => {
+it("offers cash or transfer behind one confirm button, with no QR option", async () => {
   mockServer("AWAITING_PAYMENT");
   render(<SalesScreen id="o" />);
-  await screen.findByText("Thu tiền mặt");
+  await screen.findByText("Xác nhận thanh toán");
+  expect(screen.getByRole("radio", { name: "Tiền mặt" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByText(/QR/)).toBeNull();
+  expect(screen.getAllByRole("button", { name: /Xác nhận thanh toán/ })).toHaveLength(1);
+});
+
+it("pays by transfer for exactly the order total", async () => {
+  const { calls } = mockServer("AWAITING_PAYMENT");
+  render(<SalesScreen id="o" />);
+  fireEvent.click(await screen.findByRole("radio", { name: "Chuyển khoản" }));
+  expect(screen.queryByLabelText("Tiền khách đưa (đ)")).toBeNull();
+  fireEvent.click(screen.getByText("Xác nhận thanh toán"));
+  await screen.findByText(/Chưa rõ kết quả/); // the mock drops the first call
+  fireEvent.click(screen.getByText("Xác nhận thanh toán"));
+  await screen.findByText("Xem và in biên nhận");
+  expect(calls[0].body).toBe('{"method":"TRANSFER","cashReceived":25000}');
+  expect(calls[1]).toEqual(calls[0]);
 });
 
 it("blocks cash while an earlier payment is still pending", async () => {
   mockServer("AWAITING_PAYMENT", "PENDING");
   render(<SalesScreen id="o" />);
   await screen.findByText(/giao dịch thanh toán trước chờ xử lý/);
-  expect(screen.queryByText("Thu tiền mặt")).toBeNull();
+  expect(screen.queryByText("Xác nhận thanh toán")).toBeNull();
 });
 
 it("shows unit price and line total, and applies a discount on the whole invoice", async () => {

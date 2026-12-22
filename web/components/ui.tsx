@@ -106,7 +106,7 @@ export function Field({
     </div>
   );
 }
-export type BadgeTone = "green" | "amber" | "red" | "gray" | "blue";
+export type BadgeTone = "green" | "amber" | "red" | "gray" | "blue" | "orange" | "purple" | "pink";
 export function Badge({
   children,
   tone = "green",

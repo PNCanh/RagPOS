@@ -47,7 +47,7 @@ class InternalPaymentController {
         Request request;
         try {
             request = new Request(body.tenantId(), body.actorId(), body.orderId(), body.reservationId(),
-                    body.operationId(), body.amount(), body.currency(), body.cashReceived());
+                    body.operationId(), body.amount(), body.currency(), body.cashReceived(), body.method());
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
         }
@@ -105,7 +105,7 @@ class InternalPaymentController {
     }
 
     record Collect(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, UUID operationId,
-                   BigDecimal amount, String currency, BigDecimal cashReceived) {
+                   BigDecimal amount, String currency, BigDecimal cashReceived, String method) {
     }
 
     record Close(UUID tenantId, UUID orderId, UUID actorId) {

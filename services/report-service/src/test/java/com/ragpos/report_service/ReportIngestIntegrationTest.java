@@ -83,12 +83,12 @@ class ReportIngestIntegrationTest extends ReportDatabaseTest {
 
     private CompletedOrder order(UUID id, UUID itemId, Instant completedAt, String total) {
         return new CompletedOrder(tenantId, id, "HD-20260831-0001", completedAt, "VND", new BigDecimal(total), UUID.randomUUID(), UUID.randomUUID(),
-                List.of(new CompletedOrder.Item(itemId, productId, "SKU-1", "Cà phê sữa", "ly", new BigDecimal("4"), new BigDecimal(total))));
+                List.of(new CompletedOrder.Item(itemId, productId, "SKU-1", "Cà phê sữa", "ly", new BigDecimal("4"), new BigDecimal(total))), null);
     }
 
     private SucceededRefund refund(UUID id, Instant refundedAt, String amount, String returned) {
         return new SucceededRefund(tenantId, id, orderId, refundedAt, new BigDecimal(amount), "VND",
-                List.of(new SucceededRefund.Item(orderItemId, new BigDecimal(returned), new BigDecimal(amount))));
+                List.of(new SucceededRefund.Item(orderItemId, new BigDecimal(returned), new BigDecimal(amount))), null);
     }
 
     private BigDecimal daily(String column, String date) {
@@ -207,7 +207,7 @@ class ReportIngestIntegrationTest extends ReportDatabaseTest {
         feeds.orders.add(order(missedOrderId, UUID.randomUUID(), missedAt, "80000.00"));
         UUID refundId = UUID.randomUUID();
         feeds.refunds.add(refund(refundId, REFUND_AT, "50000.00", "1"));
-        feeds.refunds.add(new SucceededRefund(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), REFUND_AT, new BigDecimal("1"), "VND", List.of()));
+        feeds.refunds.add(new SucceededRefund(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), REFUND_AT, new BigDecimal("1"), "VND", List.of(), null));
 
         ReconciliationService.RunSummary run = reconciliation.reconcile(tenantId);
 

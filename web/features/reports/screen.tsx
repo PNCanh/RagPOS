@@ -45,6 +45,29 @@ function formatDateTime(value: string | null) {
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 }
 
+const PAGE_SIZE = 20;
+
+/** Client-side paging of rows already loaded (a report spans at most 366 periods). */
+function Pager({ page, total, unit, onPage }: { page: number; total: number; unit: string; onPage: (page: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (total <= PAGE_SIZE) return null;
+  return (
+    <div className="pagination">
+      <span>
+        {PAGE_SIZE} {unit}/trang · Trang {page + 1} / {pages}
+      </span>
+      <div className="row">
+        <Button variant="ghost" disabled={page <= 0} onClick={() => onPage(page - 1)}>
+          Trước
+        </Button>
+        <Button variant="ghost" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+          Sau
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function quantity(value: number) {
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(value);
 }
@@ -62,6 +85,8 @@ export function ReportsScreen() {
   const [loadedKey, setLoadedKey] = useState("");
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"TIME" | "PRODUCT" | null>(null);
+  const [periodPage, setPeriodPage] = useState(0);
+  const [productPage, setProductPage] = useState(0);
   const valid = Boolean(from && to && from <= to);
   const requestKey = `${from}|${to}|${groupBy}|${sort}`;
   const loading = valid && loadedKey !== requestKey;
@@ -74,6 +99,8 @@ export function ReportsScreen() {
         if (cancelled) return;
         setRevenue(time);
         setProducts(byProduct);
+        setPeriodPage(0);
+        setProductPage(0);
         setLoadedKey(`${from}|${to}|${groupBy}|${sort}`);
         setError("");
       })
@@ -112,6 +139,10 @@ export function ReportsScreen() {
   const sync = revenue?.sync;
   const totals = revenue?.totals;
   const hasRows = Boolean(revenue && revenue.totals.completedOrderCount > 0);
+  const methods = revenue?.byMethod;
+  const cashSales = methods?.cashSalesAmount ?? 0;
+  const transferSales = methods?.transferSalesAmount ?? 0;
+  const refund = totals?.refundAmount ?? 0;
 
   return (
     <>
@@ -181,14 +212,20 @@ export function ReportsScreen() {
           </p>
         )}
       </div>
-      <div className="stat-grid four" style={{ opacity: loading ? 0.6 : 1 }}>
-        <StatCard label="Doanh thu thuần" value={formatMoney(totals?.netAmount ?? 0)} note="Doanh thu bán trừ tiền hoàn trong kỳ" />
-        <StatCard label="Doanh thu bán" value={formatMoney(totals?.salesAmount ?? 0)} note="Tổng tiền các đơn đã hoàn tất" />
-        <StatCard label="Tiền hoàn" value={formatMoney(totals?.refundAmount ?? 0)} note="Hoàn tiền tính vào ngày hoàn" />
+      <div className="stat-grid six compact" style={{ opacity: loading ? 0.6 : 1 }}>
+        <StatCard label="Tổng bán" value={formatMoney(totals?.salesAmount ?? 0)} note="Chuyển khoản + tiền mặt" />
+        <StatCard label="Chuyển khoản" value={formatMoney(transferSales)} note="Thu qua chuyển khoản / QR" />
+        <StatCard label="Tiền mặt" value={formatMoney(cashSales)} note="Thu bằng tiền mặt" />
         <StatCard
-          label="Đơn hoàn tất"
+          label="Hoàn hàng"
+          value={formatMoney(refund)}
+          note={`Tiền mặt ${formatMoney(methods?.cashRefundAmount ?? 0)} · CK ${formatMoney(methods?.transferRefundAmount ?? 0)}`}
+        />
+        <StatCard label="Thực nhận" value={formatMoney(totals?.netAmount ?? 0)} note="Tổng bán − hoàn hàng" />
+        <StatCard
+          label="Tổng số hóa đơn"
           value={formatNumber(totals?.completedOrderCount ?? 0)}
-          note={totals && totals.completedOrderCount ? `Trung bình ${formatMoney(totals.salesAmount / totals.completedOrderCount)} / đơn` : "Chưa có đơn trong kỳ"}
+          note={totals && totals.completedOrderCount ? `TB ${formatMoney(totals.salesAmount / totals.completedOrderCount)} / đơn` : "Chưa có đơn trong kỳ"}
         />
       </div>
       <section className="panel">
@@ -222,7 +259,7 @@ export function ReportsScreen() {
               </tr>
             </thead>
             <tbody>
-              {(revenue?.rows ?? []).map((row) => (
+              {(revenue?.rows ?? []).slice(periodPage * PAGE_SIZE, (periodPage + 1) * PAGE_SIZE).map((row) => (
                 <tr key={row.period}>
                   <td>{row.label}</td>
                   <td className="muted">
@@ -250,6 +287,7 @@ export function ReportsScreen() {
             )}
           </table>
         </div>
+        <Pager page={periodPage} total={revenue?.rows.length ?? 0} unit="kỳ" onPage={setPeriodPage} />
       </section>
       <section className="panel">
         <div className="panel-heading">
@@ -285,7 +323,7 @@ export function ReportsScreen() {
                 </tr>
               </thead>
               <tbody>
-                {products.rows.map((row) => (
+                {products.rows.slice(productPage * PAGE_SIZE, (productPage + 1) * PAGE_SIZE).map((row) => (
                   <tr key={row.productId}>
                     <td>
                       {row.productName ?? row.productId}
@@ -321,6 +359,7 @@ export function ReportsScreen() {
                 </tr>
               </tfoot>
             </table>
+            <Pager page={productPage} total={products.rows.length} unit="sản phẩm" onPage={setProductPage} />
           </div>
         ) : (
           <EmptyState text="Chưa có sản phẩm nào bán ra trong khoảng thời gian này." />

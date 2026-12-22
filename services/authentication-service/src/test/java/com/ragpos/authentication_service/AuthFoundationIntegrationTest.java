@@ -79,13 +79,13 @@ class AuthFoundationIntegrationTest {
     @Test
     void seedsCatalogRolesPermissionsAdminAndDefaultPolicies() {
         assertThat(roleRepository.count()).isEqualTo(5);
-        assertThat(permissionRepository.count()).isEqualTo(32);
+        assertThat(permissionRepository.count()).isEqualTo(33);
         assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.SYSTEM_ADMIN))
                 .extracting(rp -> rp.getId().getPermissionCode())
                 .containsExactlyInAnyOrder("tenant.manage", "policy.manage", "audit.view.system", "law.access")
                 .doesNotContain("report.view", "sales.order.create", "inventory.read");
         assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.OWNER))
-                .hasSize(29)
+                .hasSize(30)
                 .extracting(rp -> rp.getId().getPermissionCode())
                 .contains("product.read", "product.manage", "product.export", "customer.manage");
         assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.MANAGER))

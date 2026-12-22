@@ -55,7 +55,7 @@ class RefundIntegrationTests {
             sql.execute("SET search_path TO " + SCHEMA);
             Path scripts = Path.of("../../infra/postgres/sql");
             for (String file : new String[] {"common/operation_requests.sql", "common/outbox_events.sql",
-                    "06_payment.sql"}) {
+                    "06_payment.sql", "06_payment_methods.sql"}) {
                 sql.execute(Files.readString(scripts.resolve(file)));
             }
         }

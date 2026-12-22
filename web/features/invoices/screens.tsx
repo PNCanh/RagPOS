@@ -9,7 +9,7 @@ import { orderApi, pos, type Receipt } from "@/features/sales/api";
 import { useSession } from "@/features/session/provider";
 import { errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import { ORDER_STATUS_LABELS, type Order, type OrderPage, type OrderStatus } from "@/types/order";
+import { ORDER_STATUS_LABELS, ORDER_STATUS_TONES, type Order, type OrderPage, type OrderStatus } from "@/types/order";
 import { RETURN_STATUS_LABELS, REFUND_STATUS_LABELS, type ReturnRequest } from "@/types/return";
 import { invoiceApi, type InvoiceHeader } from "./api";
 import { PrintableInvoice, type PaperSize } from "./printable-invoice";
@@ -78,7 +78,7 @@ export function InvoicesScreen({ initialStatus }: { initialStatus?: string }) {
               <td>{dateTime(order.createdAt)}</td>
               <td>{formatMoney(order.grossAmount)}</td><td>{formatMoney(order.discountAmount)}</td>
               <td><strong>{formatMoney(order.totalAmount)}</strong></td>
-              <td><Badge tone={order.status === "COMPLETED" ? "green" : "gray"}>{ORDER_STATUS_LABELS[order.status]}</Badge></td>
+              <td><Badge tone={ORDER_STATUS_TONES[order.status]}>{ORDER_STATUS_LABELS[order.status]}</Badge></td>
               <td><Link className="text-link" href={"/invoices/" + order.orderId}>Chi tiết →</Link></td>
             </tr>)}</tbody>
           </table></div>}

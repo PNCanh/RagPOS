@@ -3,18 +3,18 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, Icon } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { lawApi } from "@/features/law/api";
-import { StatusBadge } from "@/features/law/lookup";
 import { useSession } from "@/features/session/provider";
-import type { AnswerStatus, ChatMessage, Citation, Conversation } from "@/types/law";
+import { CATEGORY_LABELS, type AnswerStatus, type ChatMessage, type Citation, type Conversation } from "@/types/law";
 
 const SUGGESTIONS = [
-  "Hộ kinh doanh doanh thu bao nhiêu thì phải nộp thuế GTGT?",
-  "Hộ kinh doanh có còn phải nộp lệ phí môn bài không?",
-  "Dùng máy tính tiền thì hóa đơn điện tử lập thế nào?",
+  "Doanh thu tuần này là bao nhiêu?",
+  "Những mặt hàng nào sắp hết hàng?",
+  "Cửa hàng có bao nhiêu tài khoản nhân viên?",
+  "Sự kiện sắp tới của cửa hàng là gì?",
 ];
 
 const STATUS_NOTES: Record<Exclude<AnswerStatus, "ANSWERED">, string> = {
-  NO_EVIDENCE: "Chưa có căn cứ trong kho văn bản",
+  NO_EVIDENCE: "Chưa có dữ liệu hoặc căn cứ phù hợp",
   OUT_OF_SCOPE: "Ngoài phạm vi hỗ trợ",
 };
 
@@ -22,35 +22,33 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 }
 
-/** A clickable "Điều/Khoản – văn bản" card under an answer (SRS 2.2.5.2: open the source in the graph). */
-function CitationCard({ citation, index, onOpen }: { citation: Citation; index: number; onOpen: (nodeId: string) => void }) {
+function citationLabel(citation: Citation): string {
+  if (citation.kind === "DATA") return citation.title;
+  return citation.location ? `${citation.title} (${citation.location})` : citation.title;
+}
+
+/** One short line naming where the answer came from; a deleted file is struck through. */
+function Sources({ citations }: { citations: Citation[] }) {
   return (
-    <button type="button" className={`law-citation${citation.current ? "" : " stale"}`} onClick={() => onOpen(citation.nodeId)}>
-      <span className="law-citation-index">[{index}]</span>
-      <span className="law-citation-body">
-        <strong>
-          {citation.path} · {citation.docNumber}
-        </strong>
-        {citation.heading && <span className="subtle">{citation.heading}</span>}
-        {citation.docTitle && <span className="subtle">{citation.docTitle}</span>}
-      </span>
-      <span className="row" style={{ gap: 6 }}>
-        {citation.effectiveStatus && <StatusBadge status={citation.effectiveStatus} />}
-        {!citation.current && <Badge tone="gray">Văn bản đã thay đổi</Badge>}
-      </span>
-    </button>
+    <p className="chat-sources subtle">
+      Nguồn:{" "}
+      {citations.map((citation, i) => (
+        <span key={(citation.chunkId ?? citation.title) + i}>
+          {i > 0 && " · "}
+          <span
+            className={citation.current ? undefined : "stale"}
+            title={citation.kind === "DATA" ? "Dữ liệu bán hàng tại thời điểm trả lời" : citation.category ? CATEGORY_LABELS[citation.category] : undefined}
+          >
+            {citationLabel(citation)}
+          </span>
+          {!citation.current && " (không còn)"}
+        </span>
+      ))}
+    </p>
   );
 }
 
-function AssistantMessage({
-  message,
-  disclaimer,
-  onOpenNode,
-}: {
-  message: ChatMessage;
-  disclaimer: string;
-  onOpenNode: (nodeId: string) => void;
-}) {
+function AssistantMessage({ message, disclaimer }: { message: ChatMessage; disclaimer: string }) {
   const { notify } = useSession();
   const status = message.answerStatus ?? "ANSWERED";
   return (
@@ -60,14 +58,7 @@ function AssistantMessage({
         {status !== "ANSWERED" && <Badge tone="amber">{STATUS_NOTES[status]}</Badge>}
       </div>
       <p className="chat-text">{message.content}</p>
-      {message.citations.length > 0 && (
-        <div className="law-citations">
-          <p className="subtle">Trích dẫn</p>
-          {message.citations.map((citation, i) => (
-            <CitationCard key={citation.nodeId + i} citation={citation} index={i + 1} onOpen={onOpenNode} />
-          ))}
-        </div>
-      )}
+      {message.citations.length > 0 && <Sources citations={message.citations} />}
       <div className="row" style={{ marginTop: 10, justifyContent: "space-between" }}>
         <p className="subtle">{disclaimer}</p>
         <button
@@ -89,8 +80,8 @@ function AssistantMessage({
   );
 }
 
-/** SRS 2.2.5.2: natural-language questions answered from the legal graph with citations; history per user. */
-export function ChatTab({ onOpenNode }: { onOpenNode: (nodeId: string) => void }) {
+/** SRS 2.2.5.2: questions answered from sales data and the uploaded documents with citations; history per user. */
+export function ChatTab() {
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -210,8 +201,10 @@ export function ChatTab({ onOpenNode }: { onOpenNode: (nodeId: string) => void }
               <Icon name="law" size={22} />
             </div>
             <div>
-              <h2>Trợ lý tra cứu luật</h2>
-              <p className="subtle">Trả lời từ kho văn bản pháp luật dành cho hộ kinh doanh, kèm trích dẫn Điều/Khoản.</p>
+              <h2>Trợ lý RagPOS</h2>
+              <p className="subtle">
+                Trả lời từ số liệu bán hàng và các tài liệu chủ hộ tải lên (văn bản pháp luật, tài liệu cửa hàng), kèm nguồn trích dẫn.
+              </p>
             </div>
           </div>
         </div>
@@ -219,7 +212,7 @@ export function ChatTab({ onOpenNode }: { onOpenNode: (nodeId: string) => void }
           {loadingHistory ? (
             <p className="muted">Đang tải cuộc trò chuyện...</p>
           ) : !messages.length ? (
-            <EmptyState text="Đặt một câu hỏi về thuế, hóa đơn, đăng ký kinh doanh, kế toán hoặc lao động." />
+            <EmptyState text="Hỏi về doanh thu, đơn hàng, sản phẩm, tồn kho, nhân viên và quyền, sự kiện của cửa hàng hoặc các văn bản pháp luật đã tải lên." />
           ) : (
             messages.map((message) =>
               message.role === "USER" ? (
@@ -227,11 +220,11 @@ export function ChatTab({ onOpenNode }: { onOpenNode: (nodeId: string) => void }
                   <p className="chat-text">{message.content}</p>
                 </article>
               ) : (
-                <AssistantMessage key={message.messageId} message={message} disclaimer={disclaimer} onOpenNode={onOpenNode} />
+                <AssistantMessage key={message.messageId} message={message} disclaimer={disclaimer} />
               ),
             )
           )}
-          {sending && <p className="muted">Đang tra cứu kho văn bản...</p>}
+          {sending && <p className="muted">Đang tra cứu dữ liệu...</p>}
           <div ref={endRef} />
         </div>
         <div className="chat-compose">
@@ -247,8 +240,8 @@ export function ChatTab({ onOpenNode }: { onOpenNode: (nodeId: string) => void }
           )}
           <form onSubmit={send}>
             <input
-              aria-label="Câu hỏi tra cứu luật"
-              placeholder="Nhập câu hỏi về thuế, hóa đơn hoặc quy định kinh doanh..."
+              aria-label="Câu hỏi cho trợ lý"
+              placeholder="Ví dụ: Doanh thu ngày 20/12/2026? Sản phẩm nào giá dưới 20k? Quyền của Lê Lan là gì?"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               maxLength={2000}

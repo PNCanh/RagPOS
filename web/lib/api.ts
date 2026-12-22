@@ -24,6 +24,8 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 type RequestOptions = {
   body?: unknown;
+  /** Sent as is instead of JSON (a file upload); replayed unchanged after a refresh. */
+  raw?: { body: Blob; contentType: string };
   idempotencyKey?: string;
   signal?: AbortSignal;
   /** Skip the automatic refresh-and-retry (used by the auth endpoints themselves). */
@@ -75,7 +77,8 @@ async function parseError(response: Response): Promise<ApiError> {
 
 async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.raw) headers["Content-Type"] = options.raw.contentType;
+  else if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
 
   const send = () =>
@@ -83,7 +86,7 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
       method,
       headers,
       credentials: "same-origin",
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.raw ? options.raw.body : options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
 

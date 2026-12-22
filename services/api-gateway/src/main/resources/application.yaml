@@ -40,7 +40,7 @@ spring.cloud.gateway.server.webmvc.routes:
     - id: rag-service
       uri: ${RAG_SERVICE_URL:http://localhost:8084}
       predicates:
-          - Path=/api/law,/api/law/**
+          - Path=/api/law,/api/law/**,/api/knowledge,/api/knowledge/**
     - id: authentication-service-api-docs
       uri: ${AUTHENTICATION_SERVICE_URL:http://localhost:8081}
       predicates:

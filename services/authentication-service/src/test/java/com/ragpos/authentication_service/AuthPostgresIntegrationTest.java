@@ -155,9 +155,9 @@ class AuthPostgresIntegrationTest {
     @Test
     void schemaValidationSeederAndJsonbMappingWorkOnPostgres() {
         assertThat(roleRepository.count()).isEqualTo(5);
-        assertThat(permissionRepository.count()).isEqualTo(32);
+        assertThat(permissionRepository.count()).isEqualTo(33);
         assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.OWNER))
-                .hasSize(29)
+                .hasSize(30)
                 .extracting(rp -> rp.getId().getPermissionCode())
                 .contains("product.read", "product.manage", "product.export", "customer.manage");
         assertThat(rolePermissionRepository.findByIdRoleCode(RoleCode.MANAGER))

@@ -31,6 +31,14 @@ export type RevenueRow = RevenueTotals & {
   label: string;
 };
 
+/** Sales by completion day and refunds by refund day over the whole range; QR counts as transfer. */
+export type PaymentMethodTotals = {
+  cashSalesAmount: number;
+  transferSalesAmount: number;
+  cashRefundAmount: number;
+  transferRefundAmount: number;
+};
+
 export type RevenueReport = {
   from: string;
   to: string;
@@ -40,6 +48,7 @@ export type RevenueReport = {
   sync: SyncInfo;
   totals: RevenueTotals;
   rows: RevenueRow[];
+  byMethod: PaymentMethodTotals;
 };
 
 export type ProductRow = {

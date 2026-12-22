@@ -61,8 +61,14 @@ public class CashPayment {
         CloseResult verifyAndCloseUnpaid(UUID tenantId, UUID orderId);
     }
 
+    /** {@code method} CASH (cash in the drawer) or TRANSFER (bank transfer the cashier saw arrive); null means CASH. */
     public record Request(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, UUID operationId,
-                          BigDecimal amount, String currency, BigDecimal cashReceived) {
+                          BigDecimal amount, String currency, BigDecimal cashReceived, String method) {
+        public Request(UUID tenantId, UUID actorId, UUID orderId, UUID reservationId, UUID operationId,
+                       BigDecimal amount, String currency, BigDecimal cashReceived) {
+            this(tenantId, actorId, orderId, reservationId, operationId, amount, currency, cashReceived, null);
+        }
+
         public Request {
             Objects.requireNonNull(tenantId, "tenantId");
             Objects.requireNonNull(actorId, "actorId");
@@ -75,6 +81,13 @@ public class CashPayment {
                     || currency == null || !currency.matches("[A-Z]{3}")) {
                 throw new IllegalArgumentException("Invalid received cash or currency");
             }
+            method = method == null ? "CASH" : method;
+            if (!method.equals("CASH") && !method.equals("TRANSFER")) {
+                throw new IllegalArgumentException("Payment method must be CASH or TRANSFER");
+            }
+            if (method.equals("TRANSFER") && cashReceived.compareTo(amount) != 0) {
+                throw new IllegalArgumentException("A transfer must equal the order total");
+            }
         }
 
         private static BigDecimal money(BigDecimal value) {
@@ -86,9 +99,11 @@ public class CashPayment {
             return value.setScale(2);
         }
 
+        /** CASH keeps the original fingerprint so requests recorded before TRANSFER existed still replay. */
         public String fingerprintInput() {
-            return String.join("|", actorId.toString(), orderId.toString(), reservationId.toString(),
+            String base = String.join("|", actorId.toString(), orderId.toString(), reservationId.toString(),
                     amount.toPlainString(), currency, cashReceived.toPlainString());
+            return method.equals("CASH") ? base : base + "|" + method;
         }
     }
 

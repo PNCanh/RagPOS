@@ -55,14 +55,14 @@ class ReportQueryApiIntegrationTest extends ReportDatabaseTest {
             jdbc.update("DELETE FROM " + table);
         }
         // ISO week 49/2026 runs Mon 30/11 .. Sun 6/12; week 50 starts Mon 7/12 (Asia/Ho_Chi_Minh)
-        ingest("OrderCompleted", order(firstOrder, Instant.parse("2026-11-30T03:00:00Z"), line(firstOrderCoffeeLine, coffee, "2", "60000.00")));
-        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-01T03:00:00Z"),
+        ingest("OrderCompleted", order(firstOrder, Instant.parse("2026-11-30T03:00:00Z"), "CASH", line(firstOrderCoffeeLine, coffee, "2", "60000.00")));
+        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-01T03:00:00Z"), "TRANSFER",
                 line(UUID.randomUUID(), coffee, "1", "30000.00"), line(UUID.randomUUID(), tea, "3", "45000.00")));
-        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-06T16:59:00Z"), line(UUID.randomUUID(), tea, "1", "15000.00"))); // 6/12 23:59 VN
-        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-07T03:00:00Z"), line(UUID.randomUUID(), coffee, "1", "30000.00")));
+        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-06T16:59:00Z"), "QR", line(UUID.randomUUID(), tea, "1", "15000.00"))); // 6/12 23:59 VN
+        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-07T03:00:00Z"), null, line(UUID.randomUUID(), coffee, "1", "30000.00")));
         // 20 000 refunded on 2/12 for the first order; only 15 000 of it is tied to a sold line
         ingest("RefundSucceeded", new SucceededRefund(tenantId, UUID.randomUUID(), firstOrder, Instant.parse("2026-12-02T03:00:00Z"),
-                new BigDecimal("20000.00"), "VND", List.of(new SucceededRefund.Item(firstOrderCoffeeLine, new BigDecimal("0.5"), new BigDecimal("15000.00")))));
+                new BigDecimal("20000.00"), "VND", List.of(new SucceededRefund.Item(firstOrderCoffeeLine, new BigDecimal("0.5"), new BigDecimal("15000.00"))), "TRANSFER"));
     }
 
     private CompletedOrder.Item line(UUID orderItemId, UUID productId, String quantity, String total) {
@@ -70,13 +70,13 @@ class ReportQueryApiIntegrationTest extends ReportDatabaseTest {
                 productId.equals(coffee) ? "Cà phê sữa" : "Trà đào", "ly", new BigDecimal(quantity), new BigDecimal(total));
     }
 
-    private CompletedOrder order(UUID orderId, Instant completedAt, CompletedOrder.Item... items) {
+    private CompletedOrder order(UUID orderId, Instant completedAt, String method, CompletedOrder.Item... items) {
         BigDecimal total = BigDecimal.ZERO;
         for (CompletedOrder.Item item : items) {
             total = total.add(item.lineTotalAmount());
         }
         return new CompletedOrder(tenantId, orderId, "HD-" + orderId.toString().substring(0, 4), completedAt, "VND", total, UUID.randomUUID(),
-                UUID.randomUUID(), List.of(items));
+                UUID.randomUUID(), List.of(items), method);
     }
 
     private void ingest(String type, Object payload) throws Exception {
@@ -123,6 +123,14 @@ class ReportQueryApiIntegrationTest extends ReportDatabaseTest {
         assertThat(days.get("totals").get("salesAmount").decimalValue()).isEqualByComparingTo("180000");
         assertThat(days.get("totals").get("netAmount").decimalValue()).isEqualByComparingTo("160000");
         assertThat(days.get("totals").get("completedOrderCount").asLong()).isEqualTo(4);
+        // QR counts as transfer, a missing method as cash
+        assertThat(days.get("byMethod").get("cashSalesAmount").decimalValue()).isEqualByComparingTo("90000");
+        assertThat(days.get("byMethod").get("transferSalesAmount").decimalValue()).isEqualByComparingTo("90000");
+        assertThat(days.get("byMethod").get("cashRefundAmount").decimalValue()).isEqualByComparingTo("0");
+        assertThat(days.get("byMethod").get("transferRefundAmount").decimalValue()).isEqualByComparingTo("20000");
+        JsonNode lastDay = getJson("/api/reports/revenue?from=2026-12-06&to=2026-12-06&groupBy=day", "report.view");
+        assertThat(lastDay.get("byMethod").get("transferSalesAmount").decimalValue()).isEqualByComparingTo("15000");
+        assertThat(lastDay.get("byMethod").get("cashSalesAmount").decimalValue()).isEqualByComparingTo("0");
 
         JsonNode weeks = getJson("/api/reports/revenue?from=2026-11-30&to=2026-12-07&groupBy=week", "report.view");
         assertThat(weeks.get("rows")).hasSize(2);
@@ -188,7 +196,7 @@ class ReportQueryApiIntegrationTest extends ReportDatabaseTest {
         String snapshotId = objectMapper.readTree(created.getResponse().getContentAsString(StandardCharsets.UTF_8)).get("snapshotId").asString();
 
         // a later sale does not change the frozen snapshot
-        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-07T05:00:00Z"), line(UUID.randomUUID(), tea, "1", "15000.00")));
+        ingest("OrderCompleted", order(UUID.randomUUID(), Instant.parse("2026-12-07T05:00:00Z"), "CASH", line(UUID.randomUUID(), tea, "1", "15000.00")));
         mockMvc.perform(get("/api/reports/snapshots/" + snapshotId).header("Authorization", token("report.view")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.totals.salesAmount").value(180000.00));

@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import type { ReturnLine, ReturnPage, ReturnRequest, ReturnStatus } from "@/types/return";
+import type { RefundMethod, ReturnLine, ReturnPage, ReturnRequest, ReturnStatus } from "@/types/return";
 
 export const returnApi = {
   list: (params: { orderId?: string; status?: ReturnStatus | ""; page?: number; size?: number } = {}) => {
@@ -12,8 +12,8 @@ export const returnApi = {
   },
   get: (returnId: string) => api.get<ReturnRequest>(`/api/returns/${returnId}`),
   /** Idempotency-Key is required by order-service; reuse the same key when retrying the same request. */
-  create: (orderId: string, reason: string, items: ReturnLine[], idempotencyKey: string) =>
-    api.post<ReturnRequest>("/api/returns", { orderId, reason, items }, { idempotencyKey }),
+  create: (orderId: string, reason: string, items: ReturnLine[], refundMethod: RefundMethod, idempotencyKey: string) =>
+    api.post<ReturnRequest>("/api/returns", { orderId, reason, items, refundMethod }, { idempotencyKey }),
   /** Omit items to approve exactly what was requested. */
   approve: (returnId: string, items?: ReturnLine[], note?: string) =>
     api.post<ReturnRequest>(`/api/returns/${returnId}/approve`, { items, note }),

@@ -1,3 +1,5 @@
+import type { BadgeTone } from "@/components/ui";
+
 /** Shapes returned by order-service (`/api/orders`, `/api/discounts/policy`). */
 export type OrderStatus =
   | "DRAFT"
@@ -18,6 +20,18 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   RETURN_PROCESSING: "Đang xử lý trả hàng",
   PARTIALLY_RETURNED: "Trả một phần",
   RETURNED: "Đã trả hàng",
+};
+
+/** One colour per status: open (gray/amber/blue), done (green), cancelled (red), returns (orange/pink/purple). */
+export const ORDER_STATUS_TONES: Record<OrderStatus, BadgeTone> = {
+  DRAFT: "gray",
+  AWAITING_PAYMENT: "amber",
+  PAID_PENDING_STOCK: "blue",
+  COMPLETED: "green",
+  CANCELLED: "red",
+  RETURN_PROCESSING: "orange",
+  PARTIALLY_RETURNED: "pink",
+  RETURNED: "purple",
 };
 
 /** Line of `GET /api/orders/{id}` (FindOrder.Item). A return references the line by `orderItemId`. */

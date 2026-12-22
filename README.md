@@ -102,7 +102,7 @@ RagPOS/
 |   |-- order-service/           Đơn hàng, gắn khách, thu tiền mặt/QR, trả hàng (Sales)
 |   |-- payment-service/         Thanh toán tiền mặt / QR giả lập (VietQR mock), hoàn tiền
 |   |-- report-service/          Nhận sự kiện, đối soát, báo cáo doanh thu, xuất CSV
-|   |-- rag-service/             Tra cứu luật và trợ lý hỏi đáp
+|   |-- rag-service/             Trợ lý hỏi đáp: số liệu bán hàng + tài liệu chủ hộ tải lên
 |   `-- Dockerfile               Dockerfile chung (build context là gốc repo, ARG SERVICE_NAME)
 |-- infra/postgres/              bootstrap.psql, sql/ (baseline 8 DB), migrations/<db>/, checks/
 |-- scripts/start-local.*        Lệnh bắt đầu cho local
@@ -114,7 +114,7 @@ RagPOS/
 
 ## Database
 
-Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 nghiệp vụ + 7 hạ tầng `operation_requests`, `outbox_events`, `inbox_events`); migration thêm 12 bảng (product 5, inventory 4, knowledge 3), tổng **63 bảng `public`** trong 8 database, khớp `checks/verify.psql` (phân tích từng database ở [docs/database.md](docs/database.md)). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; `scripts/start-local.*` chạy lại script này ở mọi chế độ khởi động (mỗi migration tự bỏ qua khi đã áp dụng), nên volume đã có cũng được cập nhật trước khi service khởi động. Database ngoài Compose: xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
+Schema do `infra/postgres/bootstrap.psql` khởi tạo baseline (51 bảng: 44 nghiệp vụ + 7 hạ tầng `operation_requests`, `outbox_events`, `inbox_events`); migration thêm 11 bảng (product 5, inventory 4, knowledge 2), tổng **62 bảng `public`** trong 8 database, khớp `checks/verify.psql` (phân tích từng database ở [docs/database.md](docs/database.md)). Thay đổi sau baseline nằm trong `infra/postgres/migrations/<db>/`, được `initdb/10-ragpos.sh` áp dụng khi tạo volume mới; `scripts/start-local.*` chạy lại script này ở mọi chế độ khởi động (mỗi migration tự bỏ qua khi đã áp dụng), nên volume đã có cũng được cập nhật trước khi service khởi động. Database ngoài Compose: xem [migrations/README.md](infra/postgres/migrations/README.md). Mỗi service chỉ truy cập database của mình với role riêng. Xem [thiết kế database](docs/database.md).
 
 ## Lệnh local thường dùng
 
@@ -143,7 +143,7 @@ docker compose --env-file .env -f compose.local.yaml stop
 
 | Biến | Ý nghĩa |
 | --- | --- |
-| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_EMBEDDING_MODEL` | API tương thích OpenAI cho trợ lý luật (OpenAI mặc định; Gemini dùng `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_EMBEDDINGS_PATH=/embeddings` và `LLM_CHAT_PATH=/chat/completions`). Bỏ trống thì trợ lý chỉ tìm kiếm toàn văn (bỏ dấu) và ghép câu trả lời mẫu từ điều khoản tìm được, vẫn kèm trích dẫn. Kho văn bản demo nằm trong `services/rag-service/src/main/resources/legal-seed/` và được nạp khi service khởi động; Admin hệ thống nạp lại bằng `POST /api/law/admin/reingest`. |
+| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_CHAT_MODEL`, `LLM_CHAT_PATH`, `LLM_GATEWAY_ID` | Mô hình chat tương thích OpenAI cho trợ lý RagPOS (`rag-service`), mặc định `https://api.openai.com`, `gpt-4o-mini`, `/v1/chat/completions`. Dùng Cloudflare Workers AI qua AI Gateway: xem chú thích trong `.env.example`. Mô hình chỉ diễn đạt lại câu hỏi để tìm kiếm và viết câu trả lời dễ đọc; việc chọn dữ liệu (doanh thu, đơn hàng, tồn kho, tài liệu chủ hộ tải lên gồm cả văn bản pháp luật) do code quyết định, embedding chạy cục bộ trong Java. Bỏ trống khóa thì trợ lý trả lời bằng chính số liệu và đoạn tài liệu tìm được. Chi tiết: [services/rag-service/README.md](services/rag-service/README.md). |
 | `INTERNAL_AUTH_SECRET` | Bí mật dùng chung giữa các service (header `X-Internal-Token`; auth nhận qua `X-Internal-Secret`). `PAYMENT_INTERNAL_TOKEN` (Bearer order → payment tiền mặt), `PAYMENT_WEBHOOK_SECRET` (HMAC webhook) và `JWT_SECRET` là các bí mật riêng. |
 
 ## Dữ liệu demo và kiểm thử end-to-end

@@ -11,9 +11,11 @@ import { formatMoney } from "@/lib/format";
 
 import { ORDER_STATUS_LABELS, type Order, type OrderStatus, type OrderSummary } from "@/types/order";
 import {
+  REFUND_METHOD_LABELS,
   REFUND_STATUS_LABELS,
   RETURN_STATUS_LABELS,
   STOCK_RETURN_STATUS_LABELS,
+  type RefundMethod,
   type RefundStatus,
   type ReturnPage,
   type ReturnRequest,
@@ -379,6 +381,7 @@ export function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSumm
   const [claimed, setClaimed] = useState<Record<string, number> | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
+  const [refundMethod, setRefundMethod] = useState<RefundMethod>("CASH");
   const [error, setError] = useState("");
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -449,7 +452,8 @@ export function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSumm
     setLineErrors({});
     try {
       const text = reason.trim();
-      onCreated(await returnApi.create(summary.orderId, text, lines, keyFor(JSON.stringify({ o: summary.orderId, text, lines }))));
+      onCreated(await returnApi.create(summary.orderId, text, lines, refundMethod,
+        keyFor(JSON.stringify({ o: summary.orderId, text, lines, refundMethod }))));
     } catch (err) {
       setError(errorMessage(err));
       setLineErrors(fieldErrors(err));
@@ -500,6 +504,17 @@ export function ReturnForm({ summary, onClose, onCreated }: { summary: OrderSumm
           );
         })}
         <Field label="Lý do trả hàng" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Hàng lỗi, khách đổi ý..." required />
+        <div className="field">
+          <span className="section-label">HOÀN TIỀN BẰNG</span>
+          <div className="report-filter-pills method-pills" role="radiogroup" aria-label="Phương thức hoàn tiền">
+            {(Object.keys(REFUND_METHOD_LABELS) as RefundMethod[]).map((method) => (
+              <button key={method} type="button" role="radio" aria-checked={refundMethod === method}
+                className={refundMethod === method ? "selected" : ""} onClick={() => setRefundMethod(method)}>
+                {REFUND_METHOD_LABELS[method]}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="row between">
           <span>Tiền hoàn dự kiến (theo tỷ lệ dòng hàng sau giảm giá)</span>
           <strong>{formatMoney(Math.round(expected))}</strong>
@@ -678,6 +693,10 @@ function ReturnDetailModal({ request, onClose }: { request: ReturnRequest; onClo
               <dd>{formatMoney(request.refundAmount)}</dd>
             </div>
           )}
+          <div>
+            <dt>Hoàn bằng</dt>
+            <dd>{REFUND_METHOD_LABELS[request.refundMethod] ?? REFUND_METHOD_LABELS.CASH}</dd>
+          </div>
           {request.decisionReason && (
             <div>
               <dt>Ghi chú duyệt</dt>

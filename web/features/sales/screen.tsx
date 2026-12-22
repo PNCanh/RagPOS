@@ -9,11 +9,17 @@ import { ApiRequestError, errorMessage, newIdempotencyKey } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { Customer } from "@/types/customer";
 import { ORDER_STATUS_LABELS, type DiscountType, type Order, type OrderItem } from "@/types/order";
-import { orderApi, pos, type PaymentStatus, type ProductMatch } from "./api";
+import { orderApi, pos, type PaymentMethod, type PaymentStatus, type ProductMatch } from "./api";
+
+const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
+  { id: "CASH", label: "Tiền mặt" },
+  { id: "TRANSFER", label: "Chuyển khoản" },
+];
 
 export function SalesScreen({ id }: { id?: string }) {
   const router = useRouter();
   const { user, hasPermission } = useSession();
+  const userId = user?.userId;
   const [order, setOrder] = useState<Order>();
   const [customer, setCustomer] = useState<string>();
   const [payment, setPayment] = useState<PaymentStatus>();
@@ -50,6 +56,11 @@ export function SalesScreen({ id }: { id?: string }) {
             return;
           }
           setPayment(state);
+          // Money is in but the stock issue did not finish: finish it here instead of asking the cashier to.
+          if (data.status === "PAID_PENDING_STOCK" && data.createdBy === userId) {
+            await pos.recover(orderId).catch(() => undefined);
+            if (obsolete()) return;
+          }
           if (state.status === "PENDING" || data.status === "PAID_PENDING_STOCK") {
             timer = setTimeout(() => load(orderId), 3000);
           }
@@ -68,7 +79,7 @@ export function SalesScreen({ id }: { id?: string }) {
     }
     void load(id);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [id, revision]);
+  }, [id, revision, userId]);
 
   useEffect(() => {
     if (!id) return;
@@ -168,8 +179,7 @@ export function SalesScreen({ id }: { id?: string }) {
         {stock && <p role="status">Đã thu tiền, đang chờ xuất kho. Không thu lại.</p>}
         {editable && payment && (awaiting || stock) && <>
           {pending && <p role="status">Đang có giao dịch thanh toán trước chờ xử lý. Đơn sẽ tự cập nhật khi giao dịch đó kết thúc.</p>}
-          {awaiting && !pending && payment.status !== "SUCCEEDED" && <CashForm order={order} busy={busy} run={run} />}
-          {!pending && payment.status !== "SUCCEEDED" && <Button variant="ghost" disabled={busy} onClick={() => run(() => pos.recover(id))}>Kiểm tra và hoàn tất đơn tiền mặt</Button>}
+          {awaiting && !pending && payment.status !== "SUCCEEDED" && <PaymentForm order={order} busy={busy} run={run} />}
         </>}
         {editable && (draft || awaiting) && !pending && hasPermission("sales.order.cancel") &&
           <Button variant="danger" disabled={busy || (awaiting && !payment)} onClick={() => {
@@ -213,7 +223,7 @@ function OrderDiscountForm({ order, busy, run }: { order: Order; busy: boolean; 
     event.preventDefault();
     void run(() => pos.orderDiscount(order.orderId, type, Number(value)));
   }}>
-    <div className="row">
+    <div className="row discount-row">
       <Field label="Mức giảm hóa đơn" type="number" min="0" max={type === "PERCENT" ? 100 : undefined} step="any"
         required value={value} onChange={event => setValue(event.target.value)} />
       <select aria-label="Kiểu giảm giá" value={type} onChange={event => setType(event.target.value as DiscountType)}>
@@ -229,17 +239,21 @@ function OrderDiscountForm({ order, busy, run }: { order: Order; busy: boolean; 
   </form>;
 }
 
-function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {
+function PaymentForm({ order, busy, run }: { order: Order; busy: boolean; run: (action: () => Promise<unknown>) => void }) {
+  // "cash:key:method" of a submission whose outcome is unknown; retried with the same key and method.
   const storage = "cash:" + order.createdBy + ":" + order.orderId;
-  const [saved] = useState(() => sessionStorage.getItem(storage));
-  const [cash, setCash] = useState(saved?.split(":")[0] ?? String(order.totalAmount));
-  return <form className="stack" onSubmit={event => {
+  const [saved] = useState(() => sessionStorage.getItem(storage)?.split(":"));
+  const [method, setMethod] = useState<PaymentMethod>((saved?.[2] as PaymentMethod | undefined) ?? "CASH");
+  const [cash, setCash] = useState(saved?.[0] ?? String(order.totalAmount));
+  const transfer = method === "TRANSFER";
+  return <form className="stack" aria-label="Thanh toán" onSubmit={event => {
     event.preventDefault();
     void run(async () => {
-      const key = saved?.split(":")[1] ?? newIdempotencyKey();
-      sessionStorage.setItem(storage, cash + ":" + key);
+      const key = saved?.[1] ?? newIdempotencyKey();
+      const amount = transfer ? order.totalAmount : Number(cash);
+      sessionStorage.setItem(storage, amount + ":" + key + ":" + method);
       try {
-        await pos.cash(order.orderId, Number(cash), key);
+        await pos.pay(order.orderId, method, amount, key);
         sessionStorage.removeItem(storage);
       } catch (err) {
         if (err instanceof ApiRequestError && (err.error.status === 400 || err.error.errorCode === "PAYMENT_PENDING" ||
@@ -248,10 +262,16 @@ function CashForm({ order, busy, run }: { order: Order; busy: boolean; run: (act
       }
     });
   }}>
-    <Field label="Tiền khách đưa (đ)" type="number" required min={order.totalAmount} step="0.01" value={cash} readOnly={!!saved || order.totalAmount === 0} onChange={event => setCash(event.target.value)} />
-    <p>Tiền thừa {formatMoney(Math.max(0, Number(cash) - order.totalAmount))}</p>
-    {saved && <p role="alert">Chưa rõ kết quả thu tiền. Kiểm tra đơn trước khi thử lại cùng giao dịch.</p>}
-    <Button disabled={busy}>{saved ? "Thử lại cùng giao dịch" : "Thu tiền mặt"}</Button>
+    <div className="report-filter-pills method-pills" role="radiogroup" aria-label="Phương thức thanh toán">
+      {PAYMENT_METHODS.map(item => <button key={item.id} type="button" role="radio" aria-checked={method === item.id}
+        className={method === item.id ? "selected" : ""} disabled={!!saved} onClick={() => setMethod(item.id)}>{item.label}</button>)}
+    </div>
+    {transfer ? <p>Kiểm tra tài khoản đã nhận đủ <strong>{formatMoney(order.totalAmount)}</strong> rồi xác nhận.</p> : <>
+      <Field label="Tiền khách đưa (đ)" type="number" required min={order.totalAmount} step="0.01" value={cash} readOnly={!!saved || order.totalAmount === 0} onChange={event => setCash(event.target.value)} />
+      <p>Tiền thừa {formatMoney(Math.max(0, Number(cash) - order.totalAmount))}</p>
+    </>}
+    {saved && <p role="alert">Chưa rõ kết quả lần xác nhận trước. Bấm xác nhận lại để kiểm tra cùng giao dịch, không thu thêm tiền.</p>}
+    <Button disabled={busy}>Xác nhận thanh toán</Button>
   </form>;
 }
 

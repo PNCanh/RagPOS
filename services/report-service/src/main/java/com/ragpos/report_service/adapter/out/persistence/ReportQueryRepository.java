@@ -25,6 +25,9 @@ public class ReportQueryRepository {
     public record ProductName(String sku, String productName) {
     }
 
+    public record MethodTotals(BigDecimal cashSales, BigDecimal transferSales, BigDecimal cashRefund, BigDecimal transferRefund) {
+    }
+
     private final JdbcTemplate jdbc;
 
     public ReportQueryRepository(JdbcTemplate jdbc) {
@@ -70,6 +73,27 @@ public class ReportQueryRepository {
             names.put(rs.getObject("product_id", UUID.class), new ProductName(rs.getString("sku_snapshot"), rs.getString("product_name_snapshot")));
         }, tenantId);
         return names;
+    }
+
+    /** Sales by completion day and refunds by refund day in the tenant's zone, split by how the money moved. */
+    public MethodTotals methodTotals(UUID tenantId, String timeZone, String currency, LocalDate from, LocalDate to) {
+        return jdbc.queryForObject("""
+                WITH sales AS (
+                    SELECT coalesce(sum(total_amount) FILTER (WHERE payment_method = 'CASH'), 0) AS cash,
+                           coalesce(sum(total_amount) FILTER (WHERE payment_method = 'TRANSFER'), 0) AS transfer
+                    FROM report_orders
+                    WHERE tenant_id = ? AND currency = ? AND (completed_at AT TIME ZONE ?)::date BETWEEN ? AND ?),
+                refunds AS (
+                    SELECT coalesce(sum(amount) FILTER (WHERE refund_method = 'CASH'), 0) AS cash,
+                           coalesce(sum(amount) FILTER (WHERE refund_method = 'TRANSFER'), 0) AS transfer
+                    FROM report_refunds
+                    WHERE tenant_id = ? AND currency = ? AND (refunded_at AT TIME ZONE ?)::date BETWEEN ? AND ?)
+                SELECT sales.cash AS cash_sales, sales.transfer AS transfer_sales,
+                       refunds.cash AS cash_refund, refunds.transfer AS transfer_refund
+                FROM sales, refunds
+                """, (rs, i) -> new MethodTotals(rs.getBigDecimal("cash_sales"), rs.getBigDecimal("transfer_sales"),
+                        rs.getBigDecimal("cash_refund"), rs.getBigDecimal("transfer_refund")),
+                tenantId, currency, timeZone, from, to, tenantId, currency, timeZone, from, to);
     }
 
     /** Refund money that no sold line accounts for, by refund day in the tenant's zone. */

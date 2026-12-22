@@ -43,7 +43,7 @@ public class ManageReturns {
     }
 
     public ReturnView create(UUID tenantId, UUID actorId, String idempotencyKey, UUID orderId, String reason,
-                             List<Line> lines) {
+                             List<Line> lines, String refundMethod) {
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.trim().length() > 128) {
             throw DomainException.badRequest("IDEMPOTENCY_KEY_REQUIRED", "Thiếu hoặc sai Idempotency-Key (tối đa 128 ký tự).");
         }
@@ -55,7 +55,11 @@ public class ManageReturns {
             throw DomainException.badRequest("RETURN_LINES_REQUIRED", "Chọn ít nhất một dòng hàng để trả.");
         }
         List<Line> checked = checkLines(lines, false);
-        return store.create(new Create(tenantId, actorId, idempotencyKey.trim(), orderId, text, checked));
+        String method = refundMethod == null || refundMethod.isBlank() ? "CASH" : refundMethod.trim().toUpperCase();
+        if (!method.equals("CASH") && !method.equals("TRANSFER")) {
+            throw DomainException.badRequest("INVALID_REFUND_METHOD", "Phương thức hoàn tiền phải là CASH hoặc TRANSFER.");
+        }
+        return store.create(new Create(tenantId, actorId, idempotencyKey.trim(), orderId, text, checked, method));
     }
 
     /** Omit {@code lines} to approve exactly what was requested; lines left out of an override are approved at 0. */
@@ -211,12 +215,13 @@ public class ManageReturns {
     }
 
     public record Create(UUID tenantId, UUID actorId, String idempotencyKey, UUID orderId, String reason,
-                         List<Line> lines) {
+                         List<Line> lines, String refundMethod) {
     }
 
     /** Exactly what {@code POST payment /internal/refunds} receives; rebuilt from the database on every retry. */
     public record RefundCall(UUID tenantId, UUID actorId, UUID paymentId, UUID orderId, UUID returnId,
-                             BigDecimal amount, String currency, String reason, List<RefundItem> items) {
+                             BigDecimal amount, String currency, String reason, List<RefundItem> items,
+                             String refundMethod) {
     }
 
     public record RefundItem(UUID orderItemId, UUID returnItemId, UUID productId, BigDecimal returnedQuantity,

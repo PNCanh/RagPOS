@@ -61,7 +61,8 @@ class ReturnPersistence implements ManageReturns.Store {
         UUID tenant = command.tenantId();
         IdempotentRequest request = new IdempotentRequest(tenant, ManageReturns.OPERATION_CREATE,
                 command.idempotencyKey(),
-                operations.hash(command.actorId(), new CreatePayload(command.orderId(), command.reason(), command.lines())),
+                operations.hash(command.actorId(), new CreatePayload(command.orderId(), command.reason(), command.lines(),
+                        command.refundMethod())),
                 command.actorId(), "order-service");
         Created created = operations.execute(request, Created.class, operationId -> {
             OrderRow order = lockOrder(tenant, command.orderId());
@@ -90,11 +91,11 @@ class ReturnPersistence implements ManageReturns.Store {
             }
             jdbc.sql("""
                     INSERT INTO return_requests (return_id, tenant_id, order_id, status, reason, refund_amount,
-                        refund_status, stock_return_status, requested_by)
-                    VALUES (:id, :tenant, :order, 'REQUESTED', :reason, :amount, 'NONE', 'PENDING', :actor)
+                        refund_status, stock_return_status, requested_by, refund_method)
+                    VALUES (:id, :tenant, :order, 'REQUESTED', :reason, :amount, 'NONE', 'PENDING', :actor, :method)
                     """).param("id", returnId).param("tenant", tenant).param("order", order.orderId())
                     .param("reason", command.reason()).param("amount", expected).param("actor", command.actorId())
-                    .update();
+                    .param("method", command.refundMethod()).update();
             for (Object[] item : items) {
                 jdbc.sql("""
                         INSERT INTO return_items (return_item_id, tenant_id, return_id, order_id, order_item_id,
@@ -337,7 +338,8 @@ class ReturnPersistence implements ManageReturns.Store {
     @Transactional(readOnly = true)
     public Optional<ManageReturns.RefundCall> pendingRefund(UUID tenant, UUID returnId) {
         return jdbc.sql("""
-                SELECT r.return_id, r.order_id, r.approved_by, r.refund_amount, r.reason, o.payment_id, o.currency
+                SELECT r.return_id, r.order_id, r.approved_by, r.refund_amount, r.reason, r.refund_method,
+                    o.payment_id, o.currency
                 FROM return_requests r JOIN orders o ON o.tenant_id = r.tenant_id AND o.order_id = r.order_id
                 WHERE r.tenant_id = :tenant AND r.return_id = :id AND r.status = 'APPROVED'
                   AND r.refund_status IN ('PENDING', 'FAILED') AND r.refund_amount > 0
@@ -345,7 +347,7 @@ class ReturnPersistence implements ManageReturns.Store {
                 .query((rs, index) -> new ManageReturns.RefundCall(tenant, rs.getObject("approved_by", UUID.class),
                         rs.getObject("payment_id", UUID.class), rs.getObject("order_id", UUID.class), returnId,
                         rs.getBigDecimal("refund_amount"), rs.getString("currency").trim(), rs.getString("reason"),
-                        null))
+                        null, rs.getString("refund_method")))
                 .optional()
                 .map(call -> new ManageReturns.RefundCall(call.tenantId(), call.actorId(), call.paymentId(),
                         call.orderId(), call.returnId(), call.amount(), call.currency(), call.reason(),
@@ -363,7 +365,7 @@ class ReturnPersistence implements ManageReturns.Store {
                                         rs.getObject("return_item_id", UUID.class),
                                         rs.getObject("product_id", UUID.class), rs.getBigDecimal("approved_quantity"),
                                         rs.getBigDecimal("approved_refund_amount")))
-                                .list()));
+                                .list(), call.refundMethod()));
     }
 
     @Override
@@ -577,7 +579,8 @@ class ReturnPersistence implements ManageReturns.Store {
     private static final String VIEW_SQL = """
             SELECT r.return_id, r.order_id, o.order_number, r.status, r.reason, r.refund_amount, o.currency,
                 o.payment_id, r.refund_id, r.refund_status, r.stock_return_status, o.stock_operation_id,
-                r.requested_by, r.approved_by, r.decided_at, r.decision_reason, r.created_at, r.updated_at
+                r.requested_by, r.approved_by, r.decided_at, r.decision_reason, r.created_at, r.updated_at,
+                r.refund_method
             FROM return_requests r JOIN orders o ON o.tenant_id = r.tenant_id AND o.order_id = r.order_id
             """;
 
@@ -589,7 +592,7 @@ class ReturnPersistence implements ManageReturns.Store {
                 rs.getString("stock_return_status"), rs.getObject("stock_operation_id", UUID.class),
                 rs.getObject("requested_by", UUID.class), rs.getObject("approved_by", UUID.class),
                 instant(rs, "decided_at"), rs.getString("decision_reason"), instant(rs, "created_at"),
-                instant(rs, "updated_at"), List.of(), List.of(), null);
+                instant(rs, "updated_at"), List.of(), List.of(), null, rs.getString("refund_method"));
     }
 
     private ReturnView withItems(UUID tenant, ReturnView view) {
@@ -620,7 +623,8 @@ class ReturnPersistence implements ManageReturns.Store {
         return new ReturnView(view.returnId(), view.orderId(), view.orderNumber(), view.status(), view.reason(),
                 view.refundAmount(), view.currency(), view.paymentId(), view.refundId(), view.refundStatus(),
                 view.stockReturnStatus(), view.stockOperationId(), view.requestedBy(), view.approvedBy(),
-                view.decidedAt(), view.decisionReason(), view.createdAt(), view.updatedAt(), items, incidents, null);
+                view.decidedAt(), view.decisionReason(), view.createdAt(), view.updatedAt(), items, incidents, null,
+                view.refundMethod());
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -651,7 +655,7 @@ class ReturnPersistence implements ManageReturns.Store {
     }
 
     /** Hashed for RETURN_CREATE: same key + same body replays, a different body is IDEMPOTENCY_KEY_REUSED. */
-    record CreatePayload(UUID orderId, String reason, List<Line> lines) {
+    record CreatePayload(UUID orderId, String reason, List<Line> lines, String refundMethod) {
     }
 
     /** Stored in operation_requests.result_data; the view is read fresh on replay. */
