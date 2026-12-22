@@ -43,3 +43,7 @@ backups/
 *.backup
 *.sql.gz
 pgdata/
+
+# Local-only notes and demo credentials
+/docs/
+TestAccount.md
